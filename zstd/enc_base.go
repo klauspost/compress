@@ -21,8 +21,12 @@ type fastBase struct {
 	crc         *xxhash.Digest
 	tmp         [8]byte
 	blk         *blockEnc
-	lastDict    *dict
-	lowMem      bool
+	lastDict *dict
+	// Whether the beginning of hist currently contains this dictionary's content.
+	// This allows Reset(dict, ...) to avoid copying dict.content into history on
+	// every reset for small independent frames.
+	histDict *dict
+	lowMem   bool
 }
 
 // CRC returns the underlying CRC writer.
@@ -71,6 +75,8 @@ func (e *fastBase) addBlock(src []byte) int32 {
 			copy(e.hist[0:e.maxMatchOff], e.hist[offset:])
 			e.cur += offset
 			e.hist = e.hist[:e.maxMatchOff]
+			// The history prefix has been overwritten.
+			e.histDict = nil
 		}
 	}
 	s := int32(len(e.hist))
@@ -98,6 +104,8 @@ func (e *fastBase) ensureHist(n int) {
 		l = int32(n)
 	}
 	e.hist = make([]byte, 0, l)
+	// New allocation; dictionary prefix is no longer present.
+	e.histDict = nil
 }
 
 // useBlock will replace the block with the provided one,
@@ -154,6 +162,7 @@ func (e *fastBase) resetBasePrefix(prefix []byte) {
 	}
 	e.hist = e.hist[:0]
 	e.hist = append(e.hist, prefix...)
+	e.histDict = nil
 }
 
 // Reset the encoding table.
@@ -185,16 +194,28 @@ func (e *fastBase) resetBase(d *dict, singleBlock bool) {
 	if e.cur < e.bufferReset {
 		e.cur += e.maxMatchOff + int32(len(e.hist))
 	}
-	e.hist = e.hist[:0]
-	if d != nil {
-		// Set offsets (currently not used)
-		for i, off := range d.offsets {
-			e.blk.recentOffsets[i] = uint32(off)
-			e.blk.prevRecentOffsets[i] = e.blk.recentOffsets[i]
-		}
-		// Transfer litenc.
-		e.blk.dictLitEnc = d.litEnc
-		e.blk.coders.seedPrevFromDict(d)
-		e.hist = append(e.hist, d.content...)
+	if d == nil {
+		e.hist = e.hist[:0]
+		e.histDict = nil
+		return
 	}
+
+	// Set offsets (currently not used)
+	for i, off := range d.offsets {
+		e.blk.recentOffsets[i] = uint32(off)
+		e.blk.prevRecentOffsets[i] = e.blk.recentOffsets[i]
+	}
+	// Transfer litenc.
+	e.blk.dictLitEnc = d.litEnc
+	e.blk.coders.seedPrevFromDict(d)
+
+	dictLen := len(d.content)
+	if e.histDict == d {
+		// Reuse previously copied dictionary content.
+		e.hist = e.hist[:dictLen]
+		return
+	}
+	e.hist = e.hist[:dictLen]
+	copy(e.hist, d.content)
+	e.histDict = d
 }
