@@ -3231,3 +3231,325 @@ func TestSeqEncAsm(t *testing.T) {
 		}
 	})
 }
+
+func TestEncoder_EncodeAllParts(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	randBytes := func(n int) []byte {
+		b := make([]byte, n)
+		if _, err := rng.Read(b); err != nil {
+			t.Fatalf("rng.Read: %v", err)
+		}
+		return b
+	}
+
+	oneByteParts := make([][]byte, 32)
+	for i := range oneByteParts {
+		oneByteParts[i] = []byte{byte(i)}
+	}
+
+	manySmallParts := make([][]byte, 128)
+	for i := range manySmallParts {
+		switch i % 4 {
+		case 0:
+			manySmallParts[i] = nil
+		case 1:
+			manySmallParts[i] = []byte{byte(i)}
+		case 2:
+			manySmallParts[i] = []byte{byte(i), byte(i + 1)}
+		default:
+			manySmallParts[i] = randBytes(3)
+		}
+	}
+
+	mixedParts := make([][]byte, 32)
+	for i := range mixedParts {
+		n := rng.Intn(4096)
+		if rng.Intn(8) == 0 {
+			n = 0
+		}
+		mixedParts[i] = randBytes(n)
+	}
+
+	cases := []struct {
+		name           string
+		parts          [][]byte
+		matchEncodeAll bool
+	}{
+		{name: "nil", parts: nil, matchEncodeAll: true},
+		{name: "empty_slice", parts: [][]byte{}, matchEncodeAll: true},
+		{name: "empty_parts", parts: [][]byte{nil, {}, nil}, matchEncodeAll: true},
+		{name: "single_part", parts: [][]byte{[]byte("hello world hello world")}, matchEncodeAll: true},
+		{name: "single_part_with_empties", parts: [][]byte{nil, {}, []byte("single part surrounded by empties"), {}}, matchEncodeAll: true},
+		{name: "two_small_parts_pad16", parts: [][]byte{[]byte("ab"), []byte("c")}},
+		{name: "32_one_byte_parts", parts: oneByteParts},
+		{name: "128_small_parts", parts: manySmallParts},
+		{
+			name: "block_boundaries",
+			parts: [][]byte{
+				randBytes(MinWindowSize - 1),
+				randBytes(MinWindowSize),
+				randBytes(MinWindowSize + 1),
+				{},
+				randBytes(2*MinWindowSize + 7),
+				{0x42},
+			},
+		},
+		{name: "random_mixed", parts: mixedParts},
+	}
+
+	configs := []struct {
+		name     string
+		fullZero bool
+		padded   bool
+		opts     []EOption
+	}{
+		{name: "nocrc", fullZero: true, opts: []EOption{WithEncoderCRC(false), WithEncoderConcurrency(1)}},
+		{name: "crc", fullZero: true, opts: []EOption{WithEncoderCRC(true), WithEncoderConcurrency(1)}},
+		{name: "no_zero_frame", fullZero: false, opts: []EOption{WithEncoderCRC(false), WithZeroFrames(false), WithEncoderConcurrency(1)}},
+		{name: "single_seg", fullZero: true, opts: []EOption{WithEncoderCRC(true), WithSingleSegment(true), WithEncoderConcurrency(1)}},
+		{name: "min_window", fullZero: true, opts: []EOption{WithEncoderCRC(true), WithWindowSize(MinWindowSize), WithEncoderConcurrency(1)}},
+		{name: "pad_16_nocrc", fullZero: true, padded: true, opts: []EOption{WithEncoderCRC(false), WithEncoderPadding(16), WithEncoderConcurrency(1)}},
+		{name: "pad_16_crc", fullZero: true, padded: true, opts: []EOption{WithEncoderCRC(true), WithEncoderPadding(16), WithEncoderConcurrency(1)}},
+	}
+
+	dec, err := NewReader(nil, WithDecoderConcurrency(1))
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	defer dec.Close()
+
+	for _, cfg := range configs {
+		t.Run(cfg.name, func(t *testing.T) {
+			enc, err := NewWriter(nil, cfg.opts...)
+			if err != nil {
+				t.Fatalf("NewWriter: %v", err)
+			}
+			defer enc.Close()
+
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					want := bytes.Join(tc.parts, nil)
+					maxSz := enc.MaxEncodedSizeParts(tc.parts)
+					encoded := enc.EncodeAllParts(tc.parts, make([]byte, 0, maxSz))
+					if len(encoded) > maxSz {
+						t.Fatalf("encoded size %d exceeds MaxEncodedSizeParts %d (total=%d parts=%d)", len(encoded), maxSz, len(want), len(tc.parts))
+					}
+					if len(want) == 0 && !cfg.fullZero && len(encoded) != 0 {
+						t.Fatalf("expected empty output for empty input with WithZeroFrames(false), got %d bytes", len(encoded))
+					}
+					if len(want) == 0 && cfg.fullZero && len(encoded) == 0 {
+						t.Fatal("expected non-empty output for empty input with WithZeroFrames(true)")
+					}
+					if tc.matchEncodeAll {
+						wantEnc := enc.EncodeAll(want, nil)
+						if cfg.padded {
+							if len(encoded) != len(wantEnc) {
+								t.Fatalf("padded single/empty part len differs from EncodeAll: got %d, want %d", len(encoded), len(wantEnc))
+							}
+						} else if !bytes.Equal(encoded, wantEnc) {
+							t.Fatalf("single/empty part output differs from EncodeAll: got %d bytes, want %d bytes", len(encoded), len(wantEnc))
+						}
+					}
+
+					encodedNil := enc.EncodeAllParts(tc.parts, nil)
+					if cfg.padded {
+						if len(encoded) != len(encodedNil) {
+							t.Fatalf("padded preallocated vs nil dst len mismatch: %d vs %d", len(encoded), len(encodedNil))
+						}
+					} else if !bytes.Equal(encoded, encodedNil) {
+						t.Fatalf("preallocated vs nil dst mismatch: len %d vs %d", len(encoded), len(encodedNil))
+					}
+
+					prefix := []byte("prefix:")
+					withPrefix := enc.EncodeAllParts(tc.parts, slices.Clone(prefix))
+					if !bytes.HasPrefix(withPrefix, prefix) || (!cfg.padded && !bytes.Equal(withPrefix[len(prefix):], encoded)) {
+						t.Fatal("EncodeAllParts did not preserve dst prefix")
+					}
+					if appended := len(withPrefix) - len(prefix); appended > maxSz {
+						t.Fatalf("prefixed encoded size %d exceeds MaxEncodedSizeParts %d", appended, maxSz)
+					}
+					if cfg.padded {
+						for prefixLen := range 16 {
+							pref := make([]byte, prefixLen, prefixLen+maxSz)
+							for i := range pref {
+								pref[i] = byte(i)
+							}
+							gotPref := enc.EncodeAllParts(tc.parts, pref)
+							if !bytes.HasPrefix(gotPref, pref) {
+								t.Fatalf("prefixLen=%d: EncodeAllParts did not preserve dst prefix", prefixLen)
+							}
+							if appended := len(gotPref) - prefixLen; appended > maxSz {
+								t.Fatalf("prefixLen=%d: appended size %d exceeds MaxEncodedSizeParts %d", prefixLen, appended, maxSz)
+							}
+							if cap(gotPref) != prefixLen+maxSz {
+								t.Fatalf("prefixLen=%d: EncodeAllParts reallocated dst: cap=%d want=%d", prefixLen, cap(gotPref), prefixLen+maxSz)
+							}
+						}
+					}
+
+					got, err := dec.DecodeAll(encoded, nil)
+					if err != nil {
+						t.Fatalf("DecodeAll: %v", err)
+					}
+					if !bytes.Equal(got, want) {
+						t.Fatalf("round trip mismatch: got=%d want=%d", len(got), len(want))
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestEncoder_EncodeAllParts_LevelsAndConcurrency(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	parts := make([][]byte, 8)
+	for i := range parts {
+		switch i {
+		case 0:
+			parts[i] = []byte{0x5a}
+		case 3:
+			parts[i] = nil
+		default:
+			b := make([]byte, 256+rng.Intn(512))
+			copy(b, bytes.Repeat([]byte("abcd1234"), len(b)/8+1))
+			_, _ = rng.Read(b[:min(64, len(b))])
+			parts[i] = b
+		}
+	}
+	want := bytes.Join(parts, nil)
+
+	dec, err := NewReader(nil)
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	defer dec.Close()
+
+	for level := speedNotSet + 1; level < speedLast; level++ {
+		t.Run(level.String(), func(t *testing.T) {
+			enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderConcurrency(2), WithEncoderCRC(true))
+			if err != nil {
+				t.Fatalf("NewWriter: %v", err)
+			}
+			defer enc.Close()
+
+			maxSz := enc.MaxEncodedSizeParts(parts)
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Go(func() {
+					encoded := enc.EncodeAllParts(parts, nil)
+					if len(encoded) > maxSz {
+						t.Errorf("encoded size %d exceeds MaxEncodedSizeParts %d", len(encoded), maxSz)
+						return
+					}
+					got, err := dec.DecodeAll(encoded, nil)
+					if err != nil {
+						t.Errorf("DecodeAll: %v", err)
+						return
+					}
+					if !bytes.Equal(got, want) {
+						t.Errorf("round trip mismatch: got=%d want=%d", len(got), len(want))
+					}
+				})
+			}
+			wg.Wait()
+		})
+	}
+}
+
+func TestEncoder_EncodeAllParts_Dict(t *testing.T) {
+	rng := rand.New(rand.NewSource(2))
+
+	samples := make([][]byte, 128)
+	for i := range samples {
+		n := 256 + rng.Intn(512)
+		b := make([]byte, n)
+		copy(b, bytes.Repeat([]byte(`{"k":"v","n":`), (n/16)+1))
+		for j := 0; j < n; j += 64 {
+			_, _ = rng.Read(b[j:min(j+32, n)])
+		}
+		samples[i] = b
+	}
+	history := make([]byte, 0, 40<<10)
+	for _, s := range samples {
+		if len(history) >= cap(history) {
+			break
+		}
+		history = append(history, s[:min(len(s), cap(history)-len(history))]...)
+	}
+
+	dict, err := BuildDict(BuildDictOptions{
+		ID:       123,
+		Contents: samples,
+		History:  history,
+		Level:    SpeedFastest,
+	})
+	if err != nil {
+		t.Fatalf("BuildDict: %v", err)
+	}
+
+	parts := make([][]byte, 16)
+	for i := range parts {
+		parts[i] = samples[(i*7)%len(samples)]
+	}
+	want := bytes.Join(parts, nil)
+
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDicts(dict))
+	if err != nil {
+		t.Fatalf("NewReader(dict): %v", err)
+	}
+	defer dec.Close()
+
+	for _, crc := range []bool{false, true} {
+		t.Run(fmt.Sprintf("crc=%v", crc), func(t *testing.T) {
+			enc, err := NewWriter(nil,
+				WithEncoderCRC(crc),
+				WithEncoderConcurrency(1),
+				WithEncoderDict(dict),
+				WithEncoderLevel(SpeedFastest),
+			)
+			if err != nil {
+				t.Fatalf("NewWriter(dict): %v", err)
+			}
+			defer enc.Close()
+
+			maxSz := enc.MaxEncodedSizeParts(parts)
+			encoded := enc.EncodeAllParts(parts, nil)
+			if len(encoded) > maxSz {
+				t.Fatalf("encoded size %d exceeds MaxEncodedSizeParts %d", len(encoded), maxSz)
+			}
+			got, err := dec.DecodeAll(encoded, nil)
+			if err != nil {
+				t.Fatalf("DecodeAll(dict): %v", err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("round trip mismatch: got=%d want=%d", len(got), len(want))
+			}
+		})
+	}
+}
+
+func BenchmarkEncoder_EncodeAllParts(b *testing.B) {
+	rng := rand.New(rand.NewSource(1))
+	parts := make([][]byte, 16)
+	total := 0
+	for i := range parts {
+		p := make([]byte, 4096)
+		copy(p, bytes.Repeat([]byte(`{"k":"value","id":12345},`), len(p)/25+1))
+		_, _ = rng.Read(p[:64])
+		parts[i] = p
+		total += len(p)
+	}
+
+	enc, err := NewWriter(nil, WithEncoderCRC(false), WithEncoderConcurrency(1))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer enc.Close()
+
+	dst := make([]byte, 0, enc.MaxEncodedSizeParts(parts))
+	b.ReportAllocs()
+	b.SetBytes(int64(total))
+	for b.Loop() {
+		dst = enc.EncodeAllParts(parts, dst[:0])
+	}
+}
