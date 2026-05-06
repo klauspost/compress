@@ -295,6 +295,38 @@ func TestBuildDictLargeSamples(t *testing.T) {
 	}
 }
 
+func TestBuildDictWorkspace(t *testing.T) {
+	samples, history, _ := buildDictLevelPathFixture()
+	other := bytes.Repeat([]byte("city=london email=c@example.com status=paused "), 8)
+	var ws BuildDictWorkspace
+	for level := range speedLast {
+		var prev encoder
+		for i, h := range [][]byte{history, history, other, history} {
+			o := BuildDictOptions{ID: 1, Contents: samples, History: h, Offsets: [3]int{1, 4, 8}, Level: level}
+			want, err := BuildDict(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.Workspace = &ws
+			got, err := BuildDict(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("level %d, build %d: workspace output differs", level, i)
+			}
+			if i == 0 {
+				if ws.enc == nil {
+					t.Fatalf("level %d: workspace encoder not initialized", level)
+				}
+				prev = ws.enc
+			} else if ws.enc != prev {
+				t.Fatalf("level %d, build %d: workspace replaced encoder", level, i)
+			}
+		}
+	}
+}
+
 func BenchmarkBuildDictLevelPaths(b *testing.B) {
 	samples, history, _ := buildDictLevelPathFixture()
 	for _, tt := range []struct {
@@ -330,6 +362,45 @@ func BenchmarkBuildDictLevelPaths(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkBuildDictWorkspace(b *testing.B) {
+	samples, history, _ := buildDictLevelPathFixture()
+	other := bytes.Repeat([]byte("city=london email=c@example.com status=paused "), 8)
+	histories := [][]byte{history, other}
+	for level := SpeedFastest; level < speedLast; level++ {
+		for _, reuse := range []bool{false, true} {
+			name := level.String() + "/fresh"
+			if reuse {
+				name = level.String() + "/workspace"
+			}
+			b.Run(name, func(b *testing.B) {
+				var ws BuildDictWorkspace
+				o := BuildDictOptions{
+					ID:       1,
+					Contents: samples,
+					History:  histories[0],
+					Offsets:  [3]int{1, 4, 8},
+					Level:    level,
+				}
+				if reuse {
+					o.Workspace = &ws
+				}
+				if _, err := BuildDict(o); err != nil {
+					b.Fatal(err)
+				}
+				b.ReportAllocs()
+				i := 0
+				for b.Loop() {
+					o.History = histories[i&1]
+					i++
+					if _, err := BuildDict(o); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
 	}
 }
 
