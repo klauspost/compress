@@ -132,7 +132,7 @@ Options:`)
 		wr.Reset(os.Stdout)
 		_, err = wr.ReadFrom(rd)
 		printErr(err)
-		printErr(wr.Close())
+		exitErr(wr.Close())
 		return
 	}
 
