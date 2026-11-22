@@ -7,8 +7,40 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func TestDefaultOutName(t *testing.T) {
+	for _, tc := range []struct {
+		me   string
+		want string
+	}{
+		{"input.s2sx", "input"},
+		{"input.s2sx.data.s2sx", "input.s2sx.data"},
+		{"input.s2sx.s2sx", "input.s2sx"},
+		{"/dir.s2sx/archive.s2sx", "/dir.s2sx/archive"},
+		{"/dir.s2sx/archive", "/dir.s2sx/archive-extracted"},
+		{"/dir/.s2sx", "/dir/.s2sx-extracted"},
+		{"/dir/.s2sx.exe", "/dir/.s2sx.exe-extracted"},
+		{"archive.exe", "archive.exe-extracted"},
+	} {
+		t.Run(tc.me, func(t *testing.T) {
+			me, want := filepath.FromSlash(tc.me), filepath.FromSlash(tc.want)
+			if got := defaultOutName(me); got != want {
+				t.Errorf("defaultOutName(%q) = %q, want %q", me, got, want)
+			}
+		})
+	}
+	me := filepath.FromSlash("/dir/input.s2sx.data.s2sx.exe")
+	want := me + "-extracted"
+	if runtime.GOOS == "windows" {
+		want = filepath.FromSlash("/dir/input.s2sx.data")
+	}
+	if got := defaultOutName(me); got != want {
+		t.Errorf("defaultOutName(%q) = %q, want %q", me, got, want)
+	}
+}
 
 func TestUntarExtractsRegularFile(t *testing.T) {
 	setQuiet(t)

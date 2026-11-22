@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/klauspost/compress/s2"
@@ -74,11 +75,7 @@ func main() {
 	}
 	switch tmp[0] {
 	case opUnpack:
-		outname := me + "-extracted"
-		if idx := strings.Index(me, ".s2sx"); idx > 0 {
-			// Trim from '.s2sx'
-			outname = me[:idx]
-		}
+		outname := defaultOutName(me)
 		var out io.Writer
 		if stdout {
 			out = os.Stdout
@@ -123,6 +120,17 @@ func main() {
 	if !*quiet {
 		fmt.Println("\nDone.")
 	}
+}
+
+func defaultOutName(me string) string {
+	dir, name := filepath.Split(me)
+	if runtime.GOOS == "windows" {
+		name = strings.TrimSuffix(name, ".exe")
+	}
+	if stem, ok := strings.CutSuffix(name, ".s2sx"); ok && stem != "" {
+		return dir + stem
+	}
+	return me + "-extracted"
 }
 
 func exitErr(err error) {
