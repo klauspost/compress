@@ -233,12 +233,13 @@ func (d *Decoder) Reset(r io.Reader) error {
 			if buf, ok := r.(*bytes.Buffer); ok {
 				buf.Next(len(b))
 			}
+			// Keep the allocation for reuse, but do not expose a failed decode.
+			d.syncStream.dstBuf = dst
+			d.current.b = nil
 			if err == nil {
+				d.current.b = dst
 				err = io.EOF
 			}
-			// Save output buffer
-			d.syncStream.dstBuf = dst
-			d.current.b = dst
 			d.current.err = err
 			d.current.flushed = true
 			if debugDecoder {
@@ -579,6 +580,7 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 				printf("CRC Check Failed: %08x (got) != %08x (on stream)\n", got, next.d.checkCRC)
 			}
 			d.current.err = ErrCRCMismatch
+			d.current.b = nil
 		} else {
 			if debugDecoder {
 				printf("CRC ok %08x\n", got)
@@ -628,13 +630,14 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 			println("error after:", d.current.err)
 			return false
 		}
-		d.current.b = d.frame.history.b[histBefore:]
 		if debugDecoder {
 			println("history after:", len(d.frame.history.b))
 		}
 
+		b := d.frame.history.b[histBefore:]
+
 		// Check frame size (before CRC)
-		d.syncStream.decodedFrame += uint64(len(d.current.b))
+		d.syncStream.decodedFrame += uint64(len(b))
 		if d.syncStream.decodedFrame > d.frame.FrameContentSize {
 			if debugDecoder {
 				printf("DecodedFrame (%d) > FrameContentSize (%d)\n", d.syncStream.decodedFrame, d.frame.FrameContentSize)
@@ -655,7 +658,7 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 		// Update/Check CRC
 		if d.frame.HasCheckSum {
 			if !d.frame.o.ignoreChecksum {
-				d.frame.crc.Write(d.current.b)
+				d.frame.crc.Write(b)
 			}
 			if d.current.d.Last {
 				if !d.frame.o.ignoreChecksum {
@@ -669,6 +672,7 @@ func (d *Decoder) nextBlockSync() (ok bool) {
 				}
 			}
 		}
+		d.current.b = b
 		d.syncStream.inFrame = !d.current.d.Last
 	}
 	return true
@@ -905,9 +909,11 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 				if decodedFrame > fcs {
 					println("fcs exceeded", block.Last, fcs, decodedFrame)
 					do.err = ErrFrameSizeExceeded
+					do.b = nil
 					hasErr = true
 				} else if block.Last && fcs != fcsUnknown && decodedFrame != fcs {
 					do.err = ErrFrameSizeMismatch
+					do.b = nil
 					hasErr = true
 				} else {
 					if debugDecoder {
