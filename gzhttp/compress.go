@@ -652,11 +652,17 @@ func NewWrapper(opts ...option) (func(http.Handler) http.HandlerFunc, error) {
 				// The decoded length is unknown, as for a response Transport decodes.
 				r.Header.Del(contentLength)
 				r.ContentLength = -1
+				// net/http closes only the original body, so return the
+				// decoder to its pool when the handler returns.
 				switch enc {
 				case encodingGzip:
-					r.Body = &gzipReader{body: r.Body}
+					gz := &gzipReader{body: r.Body}
+					defer gz.closeDecoder()
+					r.Body = gz
 				case encodingZstd:
-					r.Body = &zstdReader{body: r.Body}
+					zr := &zstdReader{body: r.Body}
+					defer zr.closeDecoder()
+					r.Body = zr
 				}
 			}
 

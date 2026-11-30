@@ -3147,6 +3147,51 @@ func TestAcceptRequestEncodings(t *testing.T) {
 	}
 }
 
+// A handler that reads only part of a compressed request body gets its decoder
+// released when it returns, while the original body is left for net/http.
+func TestRequestDecoderReleased(t *testing.T) {
+	bodies := map[string][]byte{
+		"gzip": gzipStrLevel(testBody, gzip.DefaultCompression),
+		"zstd": zstdEncode(t, testBody),
+	}
+	wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for coding, body := range bodies {
+		t.Run(coding, func(t *testing.T) {
+			var decoded io.Reader
+			handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				decoded = r.Body
+				if _, err := r.Body.Read(make([]byte, 1)); err != nil {
+					t.Error(err)
+				}
+			}))
+			orig := &closeTracker{Reader: bytes.NewReader(body)}
+			req, _ := http.NewRequest("POST", "/whatever", nil)
+			req.Body = orig
+			req.Header.Set("Content-Encoding", coding)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			if _, err := decoded.Read(make([]byte, 1)); err != errReadOnClosedBody {
+				t.Errorf("Read after the handler returned: got %v, want %v", err, errReadOnClosedBody)
+			}
+			if orig.closed {
+				t.Error("original body was closed")
+			}
+		})
+	}
+}
+
+type closeTracker struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeTracker) Close() error {
+	c.closed = true
+	return nil
+}
+
 // A buffered write must commit the same status as an immediate net/http write.
 func TestWriteCommitsStatus(t *testing.T) {
 	for _, encoding := range []string{"identity", "gzip", "zstd"} {

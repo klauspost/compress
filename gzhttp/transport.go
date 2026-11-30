@@ -242,6 +242,13 @@ func (gz *gzipReader) Close() error {
 	return gz.body.Close()
 }
 
+// closeDecoder is Close without closing the body.
+func (gz *gzipReader) closeDecoder() {
+	if gz.guard.close() {
+		gz.release()
+	}
+}
+
 func (gz *gzipReader) release() {
 	if gz.zr != nil {
 		gzReaderPool.Put(gz.zr)
@@ -331,6 +338,13 @@ func (zr *zstdReader) Close() error {
 		zr.release()
 	}
 	return zr.body.Close()
+}
+
+// closeDecoder is Close without closing the body.
+func (zr *zstdReader) closeDecoder() {
+	if zr.guard.close() {
+		zr.release()
+	}
 }
 
 func (zr *zstdReader) release() {
