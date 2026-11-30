@@ -53,6 +53,30 @@ func TransportEnableGzip(b bool) transportOption {
 	}
 }
 
+// TransportZstdDecoderOptions sets options for the decoders of zstd
+// responses. They are applied after the defaults, which limit the window to
+// 8 MiB, so zstd.WithDecoderMaxWindow can raise it.
+// WithDecoderConcurrency(1) is forced.
+func TransportZstdDecoderOptions(opts ...zstd.DOption) transportOption {
+	var pool *sync.Pool
+	if len(opts) > 0 {
+		opts = append([]zstd.DOption{zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(zstdMaxWindow)}, opts...)
+		opts = append(opts, zstd.WithDecoderConcurrency(1))
+		pool = &sync.Pool{New: func() any {
+			z, err := zstd.NewReader(nil, opts...)
+			if err != nil {
+				panic(err)
+			}
+			return z
+		}}
+		// Panic on invalid options here, not on the first response.
+		pool.Put(pool.Get())
+	}
+	return func(c *gzRoundtripper) {
+		c.zstdPool = pool
+	}
+}
+
 // TransportCustomEval will send the header of a response to a custom function.
 // If the function returns false, the response will be returned as-is,
 // Otherwise it will be decompressed based on Content-Encoding field, regardless
@@ -80,6 +104,7 @@ type gzRoundtripper struct {
 	withZstd, withGzip bool
 	alwaysDecomp       bool
 	customEval         func(header http.Header) bool
+	zstdPool           *sync.Pool // nil uses zstdReaderPool
 }
 
 func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -133,7 +158,7 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		resp.Uncompressed = true
 	}
 	if (decompress || g.withZstd) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "zstd") {
-		resp.Body = &zstdReader{body: resp.Body}
+		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")
 		resp.ContentLength = -1
@@ -246,15 +271,26 @@ func lower(b byte) byte {
 	return b
 }
 
+// zstdMaxWindow is the window size limit RFC 9659 sets for the zstd
+// content coding. Chrome enforces the same limit.
+const zstdMaxWindow = 8 << 20
+
 // zstdReaderPool pools zstd decoders.
-var zstdReaderPool sync.Pool
+var zstdReaderPool = sync.Pool{New: func() any {
+	z, err := zstd.NewReader(nil, zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(zstdMaxWindow), zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		panic(err)
+	}
+	return z
+}}
 
 // zstdReader wraps a response body so it can lazily
-// call zstd.NewReader on the first call to Read
+// get a pooled zstd decoder on the first call to Read
 type zstdReader struct {
 	body  io.ReadCloser // underlying HTTP/1 response body framing
 	zr    *zstd.Decoder // lazily-initialized zstd reader
-	zerr  error         // any error from zstd.NewReader; sticky
+	zerr  error         // any error from the decoder; sticky
+	pool  *sync.Pool    // nil uses zstdReaderPool
 	guard readGuard     // lets Close run during a Read
 }
 
@@ -271,13 +307,11 @@ func (zr *zstdReader) Read(p []byte) (n int, err error) {
 		return 0, zr.zerr
 	}
 	if zr.zr == nil {
-		reader, ok := zstdReaderPool.Get().(*zstd.Decoder)
-		if ok {
-			zr.zerr = reader.Reset(zr.body)
-			zr.zr = reader
-		} else {
-			zr.zr, zr.zerr = zstd.NewReader(zr.body, zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(32<<20), zstd.WithDecoderConcurrency(1))
+		if zr.pool == nil {
+			zr.pool = &zstdReaderPool
 		}
+		zr.zr = zr.pool.Get().(*zstd.Decoder)
+		zr.zerr = zr.zr.Reset(zr.body)
 		if zr.zerr != nil {
 			return 0, zr.zerr
 		}
@@ -302,7 +336,7 @@ func (zr *zstdReader) Close() error {
 func (zr *zstdReader) release() {
 	if zr.zr != nil {
 		zr.zr.Reset(nil)
-		zstdReaderPool.Put(zr.zr)
+		zr.pool.Put(zr.zr)
 		zr.zr = nil
 	}
 }
