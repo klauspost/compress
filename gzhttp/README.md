@@ -172,6 +172,22 @@ Default zstd settings are conservative for broad compatibility:
 - Window size: 128KB - minimal memory usage
 - Concurrency: 1 - single-threaded per request
 
+With `AllowCompressedRequests(true)`, gzip request bodies are decoded by default.
+To decode zstd request bodies too, set the codings to accept:
+
+```Go
+wrapper, _ := gzhttp.NewWrapper(
+	gzhttp.AllowCompressedRequests(true),
+	gzhttp.AcceptRequestEncodings(gzhttp.EncodingGzip|gzhttp.EncodingZstd),
+	// or, to also accept codings added in later versions:
+	// gzhttp.AcceptRequestEncodings(gzhttp.EncodingAll),
+)
+```
+
+A zstd request can hold about 8.3 MiB, against about 40 KiB for gzip,
+since its window may be up to 8 MiB, the limit RFC 9659 sets for HTTP.
+The decoded size is not limited; wrap the body with `http.MaxBytesReader` in the handler to limit it.
+
 ### Performance
 
 #### Gzip vs Zstd
