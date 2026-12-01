@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"math/rand"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1672,5 +1673,51 @@ func TestBuildDictRepeatOffsets(t *testing.T) {
 	}
 	if got := info.Offsets()[0]; got != 7 {
 		t.Errorf("most used offset %d, want 7", got)
+	}
+}
+
+func TestDoubleFastEncoderDictDirtyShards(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const window = 8 << 20
+	for _, dictSize := range []int{16 << 10, 112 << 10} {
+		t.Run(fmt.Sprintf("dict=%dKiB", dictSize>>10), func(t *testing.T) {
+			d := &dict{id: 1, content: text[:dictSize], offsets: [3]int{1, 4, 8}}
+			e := &doubleFastEncoderDict{}
+			e.maxMatchOff = window
+			e.bufferReset = math.MaxInt32 - 2*window
+
+			check := func(name string) {
+				t.Helper()
+				if e.allDirty {
+					t.Errorf("%s: allDirty = true, want false", name)
+				}
+				e.Reset(d, true)
+				if !slices.Equal(e.table[:], e.dictTable) {
+					t.Fatalf("%s: short table not restored to dictTable after Reset", name)
+				}
+				if !slices.Equal(e.longTable[:], e.dictLongTable) {
+					t.Fatalf("%s: long table not restored to dictLongTable after Reset", name)
+				}
+			}
+
+			// Single small block.
+			e.Reset(d, true)
+			e.Encode(e.Block(), text[len(text)-128:])
+			check("single")
+
+			// Multi-block frame with small blocks.
+			e.Reset(d, false)
+			blk := e.Block()
+			for i := range 3 {
+				start := len(text) - (3-i)*64
+				e.Encode(blk, text[start:start+64])
+				blk.reset(nil)
+			}
+			check("multiblock")
+		})
 	}
 }

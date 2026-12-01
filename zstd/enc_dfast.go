@@ -1037,7 +1037,7 @@ encodeLoop:
 		println("returning, recent offsets:", blk.recentOffsets, "extra literals:", blk.extraLits)
 	}
 	// If we encoded more than 64K mark all dirty.
-	if len(src) > 64<<10 {
+	if blk.size > 64<<10 {
 		e.markAllShardsDirty()
 	}
 }
