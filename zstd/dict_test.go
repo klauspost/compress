@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"math/rand"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1672,5 +1673,209 @@ func TestBuildDictRepeatOffsets(t *testing.T) {
 	}
 	if got := info.Offsets()[0]; got != 7 {
 		t.Errorf("most used offset %d, want 7", got)
+	}
+}
+
+func TestDoubleFastEncoderDictDirtyShards(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const window = 8 << 20
+	dictSizes := []int{16 << 10, 64 << 10, 112 << 10, 256 << 10}
+	inputSizes := []int{10, 150, 10 << 10, 64 << 10, 64<<10 + 1, 65 << 10, 128 << 10}
+
+	for _, dictSize := range dictSizes {
+		d := &dict{id: 1, content: text[:dictSize], offsets: [3]int{1, 4, 8}}
+		t.Run(fmt.Sprintf("dict=%dKiB", dictSize>>10), func(t *testing.T) {
+			e := &doubleFastEncoderDict{
+				fastEncoderDict: fastEncoderDict{
+					fastEncoder: fastEncoder{
+						fastBase: fastBase{
+							maxMatchOff: window,
+							bufferReset: math.MaxInt32 - 2*window,
+						},
+					},
+				},
+			}
+			// Initial reset builds dictTable and dictLongTable.
+			e.Reset(d, true)
+
+			for _, inSize := range inputSizes {
+				t.Run(fmt.Sprintf("in=%d", inSize), func(t *testing.T) {
+					// Take input from the end of text so it overlaps realistic prose
+					// and matches into the dictionary as well as itself.
+					src := text[len(text)-inSize:]
+					e.Reset(d, true)
+					if e.allDirty {
+						t.Fatal("allDirty still set after Reset")
+					}
+					e.Encode(e.Block(), src)
+
+					wantAllDirty := inSize > 64<<10
+					if e.allDirty != wantAllDirty {
+						t.Errorf("allDirty = %v, want %v (dict=%d, in=%d)", e.allDirty, wantAllDirty, dictSize, inSize)
+					}
+					if inSize < 16 {
+						for i, dirty := range e.tableShardDirty {
+							if dirty {
+								t.Fatalf("short shard %d dirty after tiny input (%d bytes)", i, inSize)
+							}
+						}
+						for i, dirty := range e.longTableShardDirty {
+							if dirty {
+								t.Fatalf("long shard %d dirty after tiny input (%d bytes)", i, inSize)
+							}
+						}
+					}
+
+					// Next Reset must restore every modified table entry identically.
+					e.Reset(d, true)
+					if e.allDirty {
+						t.Fatal("allDirty still set after second Reset")
+					}
+					if !slices.Equal(e.table[:], e.dictTable) {
+						t.Fatal("short table not fully restored to dictTable after Reset")
+					}
+					if !slices.Equal(e.longTable[:], e.dictLongTable) {
+						t.Fatal("long table not fully restored to dictLongTable after Reset")
+					}
+				})
+			}
+
+			// Multi-block frame with sub-64KiB blocks must also restore cleanly.
+			t.Run("multiblock-sub64K", func(t *testing.T) {
+				e.Reset(d, false)
+				for i := range 3 {
+					start := len(text) - (3-i)*(40<<10)
+					blk := e.Block()
+					blk.reset(nil)
+					e.Encode(blk, text[start:start+(40<<10)])
+				}
+				if e.allDirty {
+					t.Error("allDirty = true after 40 KiB blocks, want false")
+				}
+				e.Reset(d, true)
+				if !slices.Equal(e.table[:], e.dictTable) {
+					t.Fatal("short table not restored after multi-block frame")
+				}
+				if !slices.Equal(e.longTable[:], e.dictLongTable) {
+					t.Fatal("long table not restored after multi-block frame")
+				}
+			})
+
+			// Wraparound shift must still mark all shards dirty and restore cleanly.
+			t.Run("cur-wraparound", func(t *testing.T) {
+				e.Reset(d, true)
+				e.cur = e.bufferReset - int32(len(e.hist))
+				e.Encode(e.Block(), text[len(text)-150:])
+				if !e.allDirty {
+					t.Error("allDirty = false after e.cur wraparound, want true")
+				}
+				e.Reset(d, true)
+				if !slices.Equal(e.table[:], e.dictTable) {
+					t.Fatal("short table not restored after wraparound")
+				}
+				if !slices.Equal(e.longTable[:], e.dictLongTable) {
+					t.Fatal("long table not restored after wraparound")
+				}
+			})
+		})
+	}
+}
+
+func TestDoubleFastEncoderDictReuse(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const dictID = 0x1234
+	dictSizes := []int{16 << 10, 64 << 10, 112 << 10, 256 << 10}
+	// Mix sub-literal, small, medium, boundary (64K / 65K), full-block (128K),
+	// and multi-block (200K) inputs, repeating small inputs after large ones.
+	inputSizes := []int{10, 150, 10 << 10, 64 << 10, 65 << 10, 150, 128 << 10, 150, 200 << 10, 150}
+
+	for _, dictSize := range dictSizes {
+		dictBytes := text[:dictSize]
+		t.Run(fmt.Sprintf("dict=%dKiB", dictSize>>10), func(t *testing.T) {
+			enc, err := NewWriter(nil,
+				WithEncoderConcurrency(1),
+				WithEncoderLevel(SpeedDefault),
+				WithEncoderDictRaw(dictID, dictBytes),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+
+			dec, err := NewReader(nil,
+				WithDecoderConcurrency(1),
+				WithDecoderDictRaw(dictID, dictBytes),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+
+			// Precompute reference outputs using fresh encoders with no reuse.
+			inputs := make([][]byte, len(inputSizes))
+			refs := make([][]byte, len(inputSizes))
+			for i, sz := range inputSizes {
+				off := (i * 1021) % (len(text) - sz)
+				inputs[i] = text[off : off+sz]
+
+				fresh, err := NewWriter(nil,
+					WithEncoderConcurrency(1),
+					WithEncoderLevel(SpeedDefault),
+					WithEncoderDictRaw(dictID, dictBytes),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				refs[i] = fresh.EncodeAll(inputs[i], nil)
+				fresh.Close()
+			}
+
+			// Reuse the single encoder across multiple rounds.
+			var dst []byte
+			for round := range 3 {
+				for i, in := range inputs {
+					dst = enc.EncodeAll(in, dst[:0])
+					if !bytes.Equal(dst, refs[i]) {
+						t.Fatalf("round %d input %d (%dB): reused encoder output differs from fresh encoder (got %dB, want %dB)",
+							round, i, len(in), len(dst), len(refs[i]))
+					}
+					got, err := dec.DecodeAll(dst, nil)
+					if err != nil {
+						t.Fatalf("round %d input %d (%dB): DecodeAll failed: %v", round, i, len(in), err)
+					}
+					if !bytes.Equal(got, in) {
+						t.Fatalf("round %d input %d (%dB): roundtrip mismatch", round, i, len(in))
+					}
+				}
+			}
+
+			// Also verify streaming Write + Close + Reset reuse.
+			var buf bytes.Buffer
+			for i, in := range inputs {
+				buf.Reset()
+				enc.Reset(&buf)
+				if _, err := enc.Write(in); err != nil {
+					t.Fatalf("stream input %d (%dB): Write failed: %v", i, len(in), err)
+				}
+				if err := enc.Close(); err != nil {
+					t.Fatalf("stream input %d (%dB): Close failed: %v", i, len(in), err)
+				}
+				got, err := dec.DecodeAll(buf.Bytes(), nil)
+				if err != nil {
+					t.Fatalf("stream input %d (%dB): DecodeAll failed: %v", i, len(in), err)
+				}
+				if !bytes.Equal(got, in) {
+					t.Fatalf("stream input %d (%dB): roundtrip mismatch", i, len(in))
+				}
+			}
+		})
 	}
 }
