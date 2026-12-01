@@ -60,7 +60,8 @@ func WithDecoderLowmem(b bool) DOption {
 // When decoding block with DecodeAll, this will limit the number
 // of possible concurrently running decodes.
 // When decoding streams, this will limit the number of
-// inflight blocks.
+// inflight blocks. Block streaming has a separate limit from DecodeAll.
+// WithDecodeFramesConcurrently shares the DecodeAll limit for eligible frames.
 // When decoding streams and setting maximum to 1,
 // no async decoding will be done.
 // The value supplied must be at least 0.

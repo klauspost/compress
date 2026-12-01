@@ -4605,3 +4605,115 @@ func checkValidationError(t *testing.T, r io.Reader, wantPrefix []byte, wantErr 
 		t.Errorf("WriteTo after error = %d (%d bytes written), %v; want 0, %v", n, out.Len(), err, wantErr)
 	}
 }
+
+func TestDecodeAllWhileStreamingDoesNotDeadlock(t *testing.T) {
+	src := bytes.Repeat([]byte("mixed streaming and stateless decoding\n"), 32)
+	enc, err := NewWriter(nil, WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := enc.EncodeAll(src, nil)
+	enc.Close()
+
+	for _, tc := range []struct {
+		concurrency int
+		frames      bool
+	}{
+		{0, false}, {1, false}, {2, false}, {4, false},
+		{0, true}, {1, true}, {2, true}, {4, true},
+	} {
+		t.Run(fmt.Sprintf("concurrency=%d/frames=%t", tc.concurrency, tc.frames), func(t *testing.T) {
+			concurrency := tc.concurrency
+			var opts []DOption
+			blocks := concurrency
+			if concurrency == 0 {
+				blocks = min(runtime.GOMAXPROCS(0), 4)
+			} else {
+				opts = append(opts, WithDecoderConcurrency(concurrency))
+			}
+			if tc.frames {
+				opts = append(opts, WithDecodeFramesConcurrently(1<<20))
+			}
+			stream := bytes.Repeat(compressed, blocks)
+			want := bytes.Repeat(src, blocks)
+			var dec *Decoder
+			for round := range 2 {
+				pr, pw := io.Pipe()
+				defer pr.Close()
+				defer pw.Close()
+				if round == 0 {
+					dec, err = NewReader(pr, opts...)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer dec.Close()
+				} else if err := dec.Reset(pr); err != nil {
+					t.Fatal(err)
+				}
+				written := make(chan error, 1)
+				go func() {
+					_, err := pw.Write(stream)
+					written <- err
+				}()
+				var first [1]byte
+				if _, err := io.ReadFull(dec, first[:]); err != nil {
+					t.Fatal(err)
+				}
+				// Keep the pipe open after all frames have been read,
+				// with the first output still partly unread.
+				if err := <-written; err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan error, 8)
+				for range cap(done) {
+					go func() {
+						got, err := dec.DecodeAll(compressed, nil)
+						if err == nil && !bytes.Equal(got, src) {
+							err = errors.New("DecodeAll output mismatch")
+						}
+						done <- err
+					}()
+				}
+				for completed := 0; completed < cap(done); completed++ {
+					select {
+					case err := <-done:
+						if err != nil {
+							t.Error(err)
+						}
+					case <-time.After(2 * time.Second):
+						pw.Close()
+						dec.Close()
+						for ; completed < cap(done); completed++ {
+							<-done
+						}
+						t.Fatal("DecodeAll did not complete while the stream was paused")
+					}
+				}
+				pw.Close()
+				rest, err := io.ReadAll(dec)
+				if err != nil || first[0] != want[0] || !bytes.Equal(rest, want[1:]) {
+					t.Fatalf("stream output mismatch: %v", err)
+				}
+			}
+			dec.Close()
+			if _, err := dec.DecodeAll(compressed, nil); err != ErrDecoderClosed {
+				t.Fatalf("DecodeAll after Close: %v", err)
+			}
+		})
+	}
+}
+
+func TestDecoderCloseStreamPool(t *testing.T) {
+	_, comp := synctestCompressed(t)
+	dec, err := NewReader(bytes.NewReader(comp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec.Close()
+	if n := dec.streamDecoders.Len(); n != 0 {
+		t.Fatalf("Close retained %d stream blocks", n)
+	}
+	if _, ok := dec.streamDecoders.Get(); ok {
+		t.Fatal("stream pool still open after Close")
+	}
+}

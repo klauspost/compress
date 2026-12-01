@@ -30,8 +30,11 @@ type Decoder struct {
 	// publishedOptions contains the current immutable decoder options.
 	publishedOptions atomic.Pointer[decoderOptions]
 
-	// Unreferenced decoders, ready for use.
+	// Unreferenced decoders for DecodeAll, ready for use.
 	decoders *pool.Bounded[*blockDec]
+
+	// Stream blocks must not exhaust the DecodeAll pool.
+	streamDecoders *pool.Bounded[*blockDec]
 
 	// Current read position used for Reader functionality.
 	current decoderState
@@ -267,6 +270,13 @@ func (d *Decoder) Reset(r io.Reader) error {
 		d.frame.setOptions(o)
 	}
 
+	if d.streamDecoders == nil {
+		d.streamDecoders = pool.NewBounded[*blockDec](o.concurrent)
+		for i := 0; i < o.concurrent; i++ {
+			d.streamDecoders.Put(newBlockDec(o.lowMem))
+		}
+	}
+
 	if o.concurrent == 1 {
 		return d.startSyncDecoder(r)
 	}
@@ -320,9 +330,9 @@ func (d *Decoder) drainOutput() {
 	}
 	if d.current.d != nil {
 		if debugDecoder {
-			printf("re-adding current decoder %p, decoders: %d", d.current.d, d.decoders.Len())
+			printf("re-adding current decoder %p, decoders: %d", d.current.d, d.streamDecoders.Len())
 		}
-		d.decoders.Put(d.current.d)
+		d.streamDecoders.Put(d.current.d)
 		d.current.d = nil
 		d.current.b = nil
 	}
@@ -341,7 +351,7 @@ func (d *Decoder) drainOutput() {
 			if debugDecoder {
 				printf("re-adding decoder %p", v.d)
 			}
-			d.decoders.Put(v.d)
+			d.streamDecoders.Put(v.d)
 		}
 	}
 	d.current.output = nil
@@ -587,7 +597,7 @@ func (d *Decoder) nextBlock(blocking bool) (ok bool) {
 func (d *Decoder) nextBlockSync() (ok bool) {
 	if d.current.d == nil {
 		// Close sets d.current.err, so nextBlock does not get here after it.
-		d.current.d, _ = d.decoders.Get()
+		d.current.d, _ = d.streamDecoders.Get()
 	}
 	for len(d.current.b) == 0 {
 		if !d.syncStream.inFrame {
@@ -676,7 +686,7 @@ func (d *Decoder) stashDecoder() {
 		if debugDecoder {
 			printf("re-adding current decoder %p", d.current.d)
 		}
-		d.decoders.Put(d.current.d)
+		d.streamDecoders.Put(d.current.d)
 		d.current.d = nil
 	}
 }
@@ -696,6 +706,11 @@ func (d *Decoder) Close() {
 	if d.decoders != nil {
 		// Keep the closed pool, so a racing DecodeAll gets ErrDecoderClosed.
 		for _, dec := range d.decoders.Close() {
+			dec.Close()
+		}
+	}
+	if d.streamDecoders != nil {
+		for _, dec := range d.streamDecoders.Close() {
 			dec.Close()
 		}
 	}
@@ -975,7 +990,7 @@ decodeStream:
 			err = ErrDecoderSizeExceeded
 		}
 		if err != nil {
-			if dec, ok := d.decoders.GetContext(ctx); ok {
+			if dec, ok := d.streamDecoders.GetContext(ctx); ok {
 				dec.sendErr(err)
 				decodeBlock(dec)
 			}
@@ -984,7 +999,7 @@ decodeStream:
 
 		// Go through all blocks of the frame.
 		for {
-			dec, ok := d.decoders.GetContext(ctx)
+			dec, ok := d.streamDecoders.GetContext(ctx)
 			if !ok {
 				break decodeStream
 			}
