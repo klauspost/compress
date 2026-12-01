@@ -4439,9 +4439,6 @@ func TestDecoderReadAfterValidationError(t *testing.T) {
 				binary.LittleEndian.PutUint16(bad[h.HeaderSize-2:], uint16(len(input)-256+1))
 			}
 			for _, mode := range []string{"sync", "async", "buffer"} {
-				if mode == "buffer" && tt.want == ErrFrameSizeExceeded {
-					continue // DecodeAll enforces FCS while decoding compressed sequences.
-				}
 				for _, writeTo := range []bool{false, true} {
 					t.Run(fmt.Sprintf("%s/prefix=%d/%s/writeTo=%v", mode, prefixSize, tt.name, writeTo), func(t *testing.T) {
 						concurrency := 1
@@ -4456,9 +4453,9 @@ func TestDecoderReadAfterValidationError(t *testing.T) {
 								buffered := bad
 								if prefixSize != 0 {
 									buffered = append(append([]byte(nil), buf.Bytes()...), bad...)
+									want = append(append([]byte(nil), input...), want...)
 								}
 								r = bytes.NewBuffer(buffered)
-								want = nil // A fully buffered decode withholds the whole result on error.
 							}
 							checkValidationError(t, r, want, tt.want, writeTo, opts...)
 						}

@@ -228,33 +228,25 @@ func (d *Decoder) Reset(r io.Reader) error {
 		}
 
 		dst, err := d.DecodeAll(b, dst)
-		if !errors.Is(err, ErrDecoderSizeExceeded) {
+		if err == nil {
 			// Consume the input, as streaming from the buffer would.
 			if buf, ok := r.(*bytes.Buffer); ok {
 				buf.Next(len(b))
 			}
-			// Keep the allocation for reuse, but do not expose a failed decode.
+			// Save output buffer.
 			d.syncStream.dstBuf = dst
-			d.current.b = nil
-			if err == nil {
-				d.current.b = dst
-				err = io.EOF
-			}
-			d.current.err = err
+			d.current.b = dst
+			d.current.err = io.EOF
 			d.current.flushed = true
 			if debugDecoder {
 				println("sync decode to", len(dst), "bytes, err:", err)
 			}
 			return nil
 		}
-		// The output does not fit WithDecoderMaxMemory, which caps the total
-		// decoded size when decoding in memory. A Reader follows the
-		// streaming contract, where the option caps the window instead, so
-		// decode this input as a stream after all; the shortcut has not
-		// consumed the reader. Drop the oversized buffer rather than keep it
-		// for reuse.
+		// Decode as a stream instead; the shortcut has not consumed the reader.
+		// Drop the failed decode rather than keep it for reuse.
 		if debugDecoder {
-			println("sync decode exceeded max memory after", len(dst), "bytes; streaming instead")
+			println("sync decode failed after", len(dst), "bytes; streaming instead:", err)
 		}
 		d.syncStream.dstBuf = nil
 	}
