@@ -277,6 +277,14 @@ func (e *Encoder) writeBlocks(p []byte) (n int, err error) {
 
 // nextBlock will synchronize and start compressing input in e.state.filling.
 // If an error has occurred during encoding it will be returned.
+func (e *Encoder) writeOutput(b []byte) (int, error) {
+	n, err := e.state.w.Write(b)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	return n, err
+}
+
 func (e *Encoder) nextBlock(final bool) error {
 	s := &e.state
 	// Wait for current block.
@@ -298,7 +306,7 @@ func (e *Encoder) nextBlock(final bool) error {
 		if final && len(s.filling) > 0 {
 			s.current = e.encodeAll(s.encoder, s.filling, s.current[:0])
 			var n2 int
-			n2, s.err = s.w.Write(s.current)
+			n2, s.err = e.writeOutput(s.current)
 			if s.err != nil {
 				return s.err
 			}
@@ -325,7 +333,7 @@ func (e *Encoder) nextBlock(final bool) error {
 		s.headerWritten = true
 		s.wWg.Wait()
 		var n2 int
-		n2, s.err = s.w.Write(dst)
+		n2, s.err = e.writeOutput(dst)
 		if s.err != nil {
 			return s.err
 		}
@@ -345,8 +353,9 @@ func (e *Encoder) nextBlock(final bool) error {
 			blk.last = true
 			blk.encodeRaw(nil)
 			s.wWg.Wait()
-			_, s.err = s.w.Write(blk.output)
-			s.nWritten += int64(len(blk.output))
+			n, err := e.writeOutput(blk.output)
+			s.nWritten += int64(n)
+			s.err = err
 			s.eofWritten = true
 		}
 		return s.err
@@ -372,8 +381,9 @@ func (e *Encoder) nextBlock(final bool) error {
 		if s.err != nil {
 			return s.err
 		}
-		_, s.err = s.w.Write(blk.output)
-		s.nWritten += int64(len(blk.output))
+		n, err := e.writeOutput(blk.output)
+		s.nWritten += int64(n)
+		s.err = err
 		s.filling = s.filling[:0]
 		return s.err
 	}
@@ -424,8 +434,9 @@ func (e *Encoder) nextBlock(final bool) error {
 			if s.writeErr != nil {
 				return
 			}
-			_, s.writeErr = s.w.Write(blk.output)
-			s.nWritten += int64(len(blk.output))
+			n, err := e.writeOutput(blk.output)
+			s.nWritten += int64(n)
+			s.writeErr = err
 		}()
 	}(s.current)
 	return nil
@@ -630,8 +641,9 @@ func (e *Encoder) Close() error {
 	if e.o.crc && s.err == nil {
 		// heap alloc.
 		var tmp [4]byte
-		_, s.err = s.w.Write(s.encoder.AppendCRC(tmp[:0]))
-		s.nWritten += 4
+		n, err := e.writeOutput(s.encoder.AppendCRC(tmp[:0]))
+		s.nWritten += int64(n)
+		s.err = err
 	}
 
 	// Add padding with content from crypto/rand.Reader
@@ -641,7 +653,9 @@ func (e *Encoder) Close() error {
 		if err != nil {
 			return err
 		}
-		_, s.err = s.w.Write(frame)
+		n, err := e.writeOutput(frame)
+		s.nWritten += int64(n)
+		s.err = err
 	}
 	if s.err == nil {
 		s.err = ErrEncoderClosed
@@ -701,8 +715,9 @@ func (e *Encoder) closeJobs() error {
 	// Write CRC
 	if e.o.crc {
 		var tmp [4]byte
-		_, s.err = s.w.Write(s.encoder.AppendCRC(tmp[:0]))
-		s.nWritten += 4
+		n, err := e.writeOutput(s.encoder.AppendCRC(tmp[:0]))
+		s.nWritten += int64(n)
+		s.err = err
 	}
 
 	// Add padding
@@ -712,7 +727,9 @@ func (e *Encoder) closeJobs() error {
 		if err != nil {
 			return err
 		}
-		_, s.err = s.w.Write(frame)
+		n, err := e.writeOutput(frame)
+		s.nWritten += int64(n)
+		s.err = err
 	}
 	if s.err == nil {
 		s.err = ErrEncoderClosed
