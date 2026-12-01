@@ -32,6 +32,9 @@ const (
 // Users must call Close to guarantee all data has been forwarded to
 // the underlying io.Writer and that resources are released.
 // They may also call Flush zero or more times before calling Close.
+//
+// S2 output is superseded by github.com/minio/minlz.
+// Use WriterSnappyCompat for Snappy compatible output.
 func NewWriter(w io.Writer, opts ...WriterOption) *Writer {
 	w2 := Writer{
 		blockSize:   defaultBlockSize,
