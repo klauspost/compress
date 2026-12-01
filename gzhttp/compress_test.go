@@ -2168,6 +2168,22 @@ func gzipStrLevel(s []byte, lvl int) []byte {
 	return b.Bytes()
 }
 
+func zstdEncode(t *testing.T, b []byte, opts ...zstd.EOption) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w, err := zstd.NewWriter(&buf, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
 func benchmark(b *testing.B, parallel bool, size int, opts ...option) {
 	bin, err := os.ReadFile("testdata/benchmark.json")
 	if err != nil {
@@ -2912,6 +2928,8 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 			if err := w.Close(); err != nil {
 				t.Fatal(err)
 			}
+		case "zstd":
+			return zstdEncode(t, b)
 		default:
 			t.Fatalf("unknown coding %q", coding)
 		}
@@ -2936,6 +2954,17 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 				t.Fatalf("flate read: %v", err)
 			}
 			return out
+		case "zstd":
+			zr, err := zstd.NewReader(bytes.NewReader(b))
+			if err != nil {
+				t.Fatalf("zstd.NewReader: %v", err)
+			}
+			defer zr.Close()
+			out, err := io.ReadAll(zr)
+			if err != nil {
+				t.Fatalf("zstd read: %v", err)
+			}
+			return out
 		}
 		t.Fatalf("unknown coding %q", coding)
 		return nil
@@ -2956,6 +2985,12 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 		{"three codings", []string{"deflate, gzip, gzip"}, []string{"deflate", "gzip", "gzip"}, []string{"deflate, gzip"}},
 		{"split lines, gzip outermost", []string{"deflate", "gzip"}, []string{"deflate", "gzip"}, []string{"deflate"}},
 		{"split lines, gzip not outermost", []string{"gzip", "deflate"}, []string{"gzip", "deflate"}, []string{"gzip", "deflate"}},
+		{"single zstd", []string{"zstd"}, []string{"zstd"}, nil},
+		{"zstd uppercase", []string{"ZSTD"}, []string{"zstd"}, nil},
+		{"zstd outermost", []string{"gzip, zstd"}, []string{"gzip", "zstd"}, []string{"gzip"}},
+		{"gzip over zstd", []string{"zstd, gzip"}, []string{"zstd", "gzip"}, []string{"zstd"}},
+		{"zstd not outermost", []string{"zstd, deflate"}, []string{"zstd", "deflate"}, []string{"zstd, deflate"}},
+		{"split lines, zstd outermost", []string{"deflate", "zstd"}, []string{"deflate", "zstd"}, []string{"deflate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := testBody
@@ -2968,7 +3003,7 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 			var gotLen int64
 			var gotCL string
 			var readErr error
-			wrapper, err := NewWrapper(AllowCompressedRequests(true))
+			wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2991,7 +3026,7 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 
 			// A decoded body has no known length; one passed through keeps its own.
 			wantLen, wantCL := int64(len(body)), strconv.Itoa(len(body))
-			if tc.applied[len(tc.applied)-1] == "gzip" {
+			if !slices.Equal(tc.wantCE, tc.sent) {
 				wantLen, wantCL = -1, ""
 			}
 			assertEqual(t, wantLen, gotLen)
@@ -3010,6 +3045,151 @@ func TestRequestContentEncodingOrder(t *testing.T) {
 			assertEqual(t, testBody, gotBody)
 		})
 	}
+}
+
+// zstd request bodies are decoded with the 8 MiB window limit RFC 9659 sets
+// for the zstd content coding.
+func TestRequestZstd(t *testing.T) {
+	// The encoder shrinks the window of a small frame, so use one larger than a block.
+	big := bytes.Repeat(testBody, 1<<20/len(testBody)+1)
+	for _, tc := range []struct {
+		name    string
+		body    []byte
+		want    []byte
+		wantErr error
+	}{
+		{"small", zstdEncode(t, []byte("hello")), []byte("hello"), nil},
+		{"empty", zstdEncode(t, nil), []byte{}, nil},
+		{"8 MiB window", zstdEncode(t, big, zstd.WithWindowSize(8<<20)), big, nil},
+		{"16 MiB window", zstdEncode(t, big, zstd.WithWindowSize(16<<20)), nil, zstd.ErrWindowSizeExceeded},
+		{"not zstd", testBody, nil, zstd.ErrMagicMismatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Run twice so the second request may get a pooled decoder.
+			for range 2 {
+				var got []byte
+				var readErr error
+				handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					got, readErr = io.ReadAll(r.Body)
+				}))
+				req, _ := http.NewRequest("POST", "/whatever", bytes.NewReader(tc.body))
+				req.Header.Set("Content-Encoding", "zstd")
+				handler.ServeHTTP(httptest.NewRecorder(), req)
+				if !errors.Is(readErr, tc.wantErr) {
+					t.Fatalf("got error %v, want %v", readErr, tc.wantErr)
+				}
+				if tc.wantErr == nil {
+					assertEqual(t, tc.want, got)
+				}
+			}
+		})
+	}
+}
+
+// AcceptRequestEncodings selects the request codings that are decoded;
+// requests with other codings reach the handler unchanged.
+func TestAcceptRequestEncodings(t *testing.T) {
+	bodies := map[string][]byte{
+		"gzip": gzipStrLevel(testBody, gzip.DefaultCompression),
+		"zstd": zstdEncode(t, testBody),
+	}
+
+	for _, tc := range []struct {
+		name    string
+		opts    []option
+		decoded []string
+	}{
+		{"default", nil, []string{"gzip"}},
+		{"all", []option{AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd"}},
+		{"gzip only", []option{AcceptRequestEncodings(EncodingGzip)}, []string{"gzip"}},
+		{"zstd only", []option{AcceptRequestEncodings(EncodingZstd)}, []string{"zstd"}},
+		{"none", []option{AcceptRequestEncodings(0)}, nil},
+		// EnableGzip and EnableZstd only affect responses.
+		{"gzip responses disabled", []option{EnableGzip(false), AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd"}},
+		{"zstd responses disabled", []option{EnableZstd(false), AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd"}},
+	} {
+		wrapper, err := NewWrapper(append(tc.opts, AllowCompressedRequests(true))...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, coding := range []string{"gzip", "zstd"} {
+			t.Run(tc.name+"/"+coding, func(t *testing.T) {
+				var gotCE string
+				var got []byte
+				var readErr error
+				handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					gotCE = r.Header.Get("Content-Encoding")
+					got, readErr = io.ReadAll(r.Body)
+				}))
+				req, _ := http.NewRequest("POST", "/whatever", bytes.NewReader(bodies[coding]))
+				req.Header.Set("Content-Encoding", coding)
+				handler.ServeHTTP(httptest.NewRecorder(), req)
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				if slices.Contains(tc.decoded, coding) {
+					assertEqual(t, "", gotCE)
+					assertEqual(t, testBody, got)
+				} else {
+					assertEqual(t, coding, gotCE)
+					assertEqual(t, bodies[coding], got)
+				}
+			})
+		}
+	}
+
+	if _, err := NewWrapper(AcceptRequestEncodings(EncodingAll + 1)); err == nil {
+		t.Error("NewWrapper accepted an unknown request encoding")
+	}
+}
+
+// A handler that reads only part of a compressed request body gets its decoder
+// released when it returns, while the original body is left for net/http.
+func TestRequestDecoderReleased(t *testing.T) {
+	bodies := map[string][]byte{
+		"gzip": gzipStrLevel(testBody, gzip.DefaultCompression),
+		"zstd": zstdEncode(t, testBody),
+	}
+	wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for coding, body := range bodies {
+		t.Run(coding, func(t *testing.T) {
+			var decoded io.Reader
+			handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				decoded = r.Body
+				if _, err := r.Body.Read(make([]byte, 1)); err != nil {
+					t.Error(err)
+				}
+			}))
+			orig := &closeTracker{Reader: bytes.NewReader(body)}
+			req, _ := http.NewRequest("POST", "/whatever", nil)
+			req.Body = orig
+			req.Header.Set("Content-Encoding", coding)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			if _, err := decoded.Read(make([]byte, 1)); err != errReadOnClosedBody {
+				t.Errorf("Read after the handler returned: got %v, want %v", err, errReadOnClosedBody)
+			}
+			if orig.closed {
+				t.Error("original body was closed")
+			}
+		})
+	}
+}
+
+type closeTracker struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeTracker) Close() error {
+	c.closed = true
+	return nil
 }
 
 // A buffered write must commit the same status as an immediate net/http write.

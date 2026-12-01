@@ -628,6 +628,8 @@ func NewWrapper(opts ...option) (func(http.Handler) http.HandlerFunc, error) {
 		},
 		preferZstd:  true,
 		gzipEnabled: true,
+
+		acceptRequestEncodings: EncodingGzip,
 	}
 
 	for _, o := range opts {
@@ -641,7 +643,7 @@ func NewWrapper(opts ...option) (func(http.Handler) http.HandlerFunc, error) {
 	return func(h http.Handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add(vary, acceptEncoding)
-			if c.allowCompressedRequests && contentGzip(r) {
+			if enc := c.requestEncoding(r); enc != encodingNone {
 				if rest, _ := splitOuterCoding(joinFieldLines(r, contentEncoding)); rest != "" {
 					r.Header.Set(contentEncoding, rest)
 				} else {
@@ -650,7 +652,18 @@ func NewWrapper(opts ...option) (func(http.Handler) http.HandlerFunc, error) {
 				// The decoded length is unknown, as for a response Transport decodes.
 				r.Header.Del(contentLength)
 				r.ContentLength = -1
-				r.Body = &gzipReader{body: r.Body}
+				// net/http closes only the original body, so return the
+				// decoder to its pool when the handler returns.
+				switch enc {
+				case encodingGzip:
+					gz := &gzipReader{body: r.Body}
+					defer gz.closeDecoder()
+					r.Body = gz
+				case encodingZstd:
+					zr := &zstdReader{body: r.Body}
+					defer zr.closeDecoder()
+					r.Body = zr
+				}
 			}
 
 			enc := selectEncoding(r, c.gzipEnabled, c.zstdEnabled, c.preferZstd, c.acceptWildcards)
@@ -741,6 +754,7 @@ type config struct {
 	randomJitter            string
 	sha256Jitter            bool
 	allowCompressedRequests bool
+	acceptRequestEncodings  Encoding
 
 	// Zstd support
 	zstdEnabled bool
@@ -772,6 +786,10 @@ func (c *config) validate() error {
 	// At least one encoding must be enabled
 	if !c.gzipEnabled && !c.zstdEnabled {
 		return errors.New("at least one compression encoding (gzip or zstd) must be enabled")
+	}
+
+	if unknown := c.acceptRequestEncodings &^ EncodingAll; unknown != 0 {
+		return fmt.Errorf("unsupported request encodings: %#x", uint32(unknown))
 	}
 
 	if c.minSize < 0 {
@@ -806,6 +824,32 @@ func MinSize(size int) option {
 func AllowCompressedRequests(b bool) option {
 	return func(c *config) {
 		c.allowCompressedRequests = b
+	}
+}
+
+// Encoding is a set of content codings.
+type Encoding uint32
+
+const (
+	EncodingGzip Encoding = 1 << iota
+	EncodingZstd
+
+	// EncodingAll is all codings above. Keep it last.
+	EncodingAll Encoding = 1<<iota - 1
+)
+
+// AcceptRequestEncodings sets the codings that AllowCompressedRequests
+// decodes. Requests with other codings are passed on as they are.
+// EncodingAll also accepts codings added in later versions.
+//
+// A zstd request can hold about 8.3 MiB, against about 40 KiB for gzip.
+// The decoded size is not limited; wrap the body with http.MaxBytesReader
+// in the handler to limit it.
+//
+// Default: EncodingGzip. Use EncodingGzip | EncodingZstd to also decode zstd.
+func AcceptRequestEncodings(encodings Encoding) option {
+	return func(c *config) {
+		c.acceptRequestEncodings = encodings
 	}
 }
 
@@ -1048,16 +1092,25 @@ func varyListsAcceptEncoding(h http.Header) bool {
 	return false
 }
 
-// contentGzip returns true if the outermost content coding of the request body is gzip.
-func contentGzip(r *http.Request) bool {
-	if r.Method == http.MethodHead || r.Body == nil {
-		return false
+// requestEncoding returns the coding to remove from the request body when
+// compressed requests are allowed: the outermost one if it is accepted.
+func (c *config) requestEncoding(r *http.Request) encoding {
+	if !c.allowCompressedRequests || r.Method == http.MethodHead || r.Body == nil {
+		return encodingNone
 	}
 	// Content-Encoding lists codings in the order they were applied, so only the
 	// last one is removable here.
 	_, outer := splitOuterCoding(joinFieldLines(r, contentEncoding))
 	coding, _, err := parseCoding(outer)
-	return err == nil && coding == "gzip"
+	switch {
+	case err != nil:
+		return encodingNone
+	case coding == "gzip" && c.acceptRequestEncodings&EncodingGzip != 0:
+		return encodingGzip
+	case coding == "zstd" && c.acceptRequestEncodings&EncodingZstd != 0:
+		return encodingZstd
+	}
+	return encodingNone
 }
 
 // joinFieldLines returns the field lines for key as the single comma list they
