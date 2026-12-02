@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
 type seq struct {
@@ -168,10 +169,18 @@ func (s *sequenceDecs) freeDecoders() {
 	}
 }
 
+// canUseDictAsHist reports whether s.dict can be passed as the history buffer
+// with windowSize+len(s.dict). By RFC 8878 §3.1.1.3.2.1.1, while total decoded
+// output stays within s.windowSize and hist is empty, offsets past len(out)
+// address the dictionary directly without window truncation.
+func (s *sequenceDecs) canUseDictAsHist(hist []byte, blockBound int) bool {
+	return len(hist) == 0 && len(s.out) <= s.windowSize-blockBound && len(s.dict) <= math.MaxInt-s.windowSize
+}
+
 // execute will execute the decoded sequence with the provided history.
 // The sequence must be evaluated before being sent.
 func (s *sequenceDecs) execute(seqs []seqVals, hist []byte) error {
-	if len(s.dict) == 0 {
+	if len(s.dict) == 0 || s.canUseDictAsHist(hist, s.seqSize) {
 		return s.executeSimple(seqs, hist)
 	}
 

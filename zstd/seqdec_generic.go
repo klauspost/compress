@@ -160,8 +160,15 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	return err
 }
 
-// executeSimple handles cases when a dictionary is not used.
+// executeSimple handles cases when no dictionary is active or when s.dict can
+// be treated as the history buffer (see execute).
 func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
+	windowSize := s.windowSize
+	if len(s.dict) > 0 {
+		hist = s.dict
+		windowSize += len(s.dict)
+	}
+
 	// Ensure we have enough output size...
 	if len(s.out)+s.seqSize > cap(s.out) {
 		addBytes := s.seqSize + len(s.out)
@@ -176,7 +183,6 @@ func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
 	var t = len(s.out)
 	out := s.out[:t+s.seqSize]
 	literals := s.literals
-	windowSize := s.windowSize
 
 	for _, seq := range seqs {
 		// Short sequences copy 16 bytes for each part.

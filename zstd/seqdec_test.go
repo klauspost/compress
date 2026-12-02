@@ -531,15 +531,17 @@ func TestExecuteShortSequences(t *testing.T) {
 	hist, dict := random(100), random(100)
 
 	tests := []struct {
-		name string
-		dict []byte
+		name       string
+		dict, hist []byte
 	}{
-		{"nodict", nil},
-		{"dict", dict},
+		{"nodict", nil, hist},
+		{"dict", dict, hist},
+		{"dict-nohist", dict, nil},
+		{"dict-tiny-nohist", random(3), nil},
 	}
 	for _, tt := range tests {
 		// The reference output is everything after dict and hist.
-		ref := append(append([]byte(nil), tt.dict...), hist...)
+		ref := append(append([]byte(nil), tt.dict...), tt.hist...)
 		base := len(ref)
 		var seqs []seqVals
 		var lits []byte
@@ -553,16 +555,19 @@ func TestExecuteShortSequences(t *testing.T) {
 			lits = append(lits, l...)
 			ref = append(ref, l...)
 			inHist := len(ref) - len(tt.dict)
-			mo := min(16+rng.Intn(25), inHist)
+			mo := min(16+rng.Intn(25), max(inHist, 1))
 			switch rng.Intn(8) {
 			case 0:
 				// Overlaps the 16-byte copy unless done bytewise.
 				mo, ml = 1+rng.Intn(15), 12+rng.Intn(5)
 			case 1:
-				mo = 1 + rng.Intn(inHist)
+				if inHist > 0 {
+					mo = 1 + rng.Intn(inHist)
+				}
 			case 2:
 				mo = 1 + rng.Intn(len(ref))
 			}
+			mo = min(mo, len(ref))
 			if last {
 				// Ends the output at a fixed distance from the capacity.
 				ml, mo = 10, 20
@@ -584,7 +589,7 @@ func TestExecuteShortSequences(t *testing.T) {
 						seqSize:    len(want),
 						windowSize: 1 << 17,
 					}
-					if err := s.execute(seqs, hist); err != nil {
+					if err := s.execute(seqs, tt.hist); err != nil {
 						t.Fatal(err)
 					}
 					if !bytes.Equal(s.out, want) {
@@ -596,15 +601,17 @@ func TestExecuteShortSequences(t *testing.T) {
 	}
 
 	// A match starting one byte before the dictionary is an error.
-	s := sequenceDecs{
-		dict:       dict,
-		literals:   make([]byte, 0, 16),
-		out:        make([]byte, 0, 64),
-		seqSize:    4,
-		windowSize: 1 << 17,
-	}
-	if err := s.execute([]seqVals{{ml: 4, mo: len(hist) + len(dict) + 1}}, hist); err == nil {
-		t.Fatal("offset before the dictionary decoded without error")
+	for _, h := range [][]byte{hist, nil} {
+		s := sequenceDecs{
+			dict:       dict,
+			literals:   make([]byte, 0, 16),
+			out:        make([]byte, 0, 64),
+			seqSize:    4,
+			windowSize: 1 << 17,
+		}
+		if err := s.execute([]seqVals{{ml: 4, mo: len(h) + len(dict) + 1}}, h); err == nil {
+			t.Fatalf("hist=%d: offset before the dictionary decoded without error", len(h))
+		}
 	}
 }
 
@@ -1394,6 +1401,113 @@ func TestSilesiaAsmVsGo(t *testing.T) {
 					t.Fatal("output differs from silesia.tar")
 				}
 			})
+		}
+	}
+}
+
+func TestSeqdecDictFastPath(t *testing.T) {
+	initPredefined()
+	for _, tt := range []struct {
+		win, out, hist, dict, bound int
+		want                        bool
+	}{
+		{2048, 0, 0, 4096, 1024, true},
+		{2048, 1024, 0, 4096, 1024, true},
+		{2048, 1025, 0, 4096, 1024, false},
+		{2048, 0, 1, 4096, 1024, false},
+		{1024, 0, 0, 4096, 2048, false},
+		{math.MaxInt - 10, 0, 0, 16, 1024, false},
+	} {
+		s := sequenceDecs{windowSize: tt.win, out: make([]byte, tt.out), dict: make([]byte, tt.dict)}
+		if got := s.canUseDictAsHist(make([]byte, tt.hist), tt.bound); got != tt.want {
+			t.Fatalf("canUseDictAsHist(%+v) = %v, want %v", tt, got, tt.want)
+		}
+	}
+
+	makeSync := func(dict, lits, out []byte, win, nSeqs, off int, ll, ml uint8) sequenceDecs {
+		var br bitReader
+		_ = br.init([]byte{0x01})
+		rle := func(tbl tableIndex, code uint8) sequenceDec {
+			var f fseDecoder
+			sym, _ := decSymbolValue(code, symbolTableX[tbl])
+			f.setRLE(sym)
+			d := sequenceDec{fse: &f}
+			_ = d.init(&br)
+			return d
+		}
+		return sequenceDecs{
+			litLengths: rle(tableLiteralLengths, ll), offsets: rle(tableOffsets, 0), matchLengths: rle(tableMatchLengths, ml),
+			prevOffset: [3]int{off, off, off}, dict: dict, literals: lits, out: out, nSeqs: nSeqs, br: &br, windowSize: win,
+		}
+	}
+
+	dict := bytes.Repeat([]byte("0123456789abcdefXYZ"), 216)[:4096]
+	lits := make([]byte, 16, 16+compressedBlockOverAlloc)
+	copy(lits, "0123456789abcdef")
+
+	cases := []struct {
+		name                       string
+		dict                       []byte
+		win, outLen, nSeqs, offset int
+		llCode, mlCode             uint8
+		wantErr                    bool
+	}{
+		{"dict-only", dict, 1024, 0, 4, 2000, 1, 13, false},
+		{"dict-to-out", dict, 1024, 0, 4, 20, 0, 31, false},
+		{"dict-exact-start", dict, 1024, 0, 1, 4096, 0, 13, false},
+		{"past-dict-start", dict, 1024, 0, 1, 4097, 0, 13, true},
+		{"tiny-dict-only", []byte{0x11, 0x22, 0x33}, 1024, 0, 1, 3, 0, 0, false},
+		{"tiny-dict-cross", []byte{0x11, 0x22, 0x33}, 1024, 0, 2, 3, 0, 13, false},
+		{"nonzero-out-cross", dict, 256 << 10, 128 << 10, 2, (128 << 10) + 10, 0, 31, false},
+	}
+	defer func() { decodeSyncGoOnly = false }()
+	for _, tc := range cases {
+		maxBlock := min(tc.win, maxCompressedBlockSize)
+		outGo := make([]byte, tc.outLen, tc.outLen+maxBlock)
+		copy(outGo, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+		sGo := makeSync(tc.dict, lits, outGo, tc.win, tc.nSeqs, tc.offset, tc.llCode, tc.mlCode)
+		decodeSyncGoOnly = true
+		errGo := sGo.decodeSync(nil)
+		decodeSyncGoOnly = false
+		if (errGo != nil) != tc.wantErr {
+			t.Fatalf("%s: go err = %v, wantErr = %v", tc.name, errGo, tc.wantErr)
+		}
+		// extra > compressedBlockOverAlloc also exercises !useSafe and outCap clamping.
+		for _, extra := range []int{0, compressedBlockOverAlloc + 64} {
+			outAsm := append(make([]byte, 0, tc.outLen+maxBlock+extra), outGo[:tc.outLen]...)
+			sAsm := makeSync(tc.dict, lits, outAsm, tc.win, tc.nSeqs, tc.offset, tc.llCode, tc.mlCode)
+			supported, errAsm := sAsm.decodeSyncSimple(nil)
+			// seqdec_arm.go still declines dicts, matching haveUnsafeAsm.
+			if supported != haveUnsafeAsm {
+				t.Fatalf("%s/extra=%d: supported = %v, want %v", tc.name, extra, supported, haveUnsafeAsm)
+			}
+			if supported && ((errAsm != nil) != tc.wantErr || (!tc.wantErr && !bytes.Equal(sAsm.out, sGo.out))) {
+				t.Fatalf("%s/extra=%d: asm err=%v len=%d, want err=%v len=%d", tc.name, extra, errAsm, len(sAsm.out), tc.wantErr, len(sGo.out))
+			}
+		}
+	}
+
+	// Non-empty hist or len(out)+maxBlockSize > windowSize must decline.
+	sHist := makeSync(dict, lits, make([]byte, 0, 2048), 1024, 1, 20, 0, 13)
+	sPast := makeSync(dict, lits, make([]byte, 1, 2048), 1024, 1, 20, 0, 13)
+	if ok, _ := sHist.decodeSyncSimple([]byte{1}); ok {
+		t.Fatal("decodeSyncSimple accepted non-empty hist with dict")
+	}
+	if ok, _ := sPast.decodeSyncSimple(nil); ok {
+		t.Fatal("decodeSyncSimple accepted past-window out with dict")
+	}
+
+	// Oversized dst with corrupt block (40*34 > win=1024) must fail without clobbering past cap limit.
+	for _, litSlack := range []int{0, compressedBlockOverAlloc} {
+		const win, canary = 1024, 0x5a
+		backing := bytes.Repeat([]byte{canary}, 4096)
+		s := makeSync(dict, make([]byte, 0, litSlack), backing[:0:len(backing)], win, 40, 20, 0, 31)
+		supported, err := s.decodeSyncSimple(nil)
+		if supported != haveUnsafeAsm {
+			t.Fatalf("litSlack=%d: supported = %v, want %v", litSlack, supported, haveUnsafeAsm)
+		}
+		if supported && (err == nil || bytes.Count(backing[win+litSlack:], []byte{canary}) != len(backing)-(win+litSlack)) {
+			t.Fatalf("litSlack=%d: err=%v, canary clobbered past %d", litSlack, err, win+litSlack)
 		}
 	}
 }

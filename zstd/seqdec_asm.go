@@ -115,17 +115,34 @@ func (s *sequenceDecs) useSafeDecodeSync() bool {
 	return false
 }
 
-// decode sequences from the stream with the provided history but without a dictionary.
+// decode sequences from the stream with the provided history.
 func (s *sequenceDecs) decodeSyncSimple(hist []byte) (bool, error) {
-	if len(s.dict) > 0 {
-		return false, nil
-	}
 	maxBlockSize := min(s.windowSize, maxCompressedBlockSize)
+	windowSize := s.windowSize
+	if len(s.dict) > 0 {
+		if !s.canUseDictAsHist(hist, maxBlockSize) {
+			return false, nil
+		}
+		hist = s.dict
+		windowSize += len(s.dict)
+	}
 	if s.maxSyncLen == 0 && cap(s.out)-len(s.out) < maxBlockSize {
 		return false, nil
 	}
 
 	useSafe := s.useSafeDecodeSync()
+	outCap := s.syncOutCap()
+	if len(s.dict) > 0 {
+		// Cap ctx.out so a corrupt block cannot grow outPosition past
+		// s.windowSize while ctx.windowSize includes len(s.dict).
+		maxOut := maxBlockSize
+		if !useSafe {
+			maxOut += compressedBlockOverAlloc
+		}
+		if outCap-len(s.out) > maxOut {
+			outCap = len(s.out) + maxOut
+		}
+	}
 
 	br := s.br
 
@@ -138,10 +155,10 @@ func (s *sequenceDecs) decodeSyncSimple(hist []byte) (bool, error) {
 		ofState:     uint64(s.offsets.state.state),
 		iteration:   s.nSeqs - 1,
 		litRemain:   len(s.literals),
-		out:         s.out[:len(s.out):s.syncOutCap()],
+		out:         s.out[:len(s.out):outCap],
 		outPosition: len(s.out),
 		literals:    s.literals,
-		windowSize:  s.windowSize,
+		windowSize:  windowSize,
 		history:     hist,
 	}
 
@@ -278,8 +295,15 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	return err
 }
 
-// executeSimple handles cases when dictionary is not used.
+// executeSimple executes sequences using assembly when no dictionary is active
+// or when s.dict can be treated as the history buffer (see execute).
 func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
+	windowSize := s.windowSize
+	if len(s.dict) > 0 {
+		hist = s.dict
+		windowSize += len(s.dict)
+	}
+
 	// Grow only if the block does not fit. Lacking just the slack is
 	// handled by the safe copies below, so a buffer sized exactly to the
 	// frame is not reallocated and copied on its last block.
@@ -304,7 +328,7 @@ func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
 		outPosition: t,
 		litPosition: 0,
 		literals:    s.literals,
-		windowSize:  s.windowSize,
+		windowSize:  windowSize,
 		prefetch:    s.useTwoPass(),
 	}
 	// useSafe avoids writing past either buffer when the literals or the
