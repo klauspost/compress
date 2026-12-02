@@ -692,7 +692,8 @@ func NewWrapper(opts ...option) (func(http.Handler) http.HandlerFunc, error) {
 				}
 				defer func() {
 					gw.Close()
-					gw.ResponseWriter = nil
+					// Close may fail before closing gw.gw or gw.zw.
+					*gw = GzipResponseWriter{buf: gw.buf}
 					grwPool.Put(gw)
 				}()
 
