@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -468,6 +470,134 @@ func TestInitialReset(t *testing.T) {
 		t.Errorf("got %q want %q", s, gunzipTests[1].raw)
 	}
 }
+
+// A Reader kept for reuse must not keep its last source reachable after
+// Reset(nil), whether it buffered the source itself or not.
+func TestResetNilReleasesSource(t *testing.T) {
+	stream := gunzipTests[1].gzip
+	for _, tc := range []struct {
+		name   string
+		source func(freed *atomic.Bool) io.Reader
+	}{
+		{"reader", func(freed *atomic.Bool) io.Reader {
+			src := &plainSource{r: bytes.NewReader(stream)}
+			runtime.SetFinalizer(src, func(*plainSource) { freed.Store(true) })
+			return src
+		}},
+		{"bytereader", func(freed *atomic.Bool) io.Reader {
+			src := &byteSource{plainSource{r: bytes.NewReader(stream)}}
+			runtime.SetFinalizer(src, func(*byteSource) { freed.Store(true) })
+			return src
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var freed atomic.Bool
+			var z Reader
+			if err := z.Reset(tc.source(&freed)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.Copy(io.Discard, &z); err != nil {
+				t.Fatal(err)
+			}
+			if err := z.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := z.Reset(nil); err != nil {
+				t.Fatalf("Reset(nil): %v", err)
+			}
+			for i := 0; i < 100 && !freed.Load(); i++ {
+				runtime.GC()
+				time.Sleep(time.Millisecond)
+			}
+			if !freed.Load() {
+				t.Error("source still reachable after Reset(nil)")
+			}
+
+			// Reads fail, and do not panic, until the next Reset.
+			if n, err := z.Read(make([]byte, 16)); n != 0 || err == nil || err == io.EOF {
+				t.Errorf("Read after Reset(nil): got %d, %v", n, err)
+			}
+			if n, err := z.WriteTo(io.Discard); n != 0 || err == nil {
+				t.Errorf("WriteTo after Reset(nil): got %d, %v", n, err)
+			}
+			if err := z.Reset(bytes.NewReader(stream)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(&z)
+			if err != nil || string(got) != gunzipTests[1].raw {
+				t.Errorf("after reuse: got %q, %v", got, err)
+			}
+			runtime.KeepAlive(&z)
+		})
+	}
+
+	// A Reset onto an io.ByteReader releases a source the Reader buffered.
+	t.Run("reset-bytereader", func(t *testing.T) {
+		var freed atomic.Bool
+		var z Reader
+		func() {
+			src := &plainSource{r: bytes.NewReader(stream)}
+			runtime.SetFinalizer(src, func(*plainSource) { freed.Store(true) })
+			if err := z.Reset(src); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		if err := z.Reset(bytes.NewReader(stream)); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 100 && !freed.Load(); i++ {
+			runtime.GC()
+			time.Sleep(time.Millisecond)
+		}
+		if !freed.Load() {
+			t.Error("buffered source still reachable after Reset onto an io.ByteReader")
+		}
+		got, err := io.ReadAll(&z)
+		if err != nil || string(got) != gunzipTests[1].raw {
+			t.Errorf("got %q, %v", got, err)
+		}
+		// And the buffer is still usable for the next plain source.
+		if err := z.Reset(&plainSource{r: bytes.NewReader(stream)}); err != nil {
+			t.Fatal(err)
+		}
+		got, err = io.ReadAll(&z)
+		if err != nil || string(got) != gunzipTests[1].raw {
+			t.Errorf("after reuse: got %q, %v", got, err)
+		}
+		runtime.KeepAlive(&z)
+	})
+
+	// A Reader that never had a source.
+	var z Reader
+	if err := z.Reset(nil); err != nil {
+		t.Fatalf("initial Reset(nil): %v", err)
+	}
+	if _, err := z.Read(make([]byte, 16)); err == nil || err == io.EOF {
+		t.Errorf("Read after initial Reset(nil): got %v", err)
+	}
+	if err := z.Close(); err != nil {
+		t.Errorf("Close after initial Reset(nil): %v", err)
+	}
+
+	// NewReader(nil) is the same, and its Close must not panic either.
+	zr, err := NewReader(nil)
+	if err != nil {
+		t.Fatalf("NewReader(nil): %v", err)
+	}
+	if err := zr.Close(); err != nil {
+		t.Errorf("Close after NewReader(nil): %v", err)
+	}
+}
+
+// plainSource is a source that is not an io.ByteReader: the Reader buffers it.
+type plainSource struct{ r *bytes.Reader }
+
+func (s *plainSource) Read(p []byte) (int, error) { return s.r.Read(p) }
+
+// byteSource is a source the Reader reads directly.
+type byteSource struct{ plainSource }
+
+func (s *byteSource) ReadByte() (byte, error) { return s.r.ReadByte() }
 
 func TestMultistreamFalse(t *testing.T) {
 	// Find concatenation test.
