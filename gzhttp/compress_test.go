@@ -15,10 +15,13 @@ import (
 	"net/textproto"
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/klauspost/compress/flate"
 	"github.com/klauspost/compress/gzip"
@@ -952,6 +955,41 @@ func TestFlushErrorBufferedWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The pool must not keep the ResponseWriter reachable when Close fails to
+// start compression, as with the jitter buffer and a failing write.
+func TestCloseErrorReleasesResponseWriter(t *testing.T) {
+	wrapper, err := NewWrapper(RandomJitter(32, 4096, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gw *GzipResponseWriter
+	handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gw, _ = w.(*GzipResponseWriter)
+		if _, err := w.Write(testBody[:2000]); err != nil {
+			t.Error(err)
+		}
+	}))
+	var freed atomic.Bool
+	func() {
+		w := &noFlushWriter{header: http.Header{}, err: errors.New("write failed")}
+		runtime.AddCleanup(w, func(freed *atomic.Bool) { freed.Store(true) }, &freed)
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set(acceptEncoding, "gzip")
+		handler.ServeHTTP(w, r)
+	}()
+	if gw == nil {
+		t.Fatal("handler did not get a *GzipResponseWriter")
+	}
+	for i := 0; i < 100 && !freed.Load(); i++ {
+		runtime.GC()
+		time.Sleep(time.Millisecond)
+	}
+	if !freed.Load() {
+		t.Error("ResponseWriter still reachable from the pooled GzipResponseWriter")
+	}
+	runtime.KeepAlive(gw)
 }
 
 func TestHijackThroughUnwrap(t *testing.T) {
