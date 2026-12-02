@@ -4374,3 +4374,137 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	w.n = 0
 	return n, errLimitedWriter
 }
+
+// TestDecoderReadAfterValidationError checks that a rejected block never
+// reaches Read or WriteTo, including after the error has already been returned.
+func TestDecoderReadAfterValidationError(t *testing.T) {
+	text, err := os.ReadFile("../testdata/gettysburg.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := bytes.Repeat(text, 2)[:2048]
+	for _, prefixSize := range []int{0, 1024} {
+		var buf bytes.Buffer
+		enc, err := NewWriter(&buf, WithEncoderConcurrency(1), WithEncoderCRC(true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc.ResetContentSize(&buf, int64(len(input)))
+		if prefixSize != 0 {
+			if _, err := enc.Write(input[:prefixSize]); err != nil {
+				t.Fatal(err)
+			}
+			if err := enc.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := enc.Write(input[prefixSize:]); err != nil {
+			t.Fatal(err)
+		}
+		if err := enc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var h Header
+		if err := h.Decode(buf.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+		if !h.HasFCS || h.FrameContentSize != uint64(len(input)) || !h.HasCheckSum || h.FirstBlock.Last != (prefixSize == 0) {
+			t.Fatalf("unexpected frame header: %+v", h)
+		}
+		for _, tt := range []struct {
+			name string
+			want error
+		}{
+			{"checksum", ErrCRCMismatch},
+			{"short checksum", io.ErrUnexpectedEOF},
+			{"size exceeded", ErrFrameSizeExceeded},
+			{"size mismatch", ErrFrameSizeMismatch},
+		} {
+			bad := append([]byte(nil), buf.Bytes()...)
+			switch tt.want {
+			case ErrCRCMismatch:
+				bad[len(bad)-1] ^= 1
+			case io.ErrUnexpectedEOF:
+				bad = bad[:len(bad)-1]
+			case ErrFrameSizeExceeded:
+				if prefixSize == 0 {
+					// SingleSegment caps WindowSize to FCS; keep a non-single-segment header so
+					// the block decodes before the FCS check runs.
+					f := frameHeader{ContentSize: uint64(len(input) - 1), WindowSize: 64 << 10, Checksum: true}
+					bad = append(f.appendTo(nil), bad[h.HeaderSize:]...)
+				} else {
+					binary.LittleEndian.PutUint16(bad[h.HeaderSize-2:], uint16(len(input)-256-1))
+				}
+			case ErrFrameSizeMismatch:
+				binary.LittleEndian.PutUint16(bad[h.HeaderSize-2:], uint16(len(input)-256+1))
+			}
+			for _, mode := range []string{"sync", "async", "buffer"} {
+				for _, writeTo := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/prefix=%d/%s/writeTo=%v", mode, prefixSize, tt.name, writeTo), func(t *testing.T) {
+						concurrency := 1
+						if mode == "async" {
+							concurrency = 2
+						}
+						opts := []DOption{WithDecoderConcurrency(concurrency)}
+						check := func(t *testing.T, opts ...DOption) {
+							var r io.Reader = bytes.NewReader(bad)
+							want := input[:prefixSize]
+							if mode == "buffer" {
+								buffered := bad
+								if prefixSize != 0 {
+									buffered = append(append([]byte(nil), buf.Bytes()...), bad...)
+									want = append(append([]byte(nil), input...), want...)
+								}
+								r = bytes.NewBuffer(buffered)
+							}
+							checkValidationError(t, r, want, tt.want, writeTo, opts...)
+						}
+						if tt.want == io.ErrUnexpectedEOF {
+							// IgnoreChecksum still has to consume the checksum bytes.
+							for _, ignore := range []bool{false, true} {
+								t.Run(fmt.Sprintf("ignoreCRC=%v", ignore), func(t *testing.T) {
+									check(t, append(opts, IgnoreChecksum(ignore))...)
+								})
+							}
+							return
+						}
+						check(t, opts...)
+					})
+				}
+			}
+		}
+	}
+}
+
+func checkValidationError(t *testing.T, r io.Reader, wantPrefix []byte, wantErr error, writeTo bool, opts ...DOption) {
+	t.Helper()
+	dec, err := NewReader(r, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	var got []byte
+	if writeTo {
+		var out bytes.Buffer
+		n, e := dec.WriteTo(&out)
+		got, err = out.Bytes(), e
+		if n != int64(len(got)) {
+			t.Errorf("WriteTo count = %d, wrote %d", n, len(got))
+		}
+	} else {
+		got, err = io.ReadAll(dec)
+	}
+	if err != wantErr || !bytes.Equal(got, wantPrefix) {
+		t.Errorf("decoded %d bytes, %v; want %d valid bytes, %v", len(got), err, len(wantPrefix), wantErr)
+	}
+	for _, size := range []int{0, 1, 1024} {
+		n, err := dec.Read(make([]byte, size))
+		if n != 0 || err != wantErr {
+			t.Errorf("Read(%d) after error = %d, %v; want 0, %v", size, n, err, wantErr)
+		}
+	}
+	var out bytes.Buffer
+	if n, err := dec.WriteTo(&out); n != 0 || out.Len() != 0 || err != wantErr {
+		t.Errorf("WriteTo after error = %d (%d bytes written), %v; want 0, %v", n, out.Len(), err, wantErr)
+	}
+}
