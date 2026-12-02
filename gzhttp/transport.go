@@ -251,6 +251,8 @@ func (gz *gzipReader) closeDecoder() {
 
 func (gz *gzipReader) release() {
 	if gz.zr != nil {
+		// Don't keep the body reachable from the pool.
+		gz.zr.Reset(nil)
 		gzReaderPool.Put(gz.zr)
 		gz.zr = nil
 	}
