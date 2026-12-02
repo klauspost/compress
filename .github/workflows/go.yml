@@ -250,13 +250,13 @@ jobs:
           TEST: ${{ matrix.test }}
         run: go test -tags="$TAGS" -run=none -fuzz="^${TEST##*/}\$" -fuzztime=2m -test.fuzzminimizetime=100ms "./${TEST%/*}"
 
-  # AddressSanitizer catches out-of-bounds accesses in the zstd decode assembly
-  # — notably the extended (block-wise) memory copies in decodeSyncSimple,
-  # which overrun a literal run or match by up to compressedBlockOverAlloc-1
-  # bytes. -race and plain
-  # fuzzing cannot observe such an overrun when it lands in an adjacent live
-  # allocation, so asan is the only guard against a regression reintroducing the
-  # 2022 crash (#644/#645, see #1168). Requires CGO + clang; run on amd64+arm64.
+  # AddressSanitizer checks the Go code the zstd fuzzers run, including the
+  # unchecked loads in internal/le. It does not instrument assembly, so it cannot
+  # see the decode assembly's extended (block-wise) copies overrun a buffer, and
+  # plain fuzzing misses an overrun that lands in an adjacent live allocation
+  # (#644/#645, see #1168). TestDecodeSyncUnsafeOOB canary-checks one such case:
+  # decodeSyncSimple writing past cap(s.out). Requires CGO + clang; run on
+  # amd64+arm64.
   fuzz-zstd-asan:
     env:
       CGO_ENABLED: 1
