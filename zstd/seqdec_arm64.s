@@ -804,11 +804,12 @@ prefetch_skip_8:
 	MOVD 8(R0), R12
 
 	// Copy literals
-	FMOVQ (R5), F0
-	FMOVQ F0, (R3)
-	CMP   $0x10, R10
-	BLS   copy_1_end
-	MOVD  $0x00000010, R13
+	FMOVQ   (R5), F0
+	FMOVQ   F0, (R3)
+	CMP     $0x10, R10
+	BLS     copy_1_end
+	MOVD    $0x00000010, R13
+	PCALIGN $0x20
 
 copy_1:
 	ADD   R13, R5, R15
@@ -999,10 +1000,11 @@ copy_match:
 	JMP   handle_loop
 
 copy_2_long:
-	ADD $32, R3, R11
-	ADD R12, R3, R3
-	ADD $0x20, R10, R10
-	SUB $0x20, R12, R12
+	ADD     $32, R3, R11
+	ADD     R12, R3, R3
+	ADD     $0x20, R10, R10
+	SUB     $0x20, R12, R12
+	PCALIGN $0x20
 
 copy_2:
 	FLDPQ (R10), (F0, F1)
@@ -1015,11 +1017,12 @@ copy_2:
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADD  R12, R6, R6
-	CMP  $0x10, R11
-	BLO  copy_slow_3
-	MOVD R3, R11
-	ADD  R12, R3, R3
+	ADD     R12, R6, R6
+	CMP     $0x10, R11
+	BLO     copy_slow_3
+	MOVD    R3, R11
+	ADD     R12, R3, R3
+	PCALIGN $0x20
 
 copy_3:
 	FMOVQ (R10), F0
@@ -1927,11 +1930,12 @@ sequenceDecs_decodeSync_amd64_match_len_ofs_ok:
 	BHI  error_not_enough_space
 
 	// Copy literals
-	FMOVQ (R10), F0
-	FMOVQ F0, (R9)
-	CMP   $0x10, R21
-	BLS   copy_1_end
-	MOVD  $0x00000010, R13
+	FMOVQ   (R10), F0
+	FMOVQ   F0, (R9)
+	CMP     $0x10, R21
+	BLS     copy_1_end
+	MOVD    $0x00000010, R13
+	PCALIGN $0x20
 
 copy_1:
 	ADD   R13, R10, R15
@@ -2122,10 +2126,11 @@ copy_match:
 	JMP   handle_loop
 
 copy_2_long:
-	ADD $32, R9, R1
-	ADD R23, R9, R9
-	ADD $0x20, R12, R12
-	SUB $0x20, R23, R23
+	ADD     $32, R9, R1
+	ADD     R23, R9, R9
+	ADD     $0x20, R12, R12
+	SUB     $0x20, R23, R23
+	PCALIGN $0x20
 
 copy_2:
 	FLDPQ (R12), (F0, F1)
@@ -2138,11 +2143,12 @@ copy_2:
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADD  R23, R11, R11
-	CMP  $0x10, R26
-	BLO  copy_slow_3
-	MOVD R9, R1
-	ADD  R23, R9, R9
+	ADD     R23, R11, R11
+	CMP     $0x10, R26
+	BLO     copy_slow_3
+	MOVD    R9, R1
+	ADD     R23, R9, R9
+	PCALIGN $0x20
 
 copy_3:
 	FMOVQ (R12), F0
@@ -2477,11 +2483,12 @@ sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok:
 	BHI  error_not_enough_space
 
 	// Copy literals
-	FMOVQ (R10), F0
-	FMOVQ F0, (R9)
-	CMP   $0x10, R21
-	BLS   copy_1_end
-	MOVD  $0x00000010, R13
+	FMOVQ   (R10), F0
+	FMOVQ   F0, (R9)
+	CMP     $0x10, R21
+	BLS     copy_1_end
+	MOVD    $0x00000010, R13
+	PCALIGN $0x20
 
 copy_1:
 	ADD   R13, R10, R15
@@ -2672,10 +2679,11 @@ copy_match:
 	JMP   handle_loop
 
 copy_2_long:
-	ADD $32, R9, R1
-	ADD R23, R9, R9
-	ADD $0x20, R12, R12
-	SUB $0x20, R23, R23
+	ADD     $32, R9, R1
+	ADD     R23, R9, R9
+	ADD     $0x20, R12, R12
+	SUB     $0x20, R23, R23
+	PCALIGN $0x20
 
 copy_2:
 	FLDPQ (R12), (F0, F1)
@@ -2688,11 +2696,12 @@ copy_2:
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADD  R23, R11, R11
-	CMP  $0x10, R26
-	BLO  copy_slow_3
-	MOVD R9, R1
-	ADD  R23, R9, R9
+	ADD     R23, R11, R11
+	CMP     $0x10, R26
+	BLO     copy_slow_3
+	MOVD    R9, R1
+	ADD     R23, R9, R9
+	PCALIGN $0x20
 
 copy_3:
 	FMOVQ (R12), F0

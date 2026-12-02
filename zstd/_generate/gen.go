@@ -350,9 +350,9 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 
 	R14 := GP64()
 	if o.bmi2 {
-		MOVQ(ofState, reg.RAX)
-		MOVBLZX(reg.RAX.As8H(), reg.RAX.As32())
-		MOVQ(reg.RAX, R14)
+		tmp := GP64()
+		MOVQ(U32(8|(8<<8)), tmp)
+		BEXTRQ(tmp, ofState, R14)
 	} else {
 		MOVQ(ofState, R14) // copy ofState, its current value is needed below
 		SHRQ(U8(8), R14)   // moB (from the ofState before its update)
@@ -684,21 +684,23 @@ func (o options) bitreaderFill(name string, brValue, brBitsRead, brOffset, brPoi
 
 func (o options) updateLength(name string, brValue, brBitsRead, state reg.GPVirtual, out Mem) {
 	if o.bmi2 {
-		// Same branch-free shift math as the generic path, using 1-uop
-		// non-destructive BMI2 SHLXQ/SHRXQ instead of 3-uop ROLQ CL and
-		// MOVBLZX AH, ECX instead of 2-uop BEXTRQ. Both RAX and RCX are
-		// pinned so neither operand needs a REX prefix (forbidden with AH).
-		bits := GP64()
-		MOVQ(state, reg.RAX)
-		SHLXQ(brBitsRead, brValue, bits)        // bits = br.value << br.bitsRead
-		SHRQ(U8(1), bits)                       // one bit of the 64-n shift, so the rest is 63-n
-		MOVBLZX(reg.RAX.As8H(), reg.RCX.As32()) // RCX = n = addBits (byte #1 of state)
-		SHRQ(U8(32), reg.RAX)                   // RAX = baseline (the higher dword of state)
-		ADDQ(reg.RCX, brBitsRead)               // br.bitsRead += n
-		XORQ(U8(63), reg.RCX)                   // RCX = 63 - n
-		SHRXQ(reg.RCX, bits, bits)              // bits = br.getBits(n)
-		ADDQ(bits, reg.RAX)                     // RAX = baseline + br.getBits(n)
-		MOVQ(reg.RAX, out)                      // Store result
+		DX := GP64()
+		extr := GP64()
+		MOVQ(U32(8|(8<<8)), extr)
+		BEXTRQ(extr, state, DX) // addBits = (state >> 8) &xff
+		BX := GP64()
+		MOVQ(brValue, BX)
+		// TODO: We should be able to extra bits with BEXTRQ
+		CX := reg.CL
+		LEAQ(Mem{Base: brBitsRead, Index: DX, Scale: 1}, CX.As64()) // CX: shift = r.bitsRead + n
+		ROLQ(CX, BX)
+		BZHIQ(DX.As64(), BX, BX)
+		MOVQ(CX.As64(), brBitsRead) // br.bitsRead += moB
+		res := GP64()               // AX
+		MOVQ(state, res)
+		SHRQ(U8(32), res) // AX = mo (ofState.baselineInt(), that's the higher dword of moState)
+		ADDQ(BX, res)     // AX - mo + br.getBits(moB)
+		MOVQ(res, out)
 	} else {
 		// Branch-free: the same value as bitReader.getBits for every n the
 		// tables can hold (addBits is at most 30, see fseDecoder.transform),
@@ -788,22 +790,22 @@ func (o options) nextState(state, lowBits reg.GPVirtual, table string) {
 }
 
 // getBits will return nbits bits from brValue. nBits must be below 64.
-// Clobbers nBits.
+// The generic path clobbers nBits.
 func (o options) getBits(nBits, brValue, brBitsRead reg.GPVirtual) reg.GPVirtual {
 	BX := GP64()
+	CX := reg.CL
 
 	if o.bmi2 {
-		SHLXQ(brBitsRead, brValue, BX) // BX = br.value << br.bitsRead
-		SHRQ(U8(1), BX)                // one bit of the 64-n shift, so the rest is 63-n
-		ADDQ(nBits, brBitsRead)        // br.bitsRead += nBits
-		XORQ(U8(63), nBits)            // nBits = 63 - nBits
-		SHRXQ(nBits, BX, BX)           // BX = br.getBits(nBits)
+		LEAQ(Mem{Base: brBitsRead, Index: nBits, Scale: 1}, CX.As64())
+		MOVQ(brValue, BX)
+		MOVQ(CX.As64(), brBitsRead)
+		ROLQ(CX, BX)
+		BZHIQ(nBits, BX, BX) // BX &= (1<<nBits) - 1
 	} else {
 		// Same shape as updateLength: shift the wanted bits to the top, then
 		// down by 64-n as a fixed 1 plus a variable 63-n, which is in range
 		// for n == 0. That replaces the rotate and the (1<<n)-1 mask build,
 		// and on arm64 lowers to plain three-operand shifts.
-		CX := reg.CL
 		MOVQ(brBitsRead, CX.As64())
 		MOVQ(brValue, BX)
 		SHLQ(CX, BX)
@@ -1507,6 +1509,7 @@ func (e executeSimple) executeSingleTriple(c *executeSingleTripleContext, handle
 func (e executeSimple) copyMemory(suffix string, src, dst, length reg.GPVirtual) {
 	label := "copy_" + suffix
 
+	PCALIGN(U8(32))
 	Label(label)
 	t := XMM()
 	MOVUPS(Mem{Base: src}, t)
@@ -1523,6 +1526,7 @@ func (e executeSimple) copyMemory(suffix string, src, dst, length reg.GPVirtual)
 func (e executeSimple) copyMemory32(suffix string, src, dst, length reg.GPVirtual) {
 	label := "copy_" + suffix
 
+	PCALIGN(U8(32))
 	Label(label)
 	t0, t1 := XMM(), XMM()
 	MOVUPS(Mem{Base: src}, t0)
@@ -1554,6 +1558,7 @@ func (e executeSimple) copyMemoryND16(suffix string, src, dst, length reg.GPVirt
 	s := Mem{Base: src, Index: ofs, Scale: 1}
 	d := Mem{Base: dst, Index: ofs, Scale: 1}
 	MOVQ(U32(16), ofs)
+	PCALIGN(U8(32))
 	Label(label)
 	MOVUPS(s, t)
 	MOVUPS(t, d)
