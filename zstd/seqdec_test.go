@@ -433,88 +433,102 @@ func Test_seqdec_execute(t *testing.T) {
 }
 
 func Test_seqdec_decodeSync(t *testing.T) {
-	zr := testCreateZipReader("testdata/seqs.zip", t)
-	tb := t
-	for _, tt := range zr.File {
-		var ref testSequence
-		if !ref.parse(tt.Name) {
-			tb.Skip("unable to parse:", tt.Name)
-		}
-		r, err := tt.Open()
-		if err != nil {
-			tb.Error(err)
-			return
-		}
-
-		seqData, err := io.ReadAll(r)
-		if err != nil {
-			tb.Error(err)
-			return
-		}
-		var buf = bytes.NewBuffer(seqData)
-		s := readDecoders(tb, buf, ref)
-
-		lits := s.literals
-		hist := make([]byte, ref.win)
-		t.Run(tt.Name, func(t *testing.T) {
-			fatalIf := func(err error) {
-				if err != nil {
-					t.Fatal(err)
-				}
+	run := func(t *testing.T) {
+		zr := testCreateZipReader("testdata/seqs.zip", t)
+		tb := t
+		for _, tt := range zr.File {
+			var ref testSequence
+			if !ref.parse(tt.Name) {
+				tb.Skip("unable to parse:", tt.Name)
 			}
-			// decodeSyncSimple picks the implementation from the output
-			// buffer geometry: below a block of capacity it declines and the
-			// pure-Go loop runs; at exactly a block the assembly runs with
-			// bounds-exact copies; with compressedBlockOverAlloc slack on top
-			// it runs with the extended 16-byte-block copies. Run all three
-			// and require identical output, so the Go loop is the reference
-			// for both assembly variants. The selector is asked directly, so
-			// a geometry that does not select what the variant claims fails
-			// here instead of silently running the Go loop three times. On
-			// builds without the assembly all three take the Go loop.
-			variants := []struct {
-				name     string
-				outCap   int
-				wantSafe bool
-			}{
-				{"go", 0, true},
-				{"asm-safe", maxCompressedBlockSize, true},
-				{"asm-unsafe", maxCompressedBlockSizeAlloc, !haveUnsafeAsm},
+			r, err := tt.Open()
+			if err != nil {
+				tb.Error(err)
+				return
 			}
-			var want []byte
-			for i, v := range variants {
-				fatalIf(s.br.init(buf.Bytes()))
-				fatalIf(s.litLengths.init(s.br))
-				fatalIf(s.offsets.init(s.br))
-				fatalIf(s.matchLengths.init(s.br))
-				s.literals = lits
-				s.prevOffset = ref.prevOffsets
-				s.out = make([]byte, 0, v.outCap)
-				usesSafe := decodeSyncUsesSafe(&s)
-				supported, err := s.decodeSyncSimple(hist)
-				switch {
-				case v.name == "go":
-					if supported {
-						t.Fatalf("%s: decodeSyncSimple accepted a buffer of capacity %d", v.name, v.outCap)
+
+			seqData, err := io.ReadAll(r)
+			if err != nil {
+				tb.Error(err)
+				return
+			}
+			var buf = bytes.NewBuffer(seqData)
+			s := readDecoders(tb, buf, ref)
+
+			lits := s.literals
+			hist := make([]byte, ref.win)
+			t.Run(tt.Name, func(t *testing.T) {
+				fatalIf := func(err error) {
+					if err != nil {
+						t.Fatal(err)
 					}
-					err = s.decodeSync(hist)
-				case !supported && !haveSeqdecAsm:
-					err = s.decodeSync(hist)
-				case !supported:
-					t.Fatalf("%s: decodeSyncSimple declined a buffer of capacity %d", v.name, v.outCap)
-				case usesSafe != v.wantSafe:
-					t.Fatalf("%s: safe copies = %v, want %v", v.name, usesSafe, v.wantSafe)
 				}
-				if err != nil {
-					t.Fatalf("%s: %v", v.name, err)
+				// decodeSyncSimple picks the implementation from the output
+				// buffer geometry: below a block of capacity it declines and the
+				// pure-Go loop runs; at exactly a block the assembly runs with
+				// bounds-exact copies; with compressedBlockOverAlloc slack on top
+				// it runs with the extended 16-byte-block copies. Run all three
+				// and require identical output, so the Go loop is the reference
+				// for both assembly variants. The selector is asked directly, so
+				// a geometry that does not select what the variant claims fails
+				// here instead of silently running the Go loop three times. On
+				// builds without the assembly all three take the Go loop.
+				variants := []struct {
+					name     string
+					outCap   int
+					wantSafe bool
+				}{
+					{"go", 0, true},
+					{"asm-safe", maxCompressedBlockSize, true},
+					{"asm-unsafe", maxCompressedBlockSizeAlloc, !haveUnsafeAsm},
 				}
-				if i == 0 {
-					want = append([]byte(nil), s.out...)
-				} else if !bytes.Equal(s.out, want) {
-					t.Errorf("%s: output differs from the go path (%d vs %d bytes)", v.name, len(s.out), len(want))
+				var want []byte
+				var wantPrevOffset [3]int
+				for i, v := range variants {
+					fatalIf(s.br.init(buf.Bytes()))
+					fatalIf(s.litLengths.init(s.br))
+					fatalIf(s.offsets.init(s.br))
+					fatalIf(s.matchLengths.init(s.br))
+					s.literals = lits
+					s.prevOffset = ref.prevOffsets
+					s.out = make([]byte, 0, v.outCap)
+					usesSafe := decodeSyncUsesSafe(&s)
+					supported, err := s.decodeSyncSimple(hist)
+					switch {
+					case v.name == "go":
+						if supported {
+							t.Fatalf("%s: decodeSyncSimple accepted a buffer of capacity %d", v.name, v.outCap)
+						}
+						err = s.decodeSync(hist)
+					case !supported && !haveSeqdecAsm:
+						err = s.decodeSync(hist)
+					case !supported:
+						t.Fatalf("%s: decodeSyncSimple declined a buffer of capacity %d", v.name, v.outCap)
+					case usesSafe != v.wantSafe:
+						t.Fatalf("%s: safe copies = %v, want %v", v.name, usesSafe, v.wantSafe)
+					}
+					if err != nil {
+						t.Fatalf("%s: %v", v.name, err)
+					}
+					if i == 0 {
+						want = append([]byte(nil), s.out...)
+						wantPrevOffset = s.prevOffset
+					} else {
+						if !bytes.Equal(s.out, want) {
+							t.Errorf("%s: output differs from the go path (%d vs %d bytes)", v.name, len(s.out), len(want))
+						}
+						if s.prevOffset != wantPrevOffset {
+							t.Errorf("%s: prevOffset = %v, want %v", v.name, s.prevOffset, wantPrevOffset)
+						}
+					}
 				}
-			}
-		})
+			})
+		}
+	}
+	run(t)
+	if cpuinfo.HasBMI2() {
+		defer cpuinfo.DisableBMI2()()
+		t.Run("nobmi2", run)
 	}
 }
 

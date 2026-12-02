@@ -87,11 +87,18 @@ func main() {
 
 	decodeSync := decodeSync{}
 	decodeSync.setBMI2(false)
+	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_amd64")
+	decodeSync.decode.fiftysix = true
+	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_amd64")
 	decodeSync.setBMI2(true)
+	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_bmi2")
+	decodeSync.decode.fiftysix = true
+	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_bmi2")
 
 	decodeSync.execute.safeMem = true
+	decodeSync.decode.fiftysix = false
 	decodeSync.setBMI2(false)
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_safe_amd64")
 	decodeSync.setBMI2(true)
@@ -138,8 +145,10 @@ type options struct {
 	useSeqs  bool // Generate code that uses the `seqs` auxiliary table
 
 	// Set by generateBody once the frame is laid out.
-	tableSlot map[string]Mem // ctx.<table> base pointers, copied to locals at entry
-	iterSlot  Mem            // ctx.iteration, kept in a local for the whole call
+	tableSlot     map[string]Mem // ctx.<table> base pointers, copied to locals at entry
+	iterSlot      Mem            // ctx.iteration, kept in a local for the whole call
+	litRemainSlot Mem            // ctx.litRemain, kept in a local for the whole call
+	prevOffSlot   [3]Mem         // s.prevOffset[0..2], kept in locals when !useSeqs
 }
 
 func (o options) genDecodeSeqAsm(name string) {
@@ -190,12 +199,14 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 		Load(ctx.Field("mlState"), mlState)
 		Load(ctx.Field("ofState"), ofState)
 
-		// The table base pointers and the iteration counter live in ctx, and
-		// the loop cannot spare registers for them. Reading them through ctx
-		// costs a dependent pair of loads (ctx from the frame, then the field)
-		// at every use -- three tables plus two counter accesses per
-		// sequence. A local slot is one load. The counter is written back to
-		// ctx on every exit where the caller reads it (see returnWithCode).
+		// The table base pointers, iteration counter, and remaining literal
+		// count live in ctx, and the loop cannot spare registers for them.
+		// Reading them through ctx costs a dependent pair of loads (ctx from
+		// the frame, then the field) at every use -- three tables plus two
+		// counter accesses and one litRemain update per sequence. A local slot
+		// is one load. iterSlot (when useSeqs) and litRemainSlot are written
+		// back to ctx on every exit where the caller reads them (see
+		// returnWithCode).
 		o.tableSlot = make(map[string]Mem)
 		for _, table := range []string{"llTable", "mlTable", "ofTable"} {
 			tmp := GP64()
@@ -209,6 +220,12 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 			Load(ctx.Field("iteration"), tmp)
 			o.iterSlot = AllocLocal(8)
 			MOVQ(tmp, o.iterSlot)
+		}
+		{
+			tmp := GP64()
+			Load(ctx.Field("litRemain"), tmp)
+			o.litRemainSlot = AllocLocal(8)
+			MOVQ(tmp, o.litRemainSlot)
 		}
 
 		if o.useSeqs {
@@ -267,7 +284,7 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 		}
 	}
 
-	// Store previous offsets in registers.
+	// Store previous offsets in registers (decode) or local slots (decodeSync).
 	var offsets [3]reg.GPVirtual
 	if o.useSeqs {
 		s := Dereference(Param("s"))
@@ -279,6 +296,18 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 			}
 
 			MOVQ(po.Addr, offsets[i])
+		}
+	} else {
+		s := Dereference(Param("s"))
+		tmp := GP64()
+		for i := range o.prevOffSlot {
+			po, err := s.Field("prevOffset").Index(i).Resolve()
+			if err != nil {
+				panic(err)
+			}
+			o.prevOffSlot[i] = AllocLocal(8)
+			MOVQ(po.Addr, tmp)
+			MOVQ(tmp, o.prevOffSlot[i])
 		}
 	}
 
@@ -321,9 +350,9 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 
 	R14 := GP64()
 	if o.bmi2 {
-		tmp := GP64()
-		MOVQ(U32(8|(8<<8)), tmp)
-		BEXTRQ(tmp, ofState, R14)
+		MOVQ(ofState, reg.RAX)
+		MOVBLZX(reg.RAX.As8H(), reg.RAX.As32())
+		MOVQ(reg.RAX, R14)
 	} else {
 		MOVQ(ofState, R14) // copy ofState, its current value is needed below
 		SHRQ(U8(8), R14)   // moB (from the ofState before its update)
@@ -392,7 +421,9 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	}
 	Label(name + "_after_adjust")
 
-	MOVQ(offset, moP) // Store offset
+	if o.useSeqs {
+		MOVQ(offset, moP) // Store offset
+	}
 
 	Comment("Check values")
 	ml := GP64()
@@ -416,13 +447,7 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	// instead of a load/add/store on s.seqSize per sequence. The caller reads
 	// seqSize only on success.
 
-	// Reload ctx
-	ctx := Dereference(Param("ctx"))
-	litRemainP, err := ctx.Field("litRemain").Resolve()
-	if err != nil {
-		panic(err)
-	}
-	SUBQ(ll, litRemainP.Addr) // ctx.litRemain -= ll
+	SUBQ(ll, o.litRemainSlot) // ctx.litRemain -= ll
 	JS(LabelRef("error_not_enough_literals"))
 	{
 		// 	if ml > maxMatchLen {
@@ -470,6 +495,17 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 		for i := range offsets {
 			po, _ := s.Field("prevOffset").Index(i).Resolve()
 			MOVQ(offsets[i], po.Addr)
+		}
+	} else {
+		s := Dereference(Param("s"))
+		tmp := GP64()
+		for i := range o.prevOffSlot {
+			po, err := s.Field("prevOffset").Index(i).Resolve()
+			if err != nil {
+				panic(err)
+			}
+			MOVQ(o.prevOffSlot[i], tmp)
+			MOVQ(tmp, po.Addr)
 		}
 	}
 
@@ -541,9 +577,7 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 		Label("error_match_off_too_big")
 		if !o.useSeqs {
 			ctx := Dereference(Param("ctx"))
-			tmp := GP64()
-			MOVQ(moP, tmp)
-			Store(tmp, ctx.Field("mo"))
+			Store(offset, ctx.Field("mo"))
 			Store(ec.outPosition, ctx.Field("outPosition"))
 		}
 		o.returnWithCode(errorMatchOffTooBig)
@@ -558,7 +592,7 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 			MOVQ(llP, tmp)
 			Store(tmp, ctx.Field("ll"))
 		}
-		// Note: the `litRemain` field is updated in-place (for both useSeqs values)
+		// Note: litRemain is written back in returnWithCode.
 
 		o.returnWithCode(errorNotEnoughLiterals)
 	}
@@ -587,13 +621,15 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 }
 
 func (o options) returnWithCode(returnCode uint32) {
+	ctx := Dereference(Param("ctx"))
+	tmp := GP64()
 	if o.useSeqs {
 		// decode() locates the failing sequence from ctx.iteration.
-		tmp := GP64()
 		MOVQ(o.iterSlot, tmp)
-		ctx := Dereference(Param("ctx"))
 		Store(tmp, ctx.Field("iteration"))
 	}
+	MOVQ(o.litRemainSlot, tmp)
+	Store(tmp, ctx.Field("litRemain"))
 	a, err := ReturnIndex(0).Resolve()
 	if err != nil {
 		panic(err)
@@ -648,23 +684,21 @@ func (o options) bitreaderFill(name string, brValue, brBitsRead, brOffset, brPoi
 
 func (o options) updateLength(name string, brValue, brBitsRead, state reg.GPVirtual, out Mem) {
 	if o.bmi2 {
-		DX := GP64()
-		extr := GP64()
-		MOVQ(U32(8|(8<<8)), extr)
-		BEXTRQ(extr, state, DX) // addBits = (state >> 8) &xff
-		BX := GP64()
-		MOVQ(brValue, BX)
-		// TODO: We should be able to extra bits with BEXTRQ
-		CX := reg.CL
-		LEAQ(Mem{Base: brBitsRead, Index: DX, Scale: 1}, CX.As64()) // CX: shift = r.bitsRead + n
-		ROLQ(CX, BX)
-		BZHIQ(DX.As64(), BX, BX)
-		MOVQ(CX.As64(), brBitsRead) // br.bitsRead += moB
-		res := GP64()               // AX
-		MOVQ(state, res)
-		SHRQ(U8(32), res) // AX = mo (ofState.baselineInt(), that's the higher dword of moState)
-		ADDQ(BX, res)     // AX - mo + br.getBits(moB)
-		MOVQ(res, out)
+		// Same branch-free shift math as the generic path, using 1-uop
+		// non-destructive BMI2 SHLXQ/SHRXQ instead of 3-uop ROLQ CL and
+		// MOVBLZX AH, ECX instead of 2-uop BEXTRQ. Both RAX and RCX are
+		// pinned so neither operand needs a REX prefix (forbidden with AH).
+		bits := GP64()
+		MOVQ(state, reg.RAX)
+		SHLXQ(brBitsRead, brValue, bits)        // bits = br.value << br.bitsRead
+		SHRQ(U8(1), bits)                       // one bit of the 64-n shift, so the rest is 63-n
+		MOVBLZX(reg.RAX.As8H(), reg.RCX.As32()) // RCX = n = addBits (byte #1 of state)
+		SHRQ(U8(32), reg.RAX)                   // RAX = baseline (the higher dword of state)
+		ADDQ(reg.RCX, brBitsRead)               // br.bitsRead += n
+		XORQ(U8(63), reg.RCX)                   // RCX = 63 - n
+		SHRXQ(reg.RCX, bits, bits)              // bits = br.getBits(n)
+		ADDQ(bits, reg.RAX)                     // RAX = baseline + br.getBits(n)
+		MOVQ(reg.RAX, out)                      // Store result
 	} else {
 		// Branch-free: the same value as bitReader.getBits for every n the
 		// tables can hold (addBits is at most 30, see fseDecoder.transform),
@@ -754,22 +788,22 @@ func (o options) nextState(state, lowBits reg.GPVirtual, table string) {
 }
 
 // getBits will return nbits bits from brValue. nBits must be below 64.
-// The generic path clobbers nBits.
+// Clobbers nBits.
 func (o options) getBits(nBits, brValue, brBitsRead reg.GPVirtual) reg.GPVirtual {
 	BX := GP64()
-	CX := reg.CL
 
 	if o.bmi2 {
-		LEAQ(Mem{Base: brBitsRead, Index: nBits, Scale: 1}, CX.As64())
-		MOVQ(brValue, BX)
-		MOVQ(CX.As64(), brBitsRead)
-		ROLQ(CX, BX)
-		BZHIQ(nBits, BX, BX) // BX &= (1<<nBits) - 1
+		SHLXQ(brBitsRead, brValue, BX) // BX = br.value << br.bitsRead
+		SHRQ(U8(1), BX)                // one bit of the 64-n shift, so the rest is 63-n
+		ADDQ(nBits, brBitsRead)        // br.bitsRead += nBits
+		XORQ(U8(63), nBits)            // nBits = 63 - nBits
+		SHRXQ(nBits, BX, BX)           // BX = br.getBits(nBits)
 	} else {
 		// Same shape as updateLength: shift the wanted bits to the top, then
 		// down by 64-n as a fixed 1 plus a variable 63-n, which is in range
 		// for n == 0. That replaces the rotate and the (1<<n)-1 mask build,
 		// and on arm64 lowers to plain three-operand shifts.
+		CX := reg.CL
 		MOVQ(brBitsRead, CX.As64())
 		MOVQ(brValue, BX)
 		SHLQ(CX, BX)
@@ -882,30 +916,32 @@ func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, 
 	return offset
 }
 
-// adjustOffsetInMemory is an adjustOffset version that does not cache prevOffset values in registers.
-// It fetches and stores values directly into the fields of `sequenceDecs` structure.
+// adjustOffsetInMemory keeps prevOffset[0..2] in three 8-byte local stack slots
+// (loaded from s.prevOffset in the prologue and written back at loop_finished).
+// Every access is a fixed-offset 8-byte load/store so there is no store-to-load
+// forwarding mismatch from mixing 8-byte and 16-byte accesses, and arm64 stack
+// slot promotion can keep them in registers.
 func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPVirtual, end LabelRef) (offset reg.GPVirtual) {
-	s := Dereference(Param("s"))
-
-	po0, _ := s.Field("prevOffset").Index(0).Resolve()
-	po1, _ := s.Field("prevOffset").Index(1).Resolve()
-	po2, _ := s.Field("prevOffset").Index(2).Resolve()
+	po0, po1, po2 := o.prevOffSlot[0], o.prevOffSlot[1], o.prevOffSlot[2]
 	offset = GP64()
 	MOVQ(moP, offset)
 	{
 		// if offsetB > 1 {
-		//     s.prevOffset[2] = s.prevOffset[1]
-		//     s.prevOffset[1] = s.prevOffset[0]
-		//     s.prevOffset[0] = offset
+		//     po2 = po1
+		//     po1 = po0
+		//     po0 = offset
 		//     return offset
 		// }
 		CMPQ(offsetB, U8(1))
 		JBE(LabelRef(name + "_offsetB_1_or_0"))
 
-		tmp := XMM()
-		MOVUPS(po0.Addr, tmp)  // tmp = (s.prevOffset[0], s.prevOffset[1])
-		MOVQ(offset, po0.Addr) // s.prevOffset[0] = offset
-		MOVUPS(tmp, po1.Addr)  // s.prevOffset[1], s.prevOffset[2] = s.prevOffset[0], s.prevOffset[1]
+		t0 := GP64()
+		t1 := GP64()
+		MOVQ(po1, t1)
+		MOVQ(po0, t0)
+		MOVQ(t1, po2)
+		MOVQ(t0, po1)
+		MOVQ(offset, po0)
 		JMP(end)
 	}
 
@@ -921,92 +957,48 @@ func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPV
 		JMP(LabelRef(name + "_offset_nonzero"))
 
 		// if offset == 0 {
-		//     return s.prevOffset[0]
+		//     return po0
 		// }
 		{
 			Label(name + "_offset_maybezero")
 			TESTQ(offset, offset)
 			JNZ(LabelRef(name + "_offset_nonzero"))
-			MOVQ(po0.Addr, offset)
+			MOVQ(po0, offset)
 			JMP(end)
 		}
 	}
 	Label(name + "_offset_nonzero")
 	{
-		// Offset must be 1 -> 3
+		// Offset is in {1, 2, 3}:
+		//   1: temp = po1;     po2 unchanged
+		//   2: temp = po2;     po2 = po1
+		//   3: temp = po0 - 1; po2 = po1
+		// Then po1 = po0; po0 = temp; return temp.
 		assert(func(ok LabelRef) {
-			// Test is above or equal (shouldn't be equal)
-			CMPQ(offset, U32(0))
-			JAE(ok)
-		})
-		assert(func(ok LabelRef) {
-			// Check if Above 0.
 			CMPQ(offset, U32(0))
 			JA(ok)
 		})
 		assert(func(ok LabelRef) {
-			// Check if Below or Equal to 3.
 			CMPQ(offset, U32(3))
 			JBE(ok)
 		})
-		// if offset == 3 {
-		//     temp = s.prevOffset[0] - 1
-		// } else {
-		//     temp = s.prevOffset[offset]
-		// }
-		//
-		// this if got transformed into:
-		//
-		// ofs   := offset
-		// shift := 0
-		// if offset == 3 {
-		//     ofs   = 0
-		//     shift = -1
-		// }
-		// temp := s.prevOffset[ofs] + shift
-		// TODO: This should be easier...
-		CX, DX, R15 := GP64(), GP64(), GP64()
-		MOVQ(offset, CX)
-		XORQ(DX, DX)
-		MOVQ(I32(-1), R15)
-		CMPQ(offset, U8(3))
-		CMOVQEQ(DX, CX)
-		CMOVQEQ(R15, DX)
-		assert(func(ok LabelRef) {
-			CMPQ(CX, U32(0))
-			JAE(ok)
-		})
-		assert(func(ok LabelRef) {
-			CMPQ(CX, U32(3))
-			JB(ok)
-		})
-		if po0.Addr.Index != nil {
-			// Use temporary (not currently needed)
-			prevOffset := GP64()
-			LEAQ(po0.Addr, prevOffset) // &prevOffset[0]
-			ADDQ(Mem{Base: prevOffset, Index: CX, Scale: 8}, DX)
-		} else {
-			ADDQ(Mem{Base: po0.Addr.Base, Disp: po0.Addr.Disp, Index: CX, Scale: 8}, DX)
-		}
 
-		temp := DX
-		// if offset != 1 {
-		//     s.prevOffset[2] = s.prevOffset[1]
-		// }
-		CMPQ(offset, U8(1))
-		JZ(LabelRef(name + "_skip"))
-		tmp := GP64()
-		MOVQ(po1.Addr, tmp)
-		MOVQ(tmp, po2.Addr) // s.prevOffset[2] = s.prevOffset[1]
-
-		Label(name + "_skip")
-		// s.prevOffset[1] = s.prevOffset[0]
-		// s.prevOffset[0] = temp
-		tmp = GP64()
-		MOVQ(po0.Addr, tmp)
-		MOVQ(tmp, po1.Addr)  // s.prevOffset[1] = s.prevOffset[0]
-		MOVQ(temp, po0.Addr) // s.prevOffset[0] = temp
-		MOVQ(temp, offset)   // return temp
+		p0 := GP64()
+		p1 := GP64()
+		p2 := GP64()
+		temp := GP64()
+		MOVQ(po0, p0)
+		MOVQ(po1, p1)
+		MOVQ(po2, p2)
+		LEAQ(Mem{Base: p0, Disp: -1}, temp) // case 3: po0 - 1
+		CMPQ(offset, U8(2))
+		CMOVQEQ(p2, temp) // case 2: po2
+		CMOVQCS(p1, temp) // case 1 (< 2): po1
+		CMOVQCC(p1, p2)   // offset != 1 (>= 2): po2 = po1
+		MOVQ(p2, po2)
+		MOVQ(p0, po1)
+		MOVQ(temp, po0)
+		MOVQ(temp, offset)
 	}
 	JMP(end)
 	return offset
