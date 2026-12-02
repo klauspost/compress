@@ -295,14 +295,10 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	return err
 }
 
-// executeSimple executes sequences using assembly when no dictionary is active
-// or when s.dict can be treated as the history buffer (see execute).
-func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
-	windowSize := s.windowSize
-	if len(s.dict) > 0 {
-		hist = s.dict
-		windowSize += len(s.dict)
-	}
+// executeSimple executes sequences using assembly without dictionary lookup.
+// Callers passing s.dict as hist must verify canUseDictAsHist and pass
+// s.windowSize + len(s.dict).
+func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte, windowSize int) error {
 
 	// Grow only if the block does not fit. Lacking just the slack is
 	// handled by the safe copies below, so a buffer sized exactly to the

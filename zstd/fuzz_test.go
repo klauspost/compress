@@ -20,6 +20,17 @@ func FuzzDecodeAll(f *testing.F) {
 	// Also compare the BMI2 and non-BMI2 assembly variants where available.
 	const compareBMI2 = true
 
+	// Raw ID-0 dictionaries (applied to frames without a dictionary ID) with exact
+	// cap == len so ASan catches any out-of-bounds read past the caller-owned slice.
+	fuzzDict := make([]byte, 253)
+	for i := range fuzzDict {
+		fuzzDict[i] = byte(i*31 + 17)
+	}
+	smallDict := make([]byte, 7)
+	for i := range smallDict {
+		smallDict[i] = byte(i*13 + 5)
+	}
+
 	f.Fuzz(func(t *testing.T, b []byte) {
 		// Just test if we crash...
 		defer func() {
@@ -99,6 +110,32 @@ func FuzzDecodeAll(f *testing.F) {
 		}
 		if asmErr == nil && !bytes.Equal(asmOut, goOut) {
 			t.Fatal("assembly vs Go sequence decoder output mismatch")
+		}
+
+		// Route the corpus through the dictionary assembly fast path and compare
+		// against the Go fallback (also exercised under -asan in CI).
+		dict := fuzzDict
+		if len(b)&1 == 1 {
+			dict = smallDict
+		}
+		decDict, err := NewReader(nil, WithDecoderLowmem(true), WithDecoderConcurrency(1), WithDecoderMaxMemory(20<<20), WithDecoderMaxWindow(1<<20), IgnoreChecksum(true), WithDecoderDictRaw(0, dict))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer decDict.Close()
+		blockCap := max(len(b), maxCompressedBlockSize)
+		oldGoOnly := decodeSyncGoOnly
+		defer func() { decodeSyncGoOnly = oldGoOnly }()
+		decodeSyncGoOnly = false
+		dictAsmOut, dictAsmErr := decDict.DecodeAll(b, make([]byte, 0, blockCap))
+		decodeSyncGoOnly = true
+		dictGoOut, dictGoErr := decDict.DecodeAll(b, make([]byte, 0, blockCap))
+		decodeSyncGoOnly = oldGoOnly
+		if (dictAsmErr == nil) != (dictGoErr == nil) {
+			t.Fatalf("dict sequence decoder acceptance mismatch: asm=%v Go=%v", dictAsmErr, dictGoErr)
+		}
+		if dictAsmErr == nil && !bytes.Equal(dictAsmOut, dictGoOut) {
+			t.Fatal("dict assembly vs Go sequence decoder output mismatch")
 		}
 
 		if compareBMI2 && cpuinfo.HasBMI2() {
