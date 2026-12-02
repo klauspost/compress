@@ -1476,6 +1476,9 @@ func TestSeqdecDictFastPath(t *testing.T) {
 		for _, extra := range []int{0, compressedBlockOverAlloc + 64} {
 			outAsm := append(make([]byte, 0, tc.outLen+maxBlock+extra), outGo[:tc.outLen]...)
 			sAsm := makeSync(tc.dict, lits, outAsm, tc.win, tc.nSeqs, tc.offset, tc.llCode, tc.mlCode)
+			if got, wantSafe := decodeSyncUsesSafe(&sAsm), !haveUnsafeAsm || extra == 0; got != wantSafe {
+				t.Fatalf("%s/extra=%d: useSafe = %v, want %v", tc.name, extra, got, wantSafe)
+			}
 			supported, errAsm := sAsm.decodeSyncSimple(nil)
 			// seqdec_arm.go still declines dicts, matching haveUnsafeAsm.
 			if supported != haveUnsafeAsm {
@@ -1502,6 +1505,9 @@ func TestSeqdecDictFastPath(t *testing.T) {
 		const win, canary = 1024, 0x5a
 		backing := bytes.Repeat([]byte{canary}, 4096)
 		s := makeSync(dict, make([]byte, 0, litSlack), backing[:0:len(backing)], win, 40, 20, 0, 31)
+		if got, wantSafe := decodeSyncUsesSafe(&s), !haveUnsafeAsm || litSlack == 0; got != wantSafe {
+			t.Fatalf("litSlack=%d: useSafe = %v, want %v", litSlack, got, wantSafe)
+		}
 		supported, err := s.decodeSyncSimple(nil)
 		if supported != haveUnsafeAsm {
 			t.Fatalf("litSlack=%d: supported = %v, want %v", litSlack, supported, haveUnsafeAsm)
