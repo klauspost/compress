@@ -20,15 +20,62 @@ func FuzzDecodeAll(f *testing.F) {
 	// Also compare the BMI2 and non-BMI2 assembly variants where available.
 	const compareBMI2 = true
 
-	// Raw ID-0 dictionaries (applied to frames without a dictionary ID) with exact
-	// cap == len so ASan catches any out-of-bounds read past the caller-owned slice.
-	fuzzDict := make([]byte, 253)
-	for i := range fuzzDict {
-		fuzzDict[i] = byte(i*31 + 17)
+	// Raw ID-0 dictionaries (applied to frames without a dictionary ID). On Linux
+	// each slice sits immediately before a PROT_NONE guard page so out-of-bounds
+	// reads fault even from assembly (which -asan does not instrument).
+	makeDict := func(n int, mul, add byte) []byte {
+		d := make([]byte, n)
+		for i := range d {
+			d[i] = byte(i)*mul + add
+		}
+		return d
 	}
-	smallDict := make([]byte, 7)
-	for i := range smallDict {
-		smallDict[i] = byte(i*13 + 5)
+	fuzzDict := guardDict(f, makeDict(253, 31, 17))
+	smallDict := guardDict(f, makeDict(7, 13, 5))
+
+	// Seed with valid frames that reference fuzzDict (even-length so they always
+	// select fuzzDict below; encoders require dictionaries of at least 8 bytes).
+	if enc, err := NewWriter(nil, WithEncoderDictRaw(0, fuzzDict)); err != nil {
+		f.Fatal(err)
+	} else {
+		defer enc.Close()
+		payload := make([]byte, 0, len(fuzzDict)*3)
+		payload = append(payload, fuzzDict[:64]...)
+		payload = append(payload, "gap-literals-1"...)
+		payload = append(payload, fuzzDict[100:]...)
+		payload = append(payload, "gap-literals-2"...)
+		payload = append(payload, fuzzDict...)
+		// Single-block frame with known content size.
+		seed := enc.EncodeAll(payload, nil)
+		for len(seed)&1 == 1 {
+			payload = append(payload, 'x')
+			seed = enc.EncodeAll(payload, nil)
+		}
+		f.Add(seed)
+		// Multi-block streaming frame with unknown content size.
+		var multi bytes.Buffer
+		p2 := append([]byte(nil), payload...)
+		for {
+			multi.Reset()
+			enc.Reset(&multi)
+			if _, err := enc.Write(p2[:150]); err != nil {
+				f.Fatal(err)
+			}
+			if err := enc.Flush(); err != nil {
+				f.Fatal(err)
+			}
+			if _, err := enc.Write(p2[150:]); err != nil {
+				f.Fatal(err)
+			}
+			if err := enc.Close(); err != nil {
+				f.Fatal(err)
+			}
+			if multi.Len()&1 == 0 {
+				f.Add(append([]byte(nil), multi.Bytes()...))
+				break
+			}
+			p2 = append(p2, 'y')
+		}
 	}
 
 	f.Fuzz(func(t *testing.T, b []byte) {
@@ -112,13 +159,14 @@ func FuzzDecodeAll(f *testing.F) {
 			t.Fatal("assembly vs Go sequence decoder output mismatch")
 		}
 
-		// Route the corpus through the dictionary assembly fast path and compare
-		// against the Go fallback (also exercised under -asan in CI).
+		// Route the corpus through both dictionary assembly fast paths:
+		// decodeSyncSimple (via DecodeAll) and executeSimple (via concurrent stream).
 		dict := fuzzDict
 		if len(b)&1 == 1 {
 			dict = smallDict
 		}
-		decDict, err := NewReader(nil, WithDecoderLowmem(true), WithDecoderConcurrency(1), WithDecoderMaxMemory(20<<20), WithDecoderMaxWindow(1<<20), IgnoreChecksum(true), WithDecoderDictRaw(0, dict))
+		const maxMem = 20 << 20
+		decDict, err := NewReader(nil, WithDecoderLowmem(true), WithDecoderConcurrency(1), WithDecoderMaxMemory(maxMem), WithDecoderMaxWindow(1<<20), IgnoreChecksum(true), WithDecoderDictRaw(0, dict))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,6 +184,23 @@ func FuzzDecodeAll(f *testing.F) {
 		}
 		if dictAsmErr == nil && !bytes.Equal(dictAsmOut, dictGoOut) {
 			t.Fatal("dict assembly vs Go sequence decoder output mismatch")
+		}
+
+		decStream, err := NewReader(bytes.NewReader(b), WithDecoderLowmem(true), WithDecoderConcurrency(2), WithDecoderMaxMemory(maxMem), WithDecoderMaxWindow(1<<20), IgnoreChecksum(true), WithDecoderDictRaw(0, dict))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer decStream.Close()
+		streamOut, streamErr := io.ReadAll(io.LimitReader(decStream, maxMem+1))
+		if len(streamOut) <= maxMem {
+			if (streamErr == nil) != (dictGoErr == nil) {
+				t.Fatalf("dict stream acceptance mismatch: stream=%v Go=%v", streamErr, dictGoErr)
+			}
+			if streamErr == nil && !bytes.Equal(streamOut, dictGoOut) {
+				t.Fatal("dict stream vs Go sequence decoder output mismatch")
+			}
+		} else if dictGoErr == nil {
+			t.Fatal("dict stream exceeded maxMem while DecodeAll succeeded")
 		}
 
 		if compareBMI2 && cpuinfo.HasBMI2() {
