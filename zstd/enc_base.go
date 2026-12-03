@@ -25,6 +25,7 @@ type fastBase struct {
 	tmp      [8]byte
 	blk      *blockEnc
 	lastDict *dict
+	histDict *dict
 	lowMem   bool
 }
 
@@ -65,8 +66,10 @@ func (e *fastBase) inPlace(b []byte) {
 		// Continue positions after b, so its table entries leave the window.
 		e.cur += int32(len(e.hist))
 		e.hist, e.own, e.inp = e.own, nil, false
+		e.histDict = nil
 	}
 	if b != nil {
+		e.histDict = nil
 		e.own, e.hist, e.inp = e.hist[:0], b, true
 	}
 }
@@ -85,6 +88,7 @@ func (e *fastBase) addBlock(src []byte) int32 {
 	}
 	// check if we have space already
 	if len(e.hist)+len(src) > cap(e.hist) {
+		e.histDict = nil
 		if cap(e.hist) == 0 {
 			e.ensureHist(len(src))
 		} else {
@@ -126,6 +130,7 @@ func (e *fastBase) ensureHist(n int) {
 		l = int32(n)
 	}
 	e.hist = make([]byte, 0, l)
+	e.histDict = nil
 }
 
 // useBlock will replace the block with the provided one,
@@ -184,6 +189,7 @@ func (e *fastBase) resetBasePrefix(prefix []byte) (restart bool) {
 		// since prefix is shorter than the window.
 		e.cur, restart = e.maxMatchOff, true
 	}
+	e.histDict = nil
 	e.hist = e.hist[:0]
 	e.inPlace(prefix)
 	return restart
@@ -219,7 +225,6 @@ func (e *fastBase) resetBase(d *dict, singleBlock bool) {
 	if e.cur < e.bufferReset {
 		e.cur += e.maxMatchOff + int32(len(e.hist))
 	}
-	e.hist = e.hist[:0]
 	if d != nil {
 		// Set offsets (currently not used)
 		for i, off := range d.offsets {
@@ -229,6 +234,14 @@ func (e *fastBase) resetBase(d *dict, singleBlock bool) {
 		// Transfer litenc.
 		e.blk.dictLitEnc = d.litEnc
 		e.blk.coders.seedPrevFromDict(d)
-		e.hist = append(e.hist, d.content...)
+		if e.histDict == d {
+			e.hist = e.hist[:len(d.content)]
+		} else {
+			e.hist = append(e.hist[:0], d.content...)
+			e.histDict = d
+		}
+	} else {
+		e.hist = e.hist[:0]
+		e.histDict = nil
 	}
 }

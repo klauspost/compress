@@ -1721,3 +1721,58 @@ func TestDoubleFastEncoderDictDirtyShards(t *testing.T) {
 		})
 	}
 }
+
+func TestFastBaseHistDictReuse(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const window = 128 << 10
+	d1 := &dict{id: 1, content: text[:32<<10], offsets: [3]int{1, 4, 8}}
+	d2 := &dict{id: 2, content: text[40<<10 : 80<<10], offsets: [3]int{1, 4, 8}}
+	b := &fastBase{maxMatchOff: window, bufferReset: math.MaxInt32 - 2*window, lowMem: true}
+
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("initial reset did not load d1")
+	}
+	b.addBlock(text[100<<10 : 100<<10+1024])
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("same-dict reset did not restore d1")
+	}
+
+	// Trigger addBlock move-down; histDict must invalidate.
+	b.resetBase(d1, false)
+	for len(b.hist)+maxCompressedBlockSize <= cap(b.hist) {
+		b.addBlock(text[:maxCompressedBlockSize])
+	}
+	b.addBlock(text[:maxCompressedBlockSize])
+	if b.histDict != nil {
+		t.Fatal("histDict not invalidated on addBlock move-down")
+	}
+	b.resetBase(d1, true)
+	if !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("d1 not restored after move-down")
+	}
+
+	b.resetBase(d2, true)
+	if b.histDict != d2 || !bytes.Equal(b.hist, d2.content) {
+		t.Fatal("dict swap failed")
+	}
+	b.resetBase(nil, true)
+	if b.histDict != nil || len(b.hist) != 0 {
+		t.Fatal("nil dict did not clear histDict")
+	}
+
+	b.resetBase(d1, true)
+	prefix := make([]byte, 64, 128)
+	b.resetBasePrefix(prefix)
+	if b.histDict != nil {
+		t.Fatal("resetBasePrefix did not invalidate histDict")
+	}
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("d1 not restored after resetBasePrefix")
+	}
+}
