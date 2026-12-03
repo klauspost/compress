@@ -87,11 +87,18 @@ func main() {
 
 	decodeSync := decodeSync{}
 	decodeSync.setBMI2(false)
+	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_amd64")
+	decodeSync.decode.fiftysix = true
+	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_amd64")
 	decodeSync.setBMI2(true)
+	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_bmi2")
+	decodeSync.decode.fiftysix = true
+	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_bmi2")
 
 	decodeSync.execute.safeMem = true
+	decodeSync.decode.fiftysix = false
 	decodeSync.setBMI2(false)
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_safe_amd64")
 	decodeSync.setBMI2(true)
