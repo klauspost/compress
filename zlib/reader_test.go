@@ -7,7 +7,10 @@ package zlib
 import (
 	"bytes"
 	"io"
+	"runtime"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type zlibTest struct {
@@ -146,6 +149,78 @@ var zlibTests = []zlibTest{
 		nil,
 		io.ErrUnexpectedEOF,
 	},
+}
+
+// resetNilSource is not an io.ByteReader, so the reader buffers it.
+// keep stands for whatever the source keeps alive.
+type resetNilSource struct {
+	io.Reader
+	keep []byte
+}
+
+func TestResetNilReleasesSource(t *testing.T) {
+	// A reader kept for reuse must not keep its last source reachable,
+	// and Reset(nil) must not panic: it releases the source, reads fail
+	// until the next Reset, and the reader works again after one.
+	var stream bytes.Buffer
+	w := NewWriter(&stream)
+	if _, err := w.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var freed atomic.Bool
+	src := &resetNilSource{Reader: bytes.NewReader(stream.Bytes()), keep: make([]byte, 1<<20)}
+	runtime.SetFinalizer(src, func(*resetNilSource) { freed.Store(true) })
+	zr, err := NewReader(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, zr); err != nil {
+		t.Fatal(err)
+	}
+	src = nil
+
+	if err := zr.(Resetter).Reset(nil, nil); err != nil {
+		t.Fatalf("Reset(nil, nil) = %v, want nil", err)
+	}
+	for i := 0; i < 20 && !freed.Load(); i++ {
+		runtime.GC()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !freed.Load() {
+		t.Error("source still reachable after Reset(nil, nil)")
+	}
+	if n, err := zr.Read(make([]byte, 10)); err != errNilReader {
+		t.Errorf("Read after Reset(nil, nil) = (%d, %v), want (0, %v)", n, err, errNilReader)
+	}
+	if err := zr.(Resetter).Reset(bytes.NewReader(stream.Bytes()), nil); err != nil {
+		t.Fatalf("Reset(valid) = %v, want nil", err)
+	}
+	got, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hello" {
+		t.Errorf("Read after Reset(valid) = %q, want %q", got, "hello")
+	}
+	if err := zr.Close(); err != nil {
+		t.Errorf("Close() = %v, want nil", err)
+	}
+
+	// A reader that never had a source must not panic either.
+	zr2, err := NewReader(nil)
+	if err != nil {
+		t.Fatalf("NewReader(nil) = %v, want nil", err)
+	}
+	if n, err := zr2.Read(make([]byte, 10)); err != errNilReader {
+		t.Errorf("Read after NewReader(nil) = (%d, %v), want (0, %v)", n, err, errNilReader)
+	}
+	if err := zr2.Close(); err != nil {
+		t.Errorf("Close() after NewReader(nil) = %v, want nil", err)
+	}
 }
 
 func TestDecompressor(t *testing.T) {

@@ -27,6 +27,7 @@ import (
 	"bufio"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
 	"hash"
 	"hash/adler32"
 	"io"
@@ -56,9 +57,23 @@ type reader struct {
 	scratch      [4]byte
 }
 
+// errNilReader is the error of a reader that was Reset with a nil reader.
+var errNilReader = errors.New("zlib: nil reader")
+
+// noSource is the source of a reader after Reset(nil).
+// It has no state, so the flate decompressor does not wrap it in a buffer.
+type noSource struct{}
+
+func (noSource) Read([]byte) (int, error) { return 0, errNilReader }
+func (noSource) ReadByte() (byte, error)  { return 0, errNilReader }
+
 // Resetter resets a ReadCloser returned by [NewReader] or [NewReaderDict]
 // to switch to a new underlying Reader. This permits reusing a ReadCloser
 // instead of allocating a new one.
+//
+// Reset(nil, nil) releases the previous reader, so a ReadCloser kept for
+// reuse does not keep it reachable. It returns nil, and reads fail until
+// the next Reset.
 type Resetter interface {
 	// Reset discards any buffered data and resets the Resetter as if it was
 	// newly initialized with the given reader.
@@ -124,8 +139,15 @@ func (z *reader) Read(p []byte) (int, error) {
 // In order for the ZLIB checksum to be verified, the reader must be
 // fully consumed until the [io.EOF].
 func (z *reader) Close() error {
+	if z.err == errNilReader {
+		return nil
+	}
 	if z.err != nil && z.err != io.EOF {
 		return z.err
+	}
+	if z.decompressor == nil {
+		// Reset(nil) on a reader that never had a source.
+		return nil
 	}
 	z.err = z.decompressor.Close()
 	return z.err
@@ -133,6 +155,16 @@ func (z *reader) Close() error {
 
 func (z *reader) Reset(r io.Reader, dict []byte) error {
 	*z = reader{decompressor: z.decompressor, digest: z.digest}
+	if r == nil {
+		// Release the previous source: point the flate decompressor at a
+		// stateless empty source too, so a reader kept for reuse does not
+		// keep it reachable. Reads fail until the next Reset.
+		if z.decompressor != nil {
+			z.decompressor.(flate.Resetter).Reset(noSource{}, nil)
+		}
+		z.err = errNilReader
+		return nil
+	}
 	if fr, ok := r.(flate.Reader); ok {
 		z.r = fr
 	} else {
