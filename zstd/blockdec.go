@@ -514,7 +514,7 @@ func (b *blockDec) decodeCompressed(hist *history) error {
 		if hist.decoders.limitToCap && hist.decoders.seqSize > hist.decoders.outputLimit {
 			return ErrDecoderSizeExceeded
 		}
-		err = hist.decoders.executeSimple(b.sequence, h)
+		err = hist.decoders.executeSimple(b.sequence, h, hist.decoders.windowSize)
 	} else {
 		err = hist.decoders.decodeSync(h)
 	}

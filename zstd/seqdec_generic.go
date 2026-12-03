@@ -160,8 +160,10 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	return err
 }
 
-// executeSimple handles cases when a dictionary is not used.
-func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
+// executeSimple handles cases without dictionary lookup. Callers passing
+// s.dict as hist must verify canUseDictAsHist and pass s.windowSize + len(s.dict).
+func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte, windowSize int) error {
+
 	// Ensure we have enough output size...
 	if len(s.out)+s.seqSize > cap(s.out) {
 		addBytes := s.seqSize + len(s.out)
@@ -176,7 +178,6 @@ func (s *sequenceDecs) executeSimple(seqs []seqVals, hist []byte) error {
 	var t = len(s.out)
 	out := s.out[:t+s.seqSize]
 	literals := s.literals
-	windowSize := s.windowSize
 
 	for _, seq := range seqs {
 		// Short sequences copy 16 bytes for each part.
