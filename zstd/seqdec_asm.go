@@ -94,8 +94,8 @@ const errorOverread = 6
 // crash, but that crash's root cause — an unguarded bitReader overread that
 // produced out-of-range match offsets/lengths — was fixed three days later
 // in #645, which also added the fuzz corpus that has guarded this path since.
-// See #1168. An asan-instrumented fuzz job (see .github/workflows/go.yml)
-// covers the extended-copy path, which -race and plain fuzzing cannot.
+// See #1168. -asan does not instrument assembly; TestDecodeSyncUnsafeOOB
+// canary-checks one case of the extended copies writing past cap(s.out).
 func (s *sequenceDecs) useSafeDecodeSync() bool {
 	// A block never produces more than maxBlockSize bytes.
 	maxBlockSize := min(s.windowSize, maxCompressedBlockSize)

@@ -16,6 +16,9 @@ README describes the packages themselves.
 - Decoder changes: run the fuzzers CI runs (see `.github/workflows/go.yml`),
   also with `-tags=noasm`, `-tags=nounsafe` and `-asan`, for longer than CI
   does, and for zstd both `FuzzDecodeAll` and the `NoBMI2` variants.
+- `-asan` does not instrument assembly. Check the assembly's writes with a
+  canary past the buffer (see `TestDecodeSyncUnsafeOOB`) and its reads by
+  ending the buffer at a `PROT_NONE` page (`syscall.Mmap`/`Mprotect`).
 - Raising the Go version in the root `go.mod` breaks the nested modules
   (`*/_generate`, `s2/cmd/_s2sx`) until they are updated too. In a `go`
   directive, `1.25` sorts before `1.25.0`, so a dependency that needs

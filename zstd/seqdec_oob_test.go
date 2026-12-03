@@ -17,13 +17,13 @@ import (
 // blocks and overrun the logical end by up to compressedBlockOverAlloc-1 bytes.
 // A malformed stream whose declared content size (maxSyncLen) is a few bytes
 // below what its sequences actually produce lets the decode end land inside the
-// 16-byte over-allocation slack — the space check still passes, but the final
+// over-allocation slack — the space check still passes, but the final
 // block copy then writes past cap(s.out).
 //
-// The overrun is at most 15 bytes and Go's size-class rounding usually hides it
-// from -race and even -asan (the slop is inside the same size class), so this
-// test detects it directly: s.out is carved from a larger backing array whose
-// tail is filled with a canary and checked after the decode.
+// The overrun is at most compressedBlockOverAlloc-1 bytes and -asan does not
+// instrument assembly, so this test detects it directly: s.out is carved from a
+// larger backing array whose tail is filled with a canary and checked after the
+// decode.
 func TestDecodeSyncUnsafeOOB(t *testing.T) {
 	const canaryByte = 0x5a
 	const canaryLen = 64
