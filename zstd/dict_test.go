@@ -1800,6 +1800,7 @@ func TestDictEncoderDirtyRestore(t *testing.T) {
 	fast := &fastEncoderDict{fastEncoder: fastEncoder{fastBase: base}}
 	dfast := &doubleFastEncoderDict{doubleFastEncoder: doubleFastEncoder{fastEncoder: fastEncoder{fastBase: base}}}
 	better := &betterFastEncoderDict{betterFastEncoder: betterFastEncoder{fastBase: base}}
+	best := &bestFastEncoder{fastBase: base}
 
 	cases := []struct {
 		name     string
@@ -1824,6 +1825,44 @@ func TestDictEncoderDirtyRestore(t *testing.T) {
 			enc:  better,
 			tablesOK: func() bool {
 				return slices.Equal(better.table[:], better.dictTable) && slices.Equal(better.longTable[:], better.dictLongTable)
+			},
+		},
+		{
+			name: "best",
+			enc:  best,
+			tablesOK: func() bool {
+				return slices.Equal(best.table[:], best.dictTable) && slices.Equal(best.longTable[:], best.dictLongTable)
+			},
+			extra: func(t *testing.T) {
+				// Multi-block stream and ResetPrefix must restore cleanly.
+				best.Reset(d1, false)
+				blk := best.Block()
+				best.Encode(blk, inputs[1])
+				blk.reset(nil)
+				best.Encode(blk, inputs[2])
+				best.Reset(d1, true)
+				if !slices.Equal(best.table[:], best.dictTable) || !slices.Equal(best.longTable[:], best.dictLongTable) {
+					t.Fatal("tables not restored after multi-block")
+				}
+				prefix := make([]byte, 64, 128)
+				copy(prefix, text[:64])
+				best.ResetPrefix(prefix)
+				best.Reset(d1, true)
+				if !slices.Equal(best.table[:], best.dictTable) || !slices.Equal(best.longTable[:], best.dictLongTable) {
+					t.Fatal("tables not restored after ResetPrefix")
+				}
+				const w = 32 << 10
+				mb := &bestFastEncoder{fastBase: fastBase{maxMatchOff: w, bufferReset: math.MaxInt32 - 2*w, lowMem: true}}
+				mb.Reset(d1, false)
+				for i := range 5 {
+					blk := mb.Block()
+					blk.reset(nil)
+					mb.Encode(blk, text[(64+32*i)<<10:(96+32*i)<<10])
+				}
+				mb.Reset(d1, true)
+				if !slices.Equal(mb.table[:], mb.dictTable) || !slices.Equal(mb.longTable[:], mb.dictLongTable) {
+					t.Fatal("tables not restored after history move-down")
+				}
 			},
 		},
 	}
