@@ -808,7 +808,6 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 	// Store sequences in reverse, with the bit writer and states in locals.
 	// flush stores 8 bytes and advances by whole bytes, so each chunk
 	// checks room for seqMaxBytes per sequence plus the store's slack.
-	const seqMaxBytes = 12 // 26 state bits + 63 extra bits.
 	w := bitState{c: wr.bitContainer, nb: uint(wr.nBits), pos: len(wr.out)}
 	buf := wr.out[:cap(wr.out)]
 	ofState, mlState, llState := of.state, ml.state, ll.state
@@ -821,36 +820,13 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 			buf = buf[:cap(buf)]
 			continue
 		}
-		for stop := max(seq-n, -1); seq > stop; seq-- {
-			s := seqs[seq]
-			ofB, mlB, llB := ofTT[s.ofCode], mlTT[s.mlCode], llTT[s.llCode]
-
-			// w.nb <= 37 here, and the states add at most 26 bits.
-			w, ofState = w.addState(ofState, ofTab, ofB)
-			w, mlState = w.addState(mlState, mlTab, mlB)
-			w, llState = w.addState(llState, llTab, llB)
-
-			ofBits, mlBits, llBits := ofB.outBits&31, mlB.outBits&31, llB.outBits&31
-			extra := uint64(s.offset&bitMask32[ofBits])<<(mlBits+llBits) |
-				uint64(s.matchLen&bitMask32[mlBits])<<llBits |
-				uint64(s.litLen&bitMask32[llBits])
-			extraN := uint(ofBits + mlBits + llBits)
-			if w.nb+extraN > 63 {
-				w = w.flush(buf)
-				if extraN > 56 {
-					// Only offsets over 24 bits get here.
-					low := uint(mlBits + llBits)
-					w = w.add(extra&(1<<low-1), low).flush(buf)
-					extra >>= low
-					extraN -= low
-				}
-			}
-			w = w.add(extra, extraN).flush(buf)
-
-			if debugSequences {
-				println("Encoded seq", seq, s)
-			}
+		stop := max(seq-n, -1)
+		var ok bool
+		w, ofState, mlState, llState, ok = encodeSeqsChunk(seqs, seq, stop, buf, w, ofTT, mlTT, llTT, ofTab, mlTab, llTab, ofState, mlState, llState)
+		if !ok {
+			w, ofState, mlState, llState = encodeSeqsGo(seqs, seq, stop, buf, w, ofTT, mlTT, llTT, ofTab, mlTab, llTab, ofState, mlState, llState)
 		}
+		seq = stop
 	}
 	wr.bitContainer, wr.nBits, wr.out = w.c, uint8(w.nb), buf[:w.pos]
 	of.state, ml.state, ll.state = ofState, mlState, llState
@@ -894,6 +870,56 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 	_ = bh.appendTo(b.output[bhOffset:bhOffset])
 	b.coders.setPrev(llEnc, mlEnc, ofEnc)
 	return nil
+}
+
+const seqMaxBytes = 12 // 26 state bits + 63 extra bits.
+
+// encodeSeqsGo is the portable pure-Go sequence encoding loop for seqs[stop+1 : seqIdx+1]
+// in reverse order. It is also used as the reference implementation in tests.
+func encodeSeqsGo(
+	seqs []seq,
+	seqIdx, stop int,
+	buf []byte,
+	w bitState,
+	ofTT, mlTT, llTT []symbolTransform,
+	ofTab, mlTab, llTab []uint16,
+	ofState, mlState, llState uint16,
+) (bitState, uint16, uint16, uint16) {
+	if seqIdx <= stop {
+		return w, ofState, mlState, llState
+	}
+	ofTT, mlTT, llTT = ofTT[:256], mlTT[:256], llTT[:256]
+	for seq := seqIdx; seq > stop; seq-- {
+		s := seqs[seq]
+		ofB, mlB, llB := ofTT[s.ofCode], mlTT[s.mlCode], llTT[s.llCode]
+
+		// w.nb <= 37 here, and the states add at most 26 bits.
+		w, ofState = w.addState(ofState, ofTab, ofB)
+		w, mlState = w.addState(mlState, mlTab, mlB)
+		w, llState = w.addState(llState, llTab, llB)
+
+		ofBits, mlBits, llBits := ofB.outBits&31, mlB.outBits&31, llB.outBits&31
+		extra := uint64(s.offset&bitMask32[ofBits])<<(mlBits+llBits) |
+			uint64(s.matchLen&bitMask32[mlBits])<<llBits |
+			uint64(s.litLen&bitMask32[llBits])
+		extraN := uint(ofBits + mlBits + llBits)
+		if w.nb+extraN > 63 {
+			w = w.flush(buf)
+			if extraN > 56 {
+				// Only offsets over 24 bits get here.
+				low := uint(mlBits + llBits)
+				w = w.add(extra&(1<<low-1), low).flush(buf)
+				extra >>= low
+				extraN -= low
+			}
+		}
+		w = w.add(extra, extraN).flush(buf)
+
+		if debugSequences {
+			println("Encoded seq", seq, s)
+		}
+	}
+	return w, ofState, mlState, llState
 }
 
 // chooseComp chooses the cheapest of RLE and the new, predefined and previous table

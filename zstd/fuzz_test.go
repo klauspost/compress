@@ -354,6 +354,7 @@ func FuzzEncoding(f *testing.F) {
 	var dec *Decoder
 	var encs [endFuzz + 1]*Encoder
 	var encsD [endFuzz + 1]*Encoder
+	var encNoBMI2 *Encoder
 
 	var dicts [][]byte
 	if testDicts {
@@ -377,8 +378,13 @@ func FuzzEncoding(f *testing.F) {
 				encsD[level], err = NewWriter(nil, WithEncoderCRC(true), WithEncoderLevel(level), WithEncoderConcurrency(2), WithWindowSize(64<<10), WithZeroFrames(true), WithEncoderDict(dicts[int(level)%len(dicts)]), WithLowerEncoderMem(true), WithLowerEncoderMem(true))
 			}
 		}
+		encNoBMI2, err = NewWriter(nil, WithEncoderCRC(true), WithEncoderLevel(SpeedDefault), WithEncoderConcurrency(1), WithWindowSize(64<<10), WithZeroFrames(true), WithLowerEncoderMem(true))
+		if err != nil {
+			panic(err)
+		}
 		return func() {
 			dec.Close()
+			encNoBMI2.Close()
 			for _, enc := range encs {
 				if enc != nil {
 					enc.Close()
@@ -397,6 +403,7 @@ func FuzzEncoding(f *testing.F) {
 	f.Cleanup(initEnc())
 
 	var dst bytes.Buffer
+	var noBMI2Buf []byte
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		// Just test if we crash...
@@ -475,6 +482,15 @@ func FuzzEncoding(f *testing.F) {
 				}
 				if !bytes.Equal(got, data) {
 					t.Fatal(fmt.Sprintln("Level", level, "DecodeAll (buffer) output mismatch\n", len(got), "org: \n", len(data), "(want)", "\nencoded:", len(encoded2)))
+				}
+			}
+			if EncoderLevel(level) == SpeedDefault && cpuinfo.HasBMI2() {
+				func() {
+					defer cpuinfo.DisableBMI2()()
+					noBMI2Buf = encNoBMI2.EncodeAll(data, noBMI2Buf[:0])
+				}()
+				if !bytes.Equal(encoded, noBMI2Buf) {
+					t.Fatalf("Level %d BMI2 vs non-BMI2 output mismatch", level)
 				}
 			}
 			if !testDicts {
