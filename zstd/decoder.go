@@ -196,6 +196,7 @@ func (d *Decoder) Reset(r io.Reader) error {
 	d.syncStream.br.r = nil
 	if d.frame != nil {
 		d.frame.o.dicts = nil
+		d.frame.rawInput = nil
 	}
 	if r == nil {
 		d.current.err = ErrDecoderNilInput
