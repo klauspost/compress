@@ -1721,3 +1721,311 @@ func TestDoubleFastEncoderDictDirtyShards(t *testing.T) {
 		})
 	}
 }
+
+func TestFastBaseHistDictReuse(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const window = 128 << 10
+	d1 := &dict{id: 1, content: text[:32<<10], offsets: [3]int{1, 4, 8}}
+	d2 := &dict{id: 2, content: text[40<<10 : 80<<10], offsets: [3]int{1, 4, 8}}
+	b := &fastBase{maxMatchOff: window, bufferReset: math.MaxInt32 - 2*window, lowMem: true}
+
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("initial reset did not load d1")
+	}
+	b.addBlock(text[100<<10 : 100<<10+1024])
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("same-dict reset did not restore d1")
+	}
+
+	// Trigger addBlock move-down; histDict must invalidate.
+	b.resetBase(d1, false)
+	for len(b.hist)+maxCompressedBlockSize <= cap(b.hist) {
+		b.addBlock(text[:maxCompressedBlockSize])
+	}
+	b.addBlock(text[:maxCompressedBlockSize])
+	if b.histDict != nil {
+		t.Fatal("histDict not invalidated on addBlock move-down")
+	}
+	b.resetBase(d1, true)
+	if !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("d1 not restored after move-down")
+	}
+
+	b.resetBase(d2, true)
+	if b.histDict != d2 || !bytes.Equal(b.hist, d2.content) {
+		t.Fatal("dict swap failed")
+	}
+	b.resetBase(nil, true)
+	if b.histDict != nil || len(b.hist) != 0 {
+		t.Fatal("nil dict did not clear histDict")
+	}
+
+	b.resetBase(d1, true)
+	prefix := make([]byte, 64, 128)
+	b.resetBasePrefix(prefix)
+	if b.histDict != nil {
+		t.Fatal("resetBasePrefix did not invalidate histDict")
+	}
+	b.resetBase(d1, true)
+	if b.histDict != d1 || !bytes.Equal(b.hist, d1.content) {
+		t.Fatal("d1 not restored after resetBasePrefix")
+	}
+}
+
+func TestDictEncoderDirtyRestore(t *testing.T) {
+	initPredefined()
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const window = 8 << 20
+	d1 := &dict{id: 1, content: text[:32<<10], offsets: [3]int{1, 4, 8}}
+	d2 := &dict{id: 2, content: text[40<<10 : 56<<10], offsets: [3]int{1, 4, 8}}
+	inputs := [][]byte{
+		text[len(text)-8:],             // tiny (< minNonLiteralBlockSize)
+		text[len(text)-256:],           // small (entry log / rehash)
+		bytes.Repeat([]byte{'A'}, 128), // RLE
+		text[100<<10 : 100<<10+20<<10], // medium (overflows entry log / >16 KiB)
+		text[100<<10 : 100<<10+48<<10], // medium-large (<=64 KiB)
+		text[100<<10 : 100<<10+80<<10], // >64 KiB (full copy fallback)
+		text[len(text)-512:],           // small again after fallback
+	}
+
+	base := fastBase{maxMatchOff: window, bufferReset: math.MaxInt32 - 2*window}
+	fast := &fastEncoderDict{fastEncoder: fastEncoder{fastBase: base}}
+	dfast := &doubleFastEncoderDict{doubleFastEncoder: doubleFastEncoder{fastEncoder: fastEncoder{fastBase: base}}}
+	better := &betterFastEncoderDict{betterFastEncoder: betterFastEncoder{fastBase: base}}
+	best := &bestFastEncoder{fastBase: base}
+
+	cases := []struct {
+		name     string
+		enc      encoder
+		tablesOK func() bool
+		extra    func(t *testing.T)
+	}{
+		{
+			name:     "fast",
+			enc:      fast,
+			tablesOK: func() bool { return slices.Equal(fast.table[:], fast.dictTable) },
+		},
+		{
+			name: "doubleFast",
+			enc:  dfast,
+			tablesOK: func() bool {
+				return slices.Equal(dfast.table[:], dfast.dictTable) && slices.Equal(dfast.longTable[:], dfast.dictLongTable)
+			},
+		},
+		{
+			name: "better",
+			enc:  better,
+			tablesOK: func() bool {
+				return slices.Equal(better.table[:], better.dictTable) && slices.Equal(better.longTable[:], better.dictLongTable)
+			},
+		},
+		{
+			name: "best",
+			enc:  best,
+			tablesOK: func() bool {
+				return slices.Equal(best.table[:], best.dictTable) && slices.Equal(best.longTable[:], best.dictLongTable)
+			},
+			extra: func(t *testing.T) {
+				// Multi-block stream and ResetPrefix must restore cleanly.
+				best.Reset(d1, false)
+				blk := best.Block()
+				best.Encode(blk, inputs[1])
+				blk.reset(nil)
+				best.Encode(blk, inputs[2])
+				best.Reset(d1, true)
+				if !slices.Equal(best.table[:], best.dictTable) || !slices.Equal(best.longTable[:], best.dictLongTable) {
+					t.Fatal("tables not restored after multi-block")
+				}
+				prefix := make([]byte, 64, 128)
+				copy(prefix, text[:64])
+				best.ResetPrefix(prefix)
+				best.Reset(d1, true)
+				if !slices.Equal(best.table[:], best.dictTable) || !slices.Equal(best.longTable[:], best.dictLongTable) {
+					t.Fatal("tables not restored after ResetPrefix")
+				}
+				const w = 32 << 10
+				mb := &bestFastEncoder{fastBase: fastBase{maxMatchOff: w, bufferReset: math.MaxInt32 - 2*w, lowMem: true}}
+				mb.Reset(d1, false)
+				for i := range 5 {
+					blk := mb.Block()
+					blk.reset(nil)
+					mb.Encode(blk, text[(64+32*i)<<10:(96+32*i)<<10])
+				}
+				mb.Reset(d1, true)
+				if !slices.Equal(mb.table[:], mb.dictTable) || !slices.Equal(mb.longTable[:], mb.dictLongTable) {
+					t.Fatal("tables not restored after history move-down")
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, d := range []*dict{d1, d2, d1} {
+				for i, in := range inputs {
+					tc.enc.Reset(d, true)
+					tc.enc.Encode(tc.enc.Block(), in)
+					tc.enc.Reset(d, true)
+					if !tc.tablesOK() {
+						t.Fatalf("input %d: tables not restored", i)
+					}
+				}
+			}
+			tc.enc.Reset(nil, true)
+			tc.enc.Encode(tc.enc.Block(), inputs[1])
+			tc.enc.Reset(d1, true)
+			if !tc.tablesOK() {
+				t.Fatal("tables not restored after Reset(nil)")
+			}
+			if tc.extra != nil {
+				tc.extra(t)
+			}
+		})
+	}
+}
+
+func TestEncoder_DictSmallAndLargeBlocks(t *testing.T) {
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for len(text) < 256<<10 {
+		text = append(text, text...)
+	}
+	makeDict := func(id uint32, off int) []byte {
+		t.Helper()
+		d, err := BuildDict(BuildDictOptions{
+			ID:       id,
+			Contents: [][]byte{text[off+16<<10 : off+20<<10], text[off+20<<10 : off+24<<10], text[off+24<<10 : off+28<<10]},
+			History:  text[off : off+16<<10],
+			Offsets:  [3]int{1, 4, 8},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d1, d2, rawDict := makeDict(1, 0), makeDict(2, 32<<10), text[:8<<10]
+
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDicts(d1, d2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	decRaw, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDictRaw(0, rawDict))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decRaw.Close()
+
+	roundTrip := func(t *testing.T, d *Decoder, encoded, want []byte) {
+		t.Helper()
+		got, err := d.DecodeAll(encoded, nil)
+		if err != nil {
+			t.Fatalf("DecodeAll(len=%d): %v", len(want), err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("roundtrip mismatch for len=%d", len(want))
+		}
+	}
+
+	sizes := []int{0, 1, 15, 16, 64, 1 << 10, 5872, 16 << 10, (64 << 10) - 1, 64 << 10, (64 << 10) + 1, 128 << 10, 256 << 10}
+	streamSizes := []int{0, 15, 1 << 10, (64 << 10) - 1, 64 << 10, (64 << 10) + 1, 128 << 10, 256 << 10}
+
+	for level := SpeedFastest; level < speedLast; level++ {
+		if isRaceTest && level >= SpeedBestCompression && testing.Short() {
+			break
+		}
+		t.Run(level.String(), func(t *testing.T) {
+			enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderDict(d1), WithEncoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+
+			// Boundary sizes, determinism, and small <-> large transitions.
+			for _, sz := range sizes {
+				in := text[:sz]
+				out1 := enc.EncodeAll(in, nil)
+				out2 := enc.EncodeAll(in, nil)
+				if !bytes.Equal(out1, out2) {
+					t.Fatalf("non-deterministic EncodeAll at len=%d", sz)
+				}
+				roundTrip(t, dec, out1, in)
+			}
+			for _, sz := range []int{64, (64 << 10) + 1, 5872, 128 << 10, 16, 64 << 10, 1 << 10} {
+				roundTrip(t, dec, enc.EncodeAll(text[:sz], nil), text[:sz])
+			}
+
+			// Multi-block streaming across 64 KiB and 128 KiB boundaries.
+			var buf1, buf2 bytes.Buffer
+			for _, sz := range streamSizes {
+				in := text[:sz]
+				for _, dst := range []*bytes.Buffer{&buf1, &buf2} {
+					dst.Reset()
+					enc.Reset(dst)
+					for rem := in; len(rem) > 0; {
+						n := min(len(rem), 30000)
+						if _, err := enc.Write(rem[:n]); err != nil {
+							t.Fatal(err)
+						}
+						rem = rem[n:]
+					}
+					if err := enc.Close(); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !bytes.Equal(buf1.Bytes(), buf2.Bytes()) {
+					t.Fatalf("non-deterministic streaming at len=%d", sz)
+				}
+				roundTrip(t, dec, buf1.Bytes(), in)
+			}
+
+			// Dict lifecycle: d1 -> nil -> d2 -> d1.
+			for _, step := range []struct {
+				opt EOption
+				szs []int
+			}{
+				{WithEncoderDictDelete(), []int{4 << 10, 70 << 10}},
+				{WithEncoderDict(d2), []int{4 << 10}},
+				{WithEncoderDict(d1), []int{4 << 10}},
+			} {
+				if err := enc.ResetWithOptions(nil, step.opt); err != nil {
+					t.Fatal(err)
+				}
+				for _, sz := range step.szs {
+					roundTrip(t, dec, enc.EncodeAll(text[:sz], nil), text[:sz])
+				}
+			}
+
+			// Options matrix: small window, lowMem, concurrency 4, raw ID-0 dict.
+			for _, oc := range []struct {
+				name string
+				opts []EOption
+				d    *Decoder
+			}{
+				{"win16k", []EOption{WithEncoderDict(d1), WithWindowSize(16 << 10), WithEncoderConcurrency(1)}, dec},
+				{"lowmem", []EOption{WithEncoderDict(d1), WithLowerEncoderMem(true), WithEncoderConcurrency(1)}, dec},
+				{"conc4", []EOption{WithEncoderDict(d1), WithEncoderConcurrency(4)}, dec},
+				{"rawID0", []EOption{WithEncoderDictRaw(0, rawDict), WithEncoderConcurrency(1)}, decRaw},
+			} {
+				e, err := NewWriter(nil, append([]EOption{WithEncoderLevel(level)}, oc.opts...)...)
+				if err != nil {
+					t.Fatalf("%s: %v", oc.name, err)
+				}
+				for _, sz := range []int{16, 4 << 10, (64 << 10) + 1, 1 << 10} {
+					roundTrip(t, oc.d, e.EncodeAll(text[:sz], nil), text[:sz])
+				}
+				e.Close()
+			}
+		})
+	}
+}
