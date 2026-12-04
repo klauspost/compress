@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/huff0"
+	"github.com/klauspost/compress/internal/cpuinfo"
 	"github.com/klauspost/compress/internal/silesiatest"
 	"github.com/klauspost/compress/zip"
 	"github.com/klauspost/compress/zstd/internal/xxhash"
@@ -3010,4 +3012,274 @@ func TestEncoderErrorWaitsForWrites(t *testing.T) {
 			}
 		})
 	}
+}
+
+type seqEncFixture struct {
+	ofTT, mlTT, llTT          []symbolTransform
+	ofTab, mlTab, llTab       []uint16
+	ofState, mlState, llState uint16
+}
+
+func makePredefSeqEnc() seqEncFixture {
+	initPredefined()
+	var of, ml, ll fseEncoder
+	of.copyFrom(&fsePredefEnc[tableOffsets])
+	ml.copyFrom(&fsePredefEnc[tableMatchLengths])
+	ll.copyFrom(&fsePredefEnc[tableLiteralLengths])
+	of.preDefined, ml.preDefined, ll.preDefined = false, false, false
+	of.setBits(nil)
+	ml.setBits(mlBitsTable[:])
+	ll.setBits(llBitsTable[:])
+	return seqEncFixture{
+		ofTT: of.ct.symbolTT[:256], mlTT: ml.ct.symbolTT[:256], llTT: ll.ct.symbolTT[:256],
+		ofTab: of.ct.stateTable, mlTab: ml.ct.stateTable, llTab: ll.ct.stateTable,
+		ofState: of.ct.stateTable[0], mlState: ml.ct.stateTable[0], llState: ll.ct.stateTable[0],
+	}
+}
+
+// makeMaxBitsSeqEnc builds tables where symbol 0 outputs tableLog bits (8+9+9=26)
+// and symbol 1 outputs 0 bits with a negative deltaFindState.
+func makeMaxBitsSeqEnc(t *testing.T, llBits, mlBits, ofBits uint8) seqEncFixture {
+	t.Helper()
+	mk := func(tableLog, outBits0 uint8) *fseEncoder {
+		enc := &fseEncoder{actualTableLog: tableLog, symbolLen: 2}
+		enc.norm[0], enc.norm[1] = -1, int16(1<<tableLog)-1
+		if err := enc.buildCTable(); err != nil {
+			t.Fatalf("buildCTable(log=%d): %v", tableLog, err)
+		}
+		enc.ct.symbolTT[0].outBits, enc.ct.symbolTT[1].outBits = outBits0, 0
+		return enc
+	}
+	ofE, mlE, llE := mk(8, ofBits), mk(9, mlBits), mk(9, llBits)
+	return seqEncFixture{
+		ofTT: ofE.ct.symbolTT[:256], mlTT: mlE.ct.symbolTT[:256], llTT: llE.ct.symbolTT[:256],
+		ofTab: ofE.ct.stateTable, mlTab: mlE.ct.stateTable, llTab: llE.ct.stateTable,
+		ofState: ofE.ct.stateTable[len(ofE.ct.stateTable)-1],
+		mlState: mlE.ct.stateTable[len(mlE.ct.stateTable)-1],
+		llState: llE.ct.stateTable[len(llE.ct.stateTable)-1],
+	}
+}
+
+func runSeqEncVariants(t *testing.T, fn func(*testing.T)) {
+	t.Helper()
+	t.Run("default", fn)
+	if seqEncAsmEnabled && cpuinfo.HasBMI2() {
+		t.Run("noBMI2", func(t *testing.T) {
+			defer cpuinfo.DisableBMI2()()
+			fn(t)
+		})
+	}
+}
+
+func checkSeqEncBuf(t *testing.T, seqs []seq, seqIdx, stop int, dst []byte, w0 bitState, fix seqEncFixture, expectAsm bool) {
+	t.Helper()
+	goBuf := make([]byte, len(dst))
+	copy(goBuf[:w0.pos], dst[:w0.pos])
+	goW, goOf, goMl, goLl := encodeSeqsGo(seqs, seqIdx, stop, goBuf, w0,
+		fix.ofTT, fix.mlTT, fix.llTT, fix.ofTab, fix.mlTab, fix.llTab, fix.ofState, fix.mlState, fix.llState)
+	asmW, asmOf, asmMl, asmLl, ok := encodeSeqsChunk(seqs, seqIdx, stop, dst, w0,
+		fix.ofTT, fix.mlTT, fix.llTT, fix.ofTab, fix.mlTab, fix.llTab, fix.ofState, fix.mlState, fix.llState)
+	if want := expectAsm && seqEncAsmEnabled; ok != want {
+		t.Fatalf("encodeSeqsChunk ok=%v, want %v (seqIdx=%d stop=%d w0=%+v)", ok, want, seqIdx, stop, w0)
+	}
+	if !ok {
+		return
+	}
+	if asmW != goW || asmOf != goOf || asmMl != goMl || asmLl != goLl {
+		t.Fatalf("state mismatch: asm=(%+v %d %d %d) go=(%+v %d %d %d)", asmW, asmOf, asmMl, asmLl, goW, goOf, goMl, goLl)
+	}
+	if !bytes.Equal(dst[:asmW.pos], goBuf[:goW.pos]) {
+		t.Fatalf("bitstream mismatch (len=%d):\nasm=%x\ngo =%x", asmW.pos, dst[:asmW.pos], goBuf[:goW.pos])
+	}
+}
+
+func checkSeqEncCanary(t *testing.T, seqs []seq, seqIdx, stop int, w0 bitState, fix seqEncFixture, expectAsm bool) {
+	t.Helper()
+	const canary, pad = 0x5a, 64
+	bufLen := w0.pos + max(seqIdx-stop, 0)*seqMaxBytes + 16
+	backing := bytes.Repeat([]byte{canary}, bufLen+pad)
+	checkSeqEncBuf(t, seqs, seqIdx, stop, backing[:bufLen], w0, fix, expectAsm)
+	if i := slices.IndexFunc(backing[:w0.pos], func(b byte) bool { return b != canary }); i >= 0 {
+		t.Fatalf("pre-canary corrupted at %d (w0.pos=%d): 0x%02x", i, w0.pos, backing[i])
+	}
+	if i := slices.IndexFunc(backing[bufLen:], func(b byte) bool { return b != canary }); i >= 0 {
+		t.Fatalf("post-canary corrupted at +%d past bufLen=%d: 0x%02x", i, bufLen, backing[bufLen+i])
+	}
+}
+
+func TestSeqEncAsm(t *testing.T) {
+	predef := makePredefSeqEnc()
+
+	t.Run("layout", func(t *testing.T) {
+		seqT, stT := reflect.TypeFor[seq](), reflect.TypeFor[symbolTransform]()
+		for _, tc := range []struct {
+			typ          reflect.Type
+			name         string
+			off, sz, tot uintptr
+		}{
+			{seqT, "litLen", 0, 4, 16}, {seqT, "matchLen", 4, 4, 16}, {seqT, "offset", 8, 4, 16},
+			{seqT, "llCode", 12, 1, 16}, {seqT, "mlCode", 13, 1, 16}, {seqT, "ofCode", 14, 1, 16},
+			{stT, "deltaNbBits", 0, 4, 8}, {stT, "deltaFindState", 4, 2, 8}, {stT, "outBits", 6, 1, 8},
+		} {
+			f, ok := tc.typ.FieldByName(tc.name)
+			if tc.typ.Size() != tc.tot || !ok || f.Offset != tc.off || f.Type.Size() != tc.sz {
+				t.Fatalf("%s.%s: size=%d ok=%v off=%d fsz=%d, want tot=%d off=%d sz=%d",
+					tc.typ.Name(), tc.name, tc.typ.Size(), ok, f.Offset, f.Type.Size(), tc.tot, tc.off, tc.sz)
+			}
+		}
+	})
+
+	t.Run("guards", func(t *testing.T) {
+		type args struct {
+			seqIdx, stop int
+			buf          []byte
+			w            bitState
+			fix          seqEncFixture
+		}
+		seqs := []seq{{litLen: 5, matchLen: 4, offset: 10, llCode: 5, mlCode: 4, ofCode: 3}}
+		baseBuf := make([]byte, seqMaxBytes+16)
+		cases := []struct {
+			name   string
+			mutate func(*args)
+		}{
+			{"count0", func(a *args) { a.stop = 0 }},
+			{"countNeg", func(a *args) { a.seqIdx, a.stop = -1, 0 }},
+			{"seqIdxOOB", func(a *args) { a.seqIdx = len(seqs) }},
+			{"stopOOB", func(a *args) { a.stop = -2 }},
+			{"posNeg", func(a *args) { a.w.pos = -1 }},
+			{"posOOB", func(a *args) { a.w.pos = len(a.buf) + 1 }},
+			{"shortBuf", func(a *args) { a.buf = a.buf[:seqMaxBytes+15] }},
+			{"nb38", func(a *args) { a.w.nb = 38 }},
+			{"shortOfTT", func(a *args) { a.fix.ofTT = a.fix.ofTT[:255] }},
+			{"shortMlTT", func(a *args) { a.fix.mlTT = a.fix.mlTT[:255] }},
+			{"shortLlTT", func(a *args) { a.fix.llTT = a.fix.llTT[:255] }},
+			{"emptyOfTab", func(a *args) { a.fix.ofTab = nil }},
+			{"emptyMlTab", func(a *args) { a.fix.mlTab = nil }},
+			{"emptyLlTab", func(a *args) { a.fix.llTab = nil }},
+		}
+		runSeqEncVariants(t, func(t *testing.T) {
+			checkSeqEncCanary(t, seqs, 0, -1, bitState{}, predef, true)
+			for _, tc := range cases {
+				a := args{seqIdx: 0, stop: -1, buf: baseBuf, fix: predef}
+				tc.mutate(&a)
+				if _, _, _, _, ok := encodeSeqsChunk(seqs, a.seqIdx, a.stop, a.buf, a.w,
+					a.fix.ofTT, a.fix.mlTT, a.fix.llTT, a.fix.ofTab, a.fix.mlTab, a.fix.llTab,
+					a.fix.ofState, a.fix.mlState, a.fix.llState); ok {
+					t.Fatalf("guard %s: expected ok=false", tc.name)
+				}
+			}
+		})
+	})
+
+	t.Run("counts", func(t *testing.T) {
+		rng := rand.New(rand.NewSource(42))
+		runSeqEncVariants(t, func(t *testing.T) {
+			for _, n := range []int{0, 1, 2, 3, 7, 15, 16, 63, 64, 1000} {
+				seqs := make([]seq, n+5)
+				for i := range seqs {
+					ll, ml, of := uint32(rng.Intn(65536)), uint32(rng.Intn(65536)), uint32(1+rng.Intn(1<<24))
+					seqs[i] = seq{
+						litLen: ll | 0xdead0000, matchLen: ml | 0xbeef0000, offset: of | 0x80000000,
+						llCode: llCode(ll), mlCode: mlCode(ml), ofCode: ofCode(of),
+					}
+				}
+				if n == 0 {
+					checkSeqEncCanary(t, seqs, 2, 2, bitState{c: 0x15, nb: 5, pos: 7}, predef, false)
+					continue
+				}
+				checkSeqEncCanary(t, seqs[:n], n-1, -1, bitState{c: 0x15, nb: 5, pos: 7}, predef, true)
+				checkSeqEncCanary(t, seqs, n+2, 2, bitState{c: 0x7fffffff, nb: 31, pos: 13}, predef, true)
+			}
+		})
+	})
+
+	t.Run("rle", func(t *testing.T) {
+		mkRLE := func(sym uint8, bits []byte) ([]symbolTransform, []uint16) {
+			var e fseEncoder
+			e.setRLE(sym)
+			e.setBits(bits)
+			return e.ct.symbolTT[:256], e.ct.stateTable
+		}
+		ofTT, ofTab := mkRLE(12, nil)
+		mlTT, mlTab := mkRLE(20, mlBitsTable[:])
+		llTT, llTab := mkRLE(18, llBitsTable[:])
+		rng := rand.New(rand.NewSource(99))
+		runSeqEncVariants(t, func(t *testing.T) {
+			for mask := range 8 {
+				fix := predef
+				if mask&1 != 0 {
+					fix.ofTT, fix.ofTab, fix.ofState = ofTT, ofTab, 0
+				}
+				if mask&2 != 0 {
+					fix.mlTT, fix.mlTab, fix.mlState = mlTT, mlTab, 0
+				}
+				if mask&4 != 0 {
+					fix.llTT, fix.llTab, fix.llState = llTT, llTab, 0
+				}
+				seqs := make([]seq, 37)
+				for i := range seqs {
+					s := seq{litLen: rng.Uint32(), matchLen: rng.Uint32(), offset: rng.Uint32(), ofCode: 12, mlCode: 20, llCode: 18}
+					if mask&1 == 0 {
+						s.ofCode = uint8(rng.Intn(28))
+					}
+					if mask&2 == 0 {
+						s.mlCode = uint8(rng.Intn(53))
+					}
+					if mask&4 == 0 {
+						s.llCode = uint8(rng.Intn(36))
+					}
+					seqs[i] = s
+				}
+				checkSeqEncCanary(t, seqs, len(seqs)-1, -1, bitState{c: 0x3a, nb: 6, pos: 4}, fix, true)
+			}
+		})
+	})
+
+	t.Run("extra_bits", func(t *testing.T) {
+		extraCases := [][3]uint8{
+			{0, 0, 0}, {16, 16, 23}, {16, 16, 24}, {16, 16, 25}, {16, 16, 26},
+			{16, 16, 27}, {16, 16, 28}, {16, 16, 29}, {16, 16, 30}, {16, 16, 31},
+		}
+		seqs := []seq{
+			{litLen: 0x80000001, matchLen: 0xffffffff, offset: 0xffffffff, llCode: 0, mlCode: 0, ofCode: 0},
+			{litLen: 0, matchLen: 0, offset: 0, llCode: 0, mlCode: 1, ofCode: 0},
+			{litLen: 0x12345678, matchLen: 0x9abcdef0, offset: 0xfedcba98, llCode: 1, mlCode: 1, ofCode: 1},
+			{litLen: 0xffffffff, matchLen: 0xaaaaaaaa, offset: 0x55555555, llCode: 0, mlCode: 0, ofCode: 0},
+		}
+		runSeqEncVariants(t, func(t *testing.T) {
+			for _, ec := range extraCases {
+				fix := makeMaxBitsSeqEnc(t, ec[0]|0xa0, ec[1]|0xc0, ec[2]|0xe0)
+				for _, nb := range []uint{0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 31, 37} {
+					c := (uint64(1)<<nb - 1) & 0x5555555555555555
+					checkSeqEncCanary(t, seqs, len(seqs)-1, -1, bitState{c: c, nb: nb, pos: 5}, fix, true)
+				}
+			}
+		})
+	})
+
+	t.Run("nobmi2_e2e", func(t *testing.T) {
+		if !seqEncAsmEnabled || !cpuinfo.HasBMI2() {
+			t.Skip("BMI2 assembly not active")
+		}
+		in, err := os.ReadFile("testdata/z000028")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for level := SpeedFastest; level <= SpeedBestCompression; level++ {
+			enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderConcurrency(1), WithEncoderCRC(true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out1 := enc.EncodeAll(in, nil)
+			var out2 []byte
+			func() {
+				defer cpuinfo.DisableBMI2()()
+				out2 = enc.EncodeAll(in, nil)
+			}()
+			enc.Close()
+			if !bytes.Equal(out1, out2) {
+				t.Fatalf("%s: BMI2 vs non-BMI2 output mismatch (len %d vs %d)", level, len(out1), len(out2))
+			}
+		}
+	})
 }
