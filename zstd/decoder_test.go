@@ -26,6 +26,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"weak"
 
 	// "github.com/DataDog/zstd"
 	// zstd "github.com/valyala/gozstd"
@@ -2427,6 +2428,75 @@ func TestResetNil(t *testing.T) {
 		t.Fatalf("Expected to read 0 bytes, actually read %d", len(result))
 	}
 }
+
+func TestDecoderResetNilReleasesStreamReader(t *testing.T) {
+	payload := bytes.Repeat([]byte("payload"), 64*1024)
+	payloadRand := make([]byte, 1<<20)
+	rand.New(rand.NewSource(1)).Read(payloadRand)
+	enc, err := NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compressed := enc.EncodeAll(payload, nil)
+	compressedRand := enc.EncodeAll(payloadRand, nil)
+	enc.Close()
+
+	tests := []struct {
+		name       string
+		opts       []DOption
+		payload    []byte
+		compressed []byte
+	}{
+		{"async", []DOption{WithDecoderConcurrency(2)}, payload, compressed},
+		{"sync", []DOption{WithDecoderConcurrency(1)}, payload, compressed},
+		{"frames", []DOption{WithDecoderConcurrency(2), WithDecodeFramesConcurrently(1 << 20)}, payload, compressed},
+		{"frames fall-back", []DOption{WithDecoderConcurrency(2), WithDecodeFramesConcurrently(64 << 10)}, payloadRand, compressedRand},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dec, err := NewReader(nil, tc.opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+
+			var ref weak.Pointer[streamSource]
+			func() {
+				src := &streamSource{bytes.NewReader(tc.compressed)}
+				ref = weak.Make(src)
+				if err := dec.Reset(src); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := io.ReadFull(dec, make([]byte, 1)); err != nil {
+					t.Fatal(err)
+				}
+			}()
+
+			if err := dec.Reset(nil); err != nil {
+				t.Fatal(err)
+			}
+			for range 20 {
+				runtime.GC()
+			}
+			if ref.Value() != nil {
+				t.Fatal("previous stream reader still reachable after Reset(nil)")
+			}
+
+			if err := dec.Reset(bytes.NewReader(tc.compressed)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(dec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, tc.payload) {
+				t.Fatalf("got %d bytes after Reset(nil), want %d", len(got), len(tc.payload))
+			}
+		})
+	}
+}
+
+type streamSource struct{ io.Reader }
 
 func TestIgnoreChecksum(t *testing.T) {
 	// zstd file containing text "compress\n" and has an xxhash checksum
