@@ -241,3 +241,14 @@ func (e *fastBase) resetBase(d *dict, singleBlock bool) {
 		e.histDict = nil
 	}
 }
+
+// copyTableCached copies an 8-byte-entry table in 512-byte chunks so memmove
+// stays on cached/temporal paths on both amd64 (avoiding MOVNTDQ >= 1 MiB) and
+// arm64 (below 1 KiB write-streaming thresholds) right before Encode reads it.
+func copyTableCached[T tableEntry | prevEntry](dst, src []T) {
+	const chunk = 512 / 8
+	for i := 0; i < len(dst); i += chunk {
+		end := min(i+chunk, len(dst))
+		copy(dst[i:end], src[i:end])
+	}
+}

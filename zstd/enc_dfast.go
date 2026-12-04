@@ -1083,7 +1083,7 @@ func (e *doubleFastEncoderDict) Reset(d *dict, singleBlock bool) {
 	e.dirtyEntryCount = 0
 
 	if e.allDirty || e.dirtyLongEntryCount == len(e.dirtyLongEntries) {
-		copy(e.longTable[:], e.dictLongTable)
+		copyTableCached(e.longTable[:], e.dictLongTable)
 	} else if e.dirtyLongEntryCount > 0 {
 		dictLong := (*[dFastLongTableSize]tableEntry)(e.dictLongTable)
 		for _, idx := range e.dirtyLongEntries[:e.dirtyLongEntryCount] {

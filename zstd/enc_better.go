@@ -1213,7 +1213,7 @@ func (e *betterFastEncoderDict) Reset(d *dict, singleBlock bool) {
 	e.dirtyShortEntryCount = 0
 
 	if e.allDirty || e.dirtyLongEntryCount == len(e.dirtyLongEntries) {
-		copy(e.longTable[:], e.dictLongTable)
+		copyTableCached(e.longTable[:], e.dictLongTable)
 	} else if e.dirtyLongEntryCount > 0 {
 		dictLong := (*[betterLongTableSize]prevEntry)(e.dictLongTable)
 		for _, idx := range e.dirtyLongEntries[:e.dirtyLongEntryCount] {

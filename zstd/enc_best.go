@@ -563,7 +563,7 @@ func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
 
 	if e.allDirty || !sameHistDict {
 		copy(e.longTable[:], e.dictLongTable)
-		copy(e.table[:], e.dictTable)
+		copyTableCached(e.table[:], e.dictTable)
 	} else if e.tablesDirty {
 		start := len(d.content)
 		end := len(hist) - 8
@@ -585,7 +585,7 @@ func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
 				e.table[hS] = dictShort[hS]
 			}
 		case n <= longRehashLimit:
-			copy(e.table[:], e.dictTable)
+			copyTableCached(e.table[:], e.dictTable)
 			dictLong := (*[bestLongTableSize]prevEntry)(e.dictLongTable)
 			for i := start; i < end; i++ {
 				cv := load6432(hist, int32(i))
@@ -594,7 +594,7 @@ func (e *bestFastEncoder) Reset(d *dict, singleBlock bool) {
 			}
 		default:
 			copy(e.longTable[:], e.dictLongTable)
-			copy(e.table[:], e.dictTable)
+			copyTableCached(e.table[:], e.dictTable)
 		}
 	}
 	e.allDirty = false
