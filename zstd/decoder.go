@@ -205,6 +205,11 @@ func (d *Decoder) Reset(r io.Reader) error {
 		d.current.flushed = true
 		d.frameBufs.clear()
 		d.frameIn.clear()
+		if d.frame != nil {
+			// The frame decoder keeps the reader of the last frame, which is a
+			// different wrapper from syncStream.br in streaming mode.
+			d.frame.rawInput = nil
+		}
 		return nil
 	}
 

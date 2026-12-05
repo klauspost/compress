@@ -26,6 +26,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"weak"
 
 	// "github.com/DataDog/zstd"
 	// zstd "github.com/valyala/gozstd"
@@ -2425,6 +2426,53 @@ func TestResetNil(t *testing.T) {
 	}
 	if len(result) != 0 {
 		t.Fatalf("Expected to read 0 bytes, actually read %d", len(result))
+	}
+}
+
+// readerOnly hides the Bytes and Len methods of the reader it wraps so the
+// decoder takes the streaming path instead of decoding the input in memory.
+type readerOnly struct{ io.Reader }
+
+// Reset(nil) must release the previous reader, as its documentation promises.
+func TestResetNilReleasesReader(t *testing.T) {
+	var compressed bytes.Buffer
+	enc, err := NewWriter(&compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := enc.Write(bytes.Repeat([]byte("payload"), 64*1024)); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dec, err := NewReader(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+
+	var ref weak.Pointer[readerOnly]
+	func() {
+		src := &readerOnly{bytes.NewReader(compressed.Bytes())}
+		ref = weak.Make(src)
+		if err := dec.Reset(src); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadFull(dec, make([]byte, 1)); err != nil {
+			t.Fatal(err)
+		}
+	}()
+
+	if err := dec.Reset(nil); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20 && ref.Value() != nil; i++ {
+		runtime.GC()
+	}
+	if ref.Value() != nil {
+		t.Fatal("Reset(nil) keeps the previous reader reachable")
 	}
 }
 
