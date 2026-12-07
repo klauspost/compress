@@ -8,6 +8,7 @@ package fse
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"strings"
@@ -143,6 +144,52 @@ func TestDecompressCountOverflow(t *testing.T) {
 	_, err := Decompress([]byte{0x1a, 0x00, 0xe0, 0xff, 0x1f, 0x0f, 0xb1, 0x9c, 0x5a, 0xcf, 0x4d, 0xe4, 0x1d, 0x7b, 0xab, 0x99, 0x5e, 0x01, 0x51, 0xa4, 0x73, 0xd8, 0xb1, 0xf3, 0x39, 0x4b, 0x67, 0xf6}, &s)
 	if want := "corruption detected (count 32768 > 32767)"; fmt.Sprint(err) != want {
 		t.Fatalf("want error %q, got %v", want, err)
+	}
+}
+
+// TestDecompressFinalOverread decodes streams whose last state update needs
+// more bits than remain. RFC 8878, section 4.2.1.2: the missing bits are 0,
+// and the symbol of the other state ends the stream. The outputs match the
+// reference decoder (FSE_decompress_wksp_bmi2 in libzstd).
+func TestDecompressFinalOverread(t *testing.T) {
+	// ones returns n zero bytes with 1 at the given positions.
+	ones := func(n int, pos ...int) []byte {
+		b := make([]byte, n)
+		for _, p := range pos {
+			b[p] = 1
+		}
+		return b
+	}
+	tests := []struct {
+		name string
+		in   []byte
+		want []byte
+		err  error
+	}{
+		// tableLog 5, counts 31 and 1 for symbols 0 and 1. Huffman weights from
+		// a zstd frame that libzstd decodes: the update of the second state
+		// needs 5 bits, 4 remain.
+		{name: "huff0 weights", in: []byte{0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29}, want: ones(159, 0, 1, 2, 157)},
+		// The update of the first state over-reads.
+		{name: "first state", in: []byte{0xe0, 0x0f, 0xe5, 0x27, 0xac}, want: ones(44, 2, 27, 42)},
+		// The update of the second state over-reads.
+		{name: "second state", in: []byte{0xe0, 0x0f, 0xe1, 0x9a, 0xdb}, want: ones(63, 54, 58, 61)},
+		// The initial states use all 10 bits, so both are final.
+		{name: "initial states", in: []byte{0xe0, 0x0f, 0x00, 0x04}, want: ones(2)},
+		// 8 bits cannot hold the two initial states.
+		{name: "short initial states", in: []byte{0xe0, 0x0f, 0x00, 0x01}, err: io.ErrUnexpectedEOF},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var s Scratch
+			got, err := Decompress(tt.in, &s)
+			if err != tt.err {
+				t.Fatalf("got error %v, want %v", err, tt.err)
+			}
+			if !bytes.Equal(got, tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 

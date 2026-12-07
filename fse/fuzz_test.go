@@ -34,6 +34,9 @@ func FuzzCompress(f *testing.F) {
 func FuzzDecompress(f *testing.F) {
 	// Input is mixed, but TypeGoFuzz will fall back to raw input.
 	fuzz.AddFromZip(f, "testdata/fse_decompress.zip", fuzz.TypeGoFuzz, false)
+	// The last state update reads past the start of the stream.
+	f.Add([]byte{0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29})
+	f.Add([]byte{0xe0, 0x0f, 0xe5, 0x27, 0xac})
 	f.Fuzz(func(t *testing.T, buf0 []byte) {
 		var s2 Scratch
 		s2.DecompressLimit = 128 << 10
