@@ -137,3 +137,133 @@ func TestDictDecoder(t *testing.T) {
 		t.Errorf("final string mismatch:\ngot  %q\nwant %q", got.String(), want.String())
 	}
 }
+
+func TestDictDecoderWildCopyBounds(t *testing.T) {
+	const canary = 0xA5
+	for _, winSize := range []int{16, 2048, 32768} {
+		for _, full := range []bool{false, true} {
+			var dd dictDecoder
+			dd.init(winSize, nil)
+			if full && len(dd.hist) < dd.fullSize() {
+				dd.doSlide()
+			}
+			ref := make([]byte, dd.limit-1)
+			for i := range ref {
+				ref[i] = byte(i*37 + 13)
+			}
+			for _, dist := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, winSize} {
+				if dist > len(ref) {
+					continue
+				}
+				for _, length := range []int{1, 2, 3, 7, 8, 9, 15, 16, 17, 255, 256, 257, 258} {
+					dd = dictDecoder{}
+					dd.init(winSize, nil)
+					if full && len(dd.hist) < dd.fullSize() {
+						dd.doSlide()
+					}
+					copy(dd.hist, ref)
+					dd.wrPos = len(ref)
+					dd.rdPos = 0
+					for i := dd.limit + 263; i < len(dd.hist); i++ {
+						dd.hist[i] = canary
+					}
+					copyMatch(dd.hist, dd.wrPos, dist, length)
+					dd.wrPos += length
+					for i := dd.limit + 263; i < len(dd.hist); i++ {
+						if dd.hist[i] != canary {
+							t.Fatalf("win=%d full=%v dist=%d len=%d: canary clobbered at %d", winSize, full, dist, length, i)
+						}
+					}
+					want := append([]byte(nil), ref...)
+					for range length {
+						want = append(want, want[len(want)-dist])
+					}
+					if got := dd.readFlush(); !bytes.Equal(got, want) {
+						t.Fatalf("win=%d full=%v dist=%d len=%d: output mismatch", winSize, full, dist, length)
+					}
+					dd.slide()
+					wantWin := want
+					if len(wantWin) > winSize {
+						wantWin = wantWin[len(wantWin)-winSize:]
+					}
+					if gotWin := dd.appendWindow(nil); !bytes.Equal(gotWin, wantWin) {
+						t.Fatalf("win=%d full=%v dist=%d len=%d: post-slide mismatch", winSize, full, dist, length)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestDictDecoderWrappedLinearize(t *testing.T) {
+	const win = 32768
+	for _, preFull := range []bool{false, true} {
+		for _, tc := range []struct {
+			wrPos, rdPos int
+		}{
+			{0, 0},
+			{1, 0},
+			{16384, 0},
+			{16384, 4096},
+			{32767, 1000},
+			{32768, 32768},
+		} {
+			var dd dictDecoder
+			dd.initDeferred(win)
+			if preFull {
+				dd.prepareHuffman(true) // 64 KiB
+			} else {
+				dd.ensureStored() // 32 KiB
+			}
+			for i := range win {
+				dd.hist[i] = byte(i*31 + 7)
+			}
+			dd.wrPos = tc.wrPos
+			dd.rdPos = tc.rdPos
+			dd.wrapped = true
+
+			wantWin := append(bytes.Clone(dd.hist[tc.wrPos:win]), dd.hist[:tc.wrPos]...)
+			wantUnflushed := bytes.Clone(dd.hist[tc.rdPos:tc.wrPos])
+
+			if dd.histSize() != win {
+				t.Fatalf("preFull=%v wr=%d rd=%d: histSize=%d, want %d", preFull, tc.wrPos, tc.rdPos, dd.histSize(), win)
+			}
+			if !bytes.Equal(dd.appendWindow(nil), wantWin) {
+				t.Fatalf("preFull=%v wr=%d rd=%d: wrapped appendWindow mismatch", preFull, tc.wrPos, tc.rdPos)
+			}
+			if n := dd.tryWriteCopy(1, 3); n != 0 {
+				t.Fatalf("preFull=%v wr=%d rd=%d: tryWriteCopy succeeded while wrapped", preFull, tc.wrPos, tc.rdPos)
+			}
+
+			dd.linearize()
+			if dd.wrapped || dd.wrPos != win || dd.limit < win {
+				t.Fatalf("preFull=%v wr=%d rd=%d: post-linearize state wrapped=%v limit=%d wr=%d",
+					preFull, tc.wrPos, tc.rdPos, dd.wrapped, dd.limit, dd.wrPos)
+			}
+			if !bytes.Equal(dd.appendWindow(nil), wantWin) {
+				t.Fatalf("preFull=%v wr=%d rd=%d: post-linearize window mismatch", preFull, tc.wrPos, tc.rdPos)
+			}
+			if got := dd.readFlush(); !bytes.Equal(got, wantUnflushed) {
+				t.Fatalf("preFull=%v wr=%d rd=%d: post-linearize unflushed mismatch (got %d, want %d)",
+					preFull, tc.wrPos, tc.rdPos, len(got), len(wantUnflushed))
+			}
+		}
+	}
+}
+
+func TestDictDecoderDeferredInit(t *testing.T) {
+	var dd dictDecoder
+	dd.initDeferred(maxMatchOffset)
+	if dd.availRead() != 0 || dd.availWrite() != 0 || dd.histSize() != 0 || dd.decoded() != 0 {
+		t.Fatalf("unexpected deferred state: availR=%d availW=%d histSize=%d decoded=%d",
+			dd.availRead(), dd.availWrite(), dd.histSize(), dd.decoded())
+	}
+	if len(dd.readFlush()) != 0 || len(dd.appendWindow(nil)) != 0 {
+		t.Fatal("deferred readFlush/appendWindow should be empty")
+	}
+	dd.prepareHuffman(false)
+	dd.initDeferred(maxMatchOffset)
+	if dd.availRead() != 0 || dd.histSize() != 0 || dd.decoded() != 0 {
+		t.Fatal("unexpected state after re-initDeferred")
+	}
+}
