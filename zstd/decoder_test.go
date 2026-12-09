@@ -907,6 +907,33 @@ func TestDecoderHuffWeightsTableLog(t *testing.T) {
 	}
 }
 
+// huffWeightsFinalOverread is a frame whose Huffman weights are FSE
+// compressed, and the last state update of that FSE stream needs 5 bits when
+// 4 remain. RFC 8878, section 4.2.1.2 treats the missing bits as 0. libzstd
+// decodes the frame to 16 bytes 0x9f.
+var huffWeightsFinalOverread = []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x10, 0x7d, 0x00, 0x00, 0x02, 0xc1, 0x02, 0x07, 0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29, 0xff, 0xff, 0x01, 0x00}
+
+func TestDecoderHuffWeightsFinalOverread(t *testing.T) {
+	in := huffWeightsFinalOverread
+	want := bytes.Repeat([]byte{0x9f}, 16)
+	dec, err := NewReader(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	got, err := dec.DecodeAll(in, nil)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("DecodeAll: got %x, %v, want %x", got, err, want)
+	}
+	if err := dec.Reset(bytes.NewReader(in)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = io.ReadAll(dec)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("Reader: got %x, %v, want %x", got, err, want)
+	}
+}
+
 func TestShort(t *testing.T) {
 	for _, in := range []string{"f", "fo", "foo"} {
 		inb := []byte(in)

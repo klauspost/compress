@@ -244,6 +244,9 @@ func FuzzDecompress1x(f *testing.F) {
 	}
 	fuzz.ReturnFromZip(f, "testdata/regression.zip", fuzz.TypeRaw, addCompressed)
 	fuzz.ReturnFromZip(f, "testdata/fse_compress.zip", fuzz.TypeRaw, addCompressed)
+	// FSE compressed weights whose last state update reads past the start
+	// of the stream.
+	f.Add([]byte{0x07, 0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29, 0xff, 0xff, 0x01})
 
 	var s Scratch // Reused across inputs; see FuzzCompress.
 	f.Fuzz(func(t *testing.T, buf0 []byte) {
