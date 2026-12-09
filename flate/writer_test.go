@@ -8,6 +8,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/flate"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -256,12 +257,19 @@ func benchmarkStatelessEncoder(b *testing.B, testfile, n int) {
 	}
 }
 
-// A writer that fails after N writes.
+// A writer that fails after N writes, or reports a short write when Short is set.
 type errorWriter struct {
-	N int
+	N     int
+	Short bool
 }
 
 func (e *errorWriter) Write(b []byte) (int, error) {
+	if e.Short {
+		if len(b) == 0 {
+			return 0, nil
+		}
+		return len(b) - 1, nil
+	}
 	if e.N <= 0 {
 		return 0, io.ErrClosedPipe
 	}
@@ -282,44 +290,52 @@ func TestWriteError(t *testing.T) {
 	in := buf.Bytes()
 	// We create our own buffer to control number of writes.
 	copyBuf := make([]byte, 128)
-	for l := range UltraCompression + 1 {
-		for fail := 1; fail <= 256; fail *= 2 {
-			// Fail after 'fail' writes
-			ew := &errorWriter{N: fail}
-			w, err := NewWriter(ew, l)
-			if err != nil {
-				t.Fatalf("NewWriter: level %d: %v", l, err)
-			}
-			n, err := io.CopyBuffer(struct{ io.Writer }{w}, struct{ io.Reader }{bytes.NewBuffer(in)}, copyBuf)
-			if err == nil {
-				t.Fatalf("Level %d: Expected an error, writer was %#v", l, ew)
-			}
-			n2, err := w.Write([]byte{1, 2, 2, 3, 4, 5})
-			if n2 != 0 {
-				t.Fatal("Level", l, "Expected 0 length write, got", n)
-			}
-			if err == nil {
-				t.Fatal("Level", l, "Expected an error")
-			}
-			err = w.Flush()
-			if err == nil {
-				t.Fatal("Level", l, "Expected an error on flush")
-			}
-			err = w.Close()
-			if err == nil {
-				t.Fatal("Level", l, "Expected an error on close")
-			}
+	for _, short := range []bool{false, true} {
+		for l := HuffmanOnly; l <= UltraCompression; l++ {
+			for fail := 1; fail <= 256; fail *= 2 {
+				// Fail after 'fail' writes, or report a short write on every write.
+				ew := &errorWriter{N: fail, Short: short}
+				w, err := NewWriter(ew, l)
+				if err != nil {
+					t.Fatalf("NewWriter: level %d: %v", l, err)
+				}
+				_, err = io.CopyBuffer(struct{ io.Writer }{w}, struct{ io.Reader }{bytes.NewBuffer(in)}, copyBuf)
+				if err == nil {
+					t.Fatalf("Level %d short %v: Expected an error, writer was %#v", l, short, ew)
+				}
+				if short && !errors.Is(err, io.ErrShortWrite) {
+					t.Fatalf("Level %d: got %v, want io.ErrShortWrite", l, err)
+				}
+				n2, err := w.Write([]byte{1, 2, 2, 3, 4, 5})
+				if n2 != 0 {
+					t.Fatal("Level", l, "Expected 0 length write, got", n2)
+				}
+				if err == nil {
+					t.Fatal("Level", l, "Expected an error")
+				}
+				err = w.Flush()
+				if err == nil {
+					t.Fatal("Level", l, "Expected an error on flush")
+				}
+				err = w.Close()
+				if err == nil {
+					t.Fatal("Level", l, "Expected an error on close")
+				}
+				if short && !errors.Is(err, io.ErrShortWrite) {
+					t.Fatalf("Level %d: Close got %v, want io.ErrShortWrite", l, err)
+				}
 
-			w.Reset(io.Discard)
-			n2, err = w.Write([]byte{1, 2, 3, 4, 5, 6})
-			if err != nil {
-				t.Fatal("Level", l, "Got unexpected error after reset:", err)
-			}
-			if n2 == 0 {
-				t.Fatal("Level", l, "Got 0 length write, expected > 0")
-			}
-			if testing.Short() {
-				return
+				w.Reset(io.Discard)
+				n2, err = w.Write([]byte{1, 2, 3, 4, 5, 6})
+				if err != nil {
+					t.Fatal("Level", l, "Got unexpected error after reset:", err)
+				}
+				if n2 == 0 {
+					t.Fatal("Level", l, "Got 0 length write, expected > 0")
+				}
+				if testing.Short() {
+					break
+				}
 			}
 		}
 	}

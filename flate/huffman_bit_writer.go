@@ -236,7 +236,11 @@ func (w *huffmanBitWriter) write(b []byte) {
 	if w.err != nil {
 		return
 	}
-	_, w.err = w.writer.Write(b)
+	n, err := w.writer.Write(b)
+	if err == nil && n != len(b) {
+		err = io.ErrShortWrite
+	}
+	w.err = err
 }
 
 func (w *huffmanBitWriter) writeBits(b int32, nb uint8) {
@@ -913,7 +917,11 @@ func (w *huffmanBitWriter) writeTokens(tokens []token, leCodes, oeCodes []hcode)
 	bits >>= nbits & 56
 	nbits &= 7
 	if nbytes >= bufferFlushSize {
-		_, w.err = w.writer.Write(w.bytes[:nbytes])
+		n, err := w.writer.Write(w.bytes[:nbytes])
+		if err == nil && n != int(nbytes) {
+			err = io.ErrShortWrite
+		}
+		w.err = err
 		nbytes = 0
 		if w.err != nil {
 			return
@@ -971,7 +979,11 @@ func (w *huffmanBitWriter) writeTokens(tokens []token, leCodes, oeCodes []hcode)
 				nbytes = 0
 				return
 			}
-			_, w.err = w.writer.Write(w.bytes[:nbytes])
+			n, err := w.writer.Write(w.bytes[:nbytes])
+			if err == nil && n != int(nbytes) {
+				err = io.ErrShortWrite
+			}
+			w.err = err
 			nbytes = 0
 		}
 	}
@@ -1127,7 +1139,11 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 			if debugDeflate {
 				count += int(nbytes) * 8
 			}
-			_, w.err = w.writer.Write(w.bytes[:nbytes])
+			n, err := w.writer.Write(w.bytes[:nbytes])
+			if err == nil && n != int(nbytes) {
+				err = io.ErrShortWrite
+			}
+			w.err = err
 			nbytes = 0
 		}
 		a, b, c := encoding[input[0]], encoding[input[1]], encoding[input[2]]
@@ -1155,7 +1171,11 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 				if debugDeflate {
 					count += int(nbytes) * 8
 				}
-				_, w.err = w.writer.Write(w.bytes[:nbytes])
+				n, err := w.writer.Write(w.bytes[:nbytes])
+				if err == nil && n != int(nbytes) {
+					err = io.ErrShortWrite
+				}
+				w.err = err
 				nbytes = 0
 			}
 		}
