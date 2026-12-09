@@ -176,8 +176,11 @@ func TestDecompressFinalOverread(t *testing.T) {
 		{name: "second state", in: []byte{0xe0, 0x0f, 0xe1, 0x9a, 0xdb}, want: ones(63, 54, 58, 61)},
 		// The initial states use all 10 bits, so both are final.
 		{name: "initial states", in: []byte{0xe0, 0x0f, 0x00, 0x04}, want: ones(2)},
-		// 8 bits cannot hold the two initial states.
-		{name: "short initial states", in: []byte{0xe0, 0x0f, 0x00, 0x01}, err: io.ErrUnexpectedEOF},
+		// tableLog 5, 6 symbols. 5 bits cannot hold the two initial states.
+		{name: "short initial states", in: []byte{0xc0, 0x25, 0x1d, 0x20}, err: io.ErrUnexpectedEOF},
+		// 8 bits cannot hold the two initial states, and the first one is a
+		// state whose update reads 0 bits.
+		{name: "short initial states, 0-bit update", in: []byte{0xe0, 0x0f, 0x08, 0x01}, err: io.ErrUnexpectedEOF},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
