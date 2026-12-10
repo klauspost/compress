@@ -11,7 +11,8 @@ import (
 // history contains the information transferred between blocks.
 type history struct {
 	// Literal decompression
-	huffTree *huff0.Scratch
+	huffTree    *huff0.Scratch
+	huffScratch *huff0.Scratch
 
 	// Sequence decompression
 	decoders      sequenceDecs
@@ -49,19 +50,9 @@ func (h *history) reset() {
 	h.recentOffsets = [3]int{1, 4, 8}
 	h.decoders.freeDecoders()
 	h.decoders = sequenceDecs{br: h.decoders.br}
-	h.freeHuffDecoder()
 	h.huffTree = nil
 	h.dict = nil
 	//printf("history created: %+v (l: %d, c: %d)", *h, len(h.b), cap(h.b))
-}
-
-func (h *history) freeHuffDecoder() {
-	if h.huffTree != nil {
-		if h.dict == nil || h.dict.litEnc != h.huffTree {
-			huffDecoderPool.Put(h.huffTree)
-			h.huffTree = nil
-		}
-	}
 }
 
 func (h *history) setDict(dict *dict) {
