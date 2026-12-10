@@ -463,6 +463,43 @@ func TestWriterCopy(t *testing.T) {
 	}
 }
 
+func TestWriterCopySameFileTwice(t *testing.T) {
+	buf := new(bytes.Buffer)
+	w := NewWriter(buf)
+	wt := writeTests[0]
+	testCreate(t, w, &wt)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	src, err := NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Copy must not hand the source File's own header to CreateRaw,
+	// or a second Copy of the same File is rejected as a duplicate.
+	buf2 := new(bytes.Buffer)
+	dst := NewWriter(buf2)
+	for range 2 {
+		if err := dst.Copy(src.File[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewReader(bytes.NewReader(buf2.Bytes()), int64(buf2.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.File) != 2 {
+		t.Fatalf("got %d files, want 2", len(r.File))
+	}
+	for _, f := range r.File {
+		testReadFile(t, f, &wt)
+	}
+}
+
 func TestWriterCreateRaw(t *testing.T) {
 	files := []struct {
 		name             string
@@ -672,25 +709,22 @@ func TestWriterAddFS(t *testing.T) {
 	buf := new(bytes.Buffer)
 	w := NewWriter(buf)
 	tests := []WriteTest{
-		{
-			Name: "file.go",
-			Data: []byte("hello"),
-			Mode: 0644,
-		},
-		{
-			Name: "subfolder/another.go",
-			Data: []byte("world"),
-			Mode: 0644,
-		},
+		{Name: "emptyfolder", Mode: 0o755 | os.ModeDir},
+		{Name: "file.go", Data: []byte("hello"), Mode: 0644},
+		{Name: "subfolder/another.go", Data: []byte("world"), Mode: 0644},
+		// Notably missing here is the "subfolder" directory. This makes sure even
+		// if we don't have a subfolder directory listed.
 	}
 	err := w.AddFS(writeTestsToFS(tests))
 	if err != nil {
 		t.Fatal(err)
 	}
-
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+
+	// Add subfolder into fsys to match what we'll read from the zip.
+	tests = append(tests[:2:2], WriteTest{Name: "subfolder", Mode: 0o555 | os.ModeDir}, tests[2])
 
 	// read it back
 	r, err := NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -698,6 +732,9 @@ func TestWriterAddFS(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, wt := range tests {
+		if wt.Mode.IsDir() {
+			wt.Name += "/"
+		}
 		testReadFile(t, r.File[i], &wt)
 	}
 }
