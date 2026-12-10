@@ -216,7 +216,7 @@ func (d *Decoder) Reset(r io.Reader) error {
 		d.frameIn.clear()
 	}
 
-	// If bytes buffer and < 5MB, do sync decoding anyway.
+	// If bytes buffer and allowed by options (default < 128KB), do sync decoding anyway.
 	if bb, ok := r.(byter); ok && bb.Len() < o.decodeBufsBelow && !o.limitToCap {
 		bb2 := bb
 		if debugDecoder {
