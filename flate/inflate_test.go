@@ -7,6 +7,7 @@ package flate
 import (
 	"bufio"
 	"bytes"
+	stdflate "compress/flate"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -103,23 +104,27 @@ func TestWriteToShortWriteDoesNotReplayData(t *testing.T) {
 	}
 }
 
+var inflateTestReaders = []struct {
+	name string
+	mk   func([]byte) io.Reader
+}{
+	{"bytes.Reader", func(b []byte) io.Reader { return bytes.NewReader(b) }},
+	{"bytes.Buffer", func(b []byte) io.Reader { return bytes.NewBuffer(bytes.Clone(b)) }},
+	{"strings.Reader", func(b []byte) io.Reader { return strings.NewReader(string(b)) }},
+	{"bufio.Reader", func(b []byte) io.Reader { return bufio.NewReader(bytes.NewReader(b)) }},
+	{"generic", func(b []byte) io.Reader { return struct{ Reader }{bytes.NewReader(b)} }},
+}
+
 func TestTruncatedDeflateReportsUnexpectedEOF(t *testing.T) {
 	stream, err := hex.DecodeString("ca48cdc9c95728cf2fca495118658fb2a9c5060c00")
 	if err != nil {
 		t.Fatal(err)
 	}
-	readers := map[string]func([]byte) io.Reader{
-		"bytes.Reader":   func(b []byte) io.Reader { return bytes.NewReader(b) },
-		"bytes.Buffer":   func(b []byte) io.Reader { return bytes.NewBuffer(b) },
-		"strings.Reader": func(b []byte) io.Reader { return strings.NewReader(string(b)) },
-		"bufio.Reader":   func(b []byte) io.Reader { return bufio.NewReader(bytes.NewReader(b)) },
-		"generic Reader": func(b []byte) io.Reader { return struct{ Reader }{bytes.NewReader(b)} },
-	}
-	for name, makeReader := range readers {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range inflateTestReaders {
+		t.Run(tc.name, func(t *testing.T) {
 			for cut := 1; cut < len(stream); cut++ {
 				for _, copyOutput := range []bool{false, true} {
-					reader := NewReader(makeReader(stream[:cut]))
+					reader := NewReader(tc.mk(stream[:cut]))
 					var readErr error
 					if copyOutput {
 						_, readErr = io.Copy(io.Discard, reader)
@@ -132,7 +137,7 @@ func TestTruncatedDeflateReportsUnexpectedEOF(t *testing.T) {
 					}
 				}
 			}
-			reader := NewReader(makeReader(stream))
+			reader := NewReader(tc.mk(stream))
 			decoded, err := io.ReadAll(reader)
 			reader.Close()
 			if err != nil || !bytes.Equal(decoded, bytes.Repeat([]byte("hello world "), 50)) {
@@ -571,6 +576,12 @@ func TestInflateCheckpointResetCP(t *testing.T) {
 	if want := raw[cp.UncompressedOffset:]; !bytes.Equal(got, want) {
 		t.Fatalf("ResetCP output mismatch (%d vs %d bytes)", len(got), len(want))
 	}
+	if err := r.(*decompressor).ResetCP(bytes.NewReader(compressed.Bytes()[cp.CompressedOffset:]), cp); err != nil {
+		t.Fatalf("ResetCP on callback reader: %v", err)
+	}
+	if r.(*decompressor).cpBuf != nil {
+		t.Fatal("expected ResetCP to clear cpBuf")
+	}
 }
 
 func TestInflateCheckpointBadBitOffset(t *testing.T) {
@@ -620,4 +631,519 @@ func TestReaderPartialBlock(t *testing.T) {
 	if expected != actual {
 		t.Fatalf("expected: %v, got: %v", expected, actual)
 	}
+}
+
+func TestFastLoopCorruptBitOff(t *testing.T) {
+	// Construct fixed and degenerate 1-symbol dynamic Huffman streams with >= 16
+	// trailing bytes (forcing decodeFast) hitting invalid codes across all bit
+	// offsets mod 8. Both CorruptInputError offset and f.nb must match stdlib.
+	readers := append(append([]struct {
+		name string
+		mk   func([]byte) io.Reader
+	}(nil), inflateTestReaders...), struct {
+		name string
+		mk   func([]byte) io.Reader
+	}{"plainReader", func(b []byte) io.Reader { return struct{ io.Reader }{bytes.NewReader(b)} }})
+
+	for _, kind := range []string{"dist31", "lit286", "lit1sym", "dist1sym"} {
+		for numLits := range 12 {
+			var bw []byte
+			var acc uint64
+			var nb uint
+			putBits := func(v uint64, n uint) {
+				acc |= (v & ((1 << n) - 1)) << nb
+				nb += n
+				for nb >= 8 {
+					bw = append(bw, byte(acc))
+					acc >>= 8
+					nb -= 8
+				}
+			}
+			switch kind {
+			case "dist31", "lit286":
+				putBits(1, 1) // BFINAL=1
+				putBits(1, 2) // BTYPE=01 (fixed)
+				for range numLits {
+					putBits(0x013, 9) // sym 144 (9 bits), rotates bitOff mod 8
+				}
+				if kind == "dist31" {
+					putBits(0x23, 8) // sym 284 (8 bits) + 5 extra bits
+					putBits(0x1F, 5)
+					putBits(0x1F, 5) // invalid distance sym 31
+				} else {
+					putBits(0x63, 8) // reserved litlen sym 286 (0xC6 bit-reversed)
+				}
+			case "lit1sym", "dist1sym":
+				putBits(0, 1) // BFINAL=0
+				putBits(1, 2) // BTYPE=01 (fixed)
+				for range numLits {
+					putBits(0x013, 9) // sym 144 (9 bits), rotates bitOff mod 8
+				}
+				putBits(0, 7) // EOB
+				putBits(1, 1) // BFINAL=1
+				putBits(2, 2) // BTYPE=10 (dynamic)
+				if kind == "lit1sym" {
+					putBits(0, 5) // HLIT=0 -> nlit=257 (sym 256 only)
+				} else {
+					putBits(1, 5) // HLIT=1 -> nlit=258 (syms 256, 257)
+				}
+				putBits(0, 5)  // HDIST=0 -> ndist=1 (dist 0 only)
+				putBits(14, 4) // HCLEN=14 -> nclen=18
+				// Precode: sym 1 -> len 1 (code 0), sym 18 -> len 1 (code 1).
+				for i := range 18 {
+					if i == 2 || i == 17 {
+						putBits(1, 3)
+					} else {
+						putBits(0, 3)
+					}
+				}
+				// 256 zero lengths for syms 0..255 via two sym-18 runs of 128.
+				putBits(1, 1)
+				putBits(117, 7)
+				putBits(1, 1)
+				putBits(117, 7)
+				if kind == "lit1sym" {
+					putBits(0, 1) // lit[256] = 1
+					putBits(0, 1) // dist[0] = 1
+					putBits(1, 1) // invalid 1-bit lit code
+				} else {
+					putBits(0, 1) // lit[256] = 1 (0 = EOB)
+					putBits(0, 1) // lit[257] = 1 (1 = len 3)
+					putBits(0, 1) // dist[0] = 1
+					putBits(1, 1) // sym 257 (len 3, 0 extra bits)
+					putBits(1, 1) // invalid 1-bit dist code
+				}
+			}
+			putBits(0, 8)
+			bw = append(bw, make([]byte, 16)...)
+
+			_, wantErr := io.ReadAll(stdflate.NewReader(bytes.NewReader(bw)))
+			if _, ok := wantErr.(CorruptInputError); !ok {
+				t.Fatalf("%s numLits=%d: stdlib err=%v, want CorruptInputError", kind, numLits, wantErr)
+			}
+			for _, tc := range readers {
+				r := NewReader(tc.mk(bw))
+				_, err := io.ReadAll(r)
+				if err != wantErr {
+					t.Fatalf("%s numLits=%d %s: err=%v, want %v", kind, numLits, tc.name, err, wantErr)
+				}
+				if d := r.(*decompressor); d.nb > 7 {
+					t.Fatalf("%s numLits=%d %s: d.nb underflowed to %d", kind, numLits, tc.name, d.nb)
+				}
+			}
+		}
+	}
+}
+
+func TestInflateBoundarySizes(t *testing.T) {
+	for _, sz := range []int{0, 1, 7, 8, 64, 256, 257, 4095, 4096, 4097, 32504, 32768, 65535, 65536, 65540, 131072} {
+		raw := make([]byte, sz)
+		for i := range raw {
+			raw[i] = byte('a' + (i*7+i/11)%26)
+		}
+		roundtripBufio(t, raw)
+	}
+}
+
+type singleShotReader struct {
+	chunk []byte
+	reads int
+}
+
+func (s *singleShotReader) Read(p []byte) (int, error) {
+	s.reads++
+	if s.reads > 1 {
+		return 0, errors.New("unexpected second Read")
+	}
+	return copy(p, s.chunk), nil
+}
+
+func TestStreamingSyncFlushSingleRead(t *testing.T) {
+	for _, msgSize := range []int{1, 8, 64, 1500} {
+		msg := bytes.Repeat([]byte("websocket-frame-"), (msgSize+15)/16)[:msgSize]
+		for _, lvl := range []int{0, 1, 6, 9} {
+			var comp bytes.Buffer
+			w, err := NewWriter(&comp, lvl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(msg); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			wire := append([]byte(nil), comp.Bytes()...)
+			for _, explicitBufio := range []bool{false, true} {
+				sr := &singleShotReader{chunk: wire}
+				var in io.Reader = sr
+				if explicitBufio {
+					in = bufio.NewReader(sr)
+				}
+				got := make([]byte, len(msg))
+				if _, err := io.ReadFull(NewReader(in), got); err != nil {
+					t.Fatalf("sz=%d lvl=%d bufio=%v: %v (reads=%d)", msgSize, lvl, explicitBufio, err, sr.reads)
+				}
+				if !bytes.Equal(got, msg) || sr.reads != 1 {
+					t.Fatalf("sz=%d lvl=%d bufio=%v: mismatch or reads=%d", msgSize, lvl, explicitBufio, sr.reads)
+				}
+			}
+		}
+	}
+}
+
+func TestMaxCanonicalTableSizes(t *testing.T) {
+	fillLens := func(dst []uint8, singles []uint8, specs [][2]int) {
+		idx := 0
+		for _, l := range singles {
+			dst[idx] = l
+			idx++
+		}
+		for _, spec := range specs {
+			for range spec[1] {
+				dst[idx] = uint8(spec[0])
+				idx++
+			}
+		}
+		if idx != len(dst) {
+			t.Fatalf("filled %d of %d symbols", idx, len(dst))
+		}
+	}
+
+	// Worst-case canonical litTable: 286 syms -> 1332 entries, 288 syms -> 1334 entries.
+	for _, tc := range []struct {
+		n     int
+		specs [][2]int
+	}{
+		{286, [][2]int{{11, 1}, {12, 229}, {13, 49}, {14, 1}, {15, 2}}},
+		{288, [][2]int{{11, 3}, {12, 221}, {13, 57}, {14, 1}, {15, 2}}},
+	} {
+		lens := make([]uint8, tc.n)
+		fillLens(lens, []uint8{1, 2, 3, 4}, tc.specs)
+		var lt litTable
+		if !lt.init(lens) {
+			t.Fatalf("max-size valid litTable (%d syms) rejected", tc.n)
+		}
+	}
+
+	// Worst-case canonical distTable: 30 syms -> 592 entries, 32 syms -> 594 entries.
+	for _, tc := range []struct {
+		n     int
+		specs [][2]int
+	}{
+		{30, [][2]int{{10, 1}, {11, 9}, {12, 9}, {13, 1}, {14, 1}, {15, 2}}},
+		{32, [][2]int{{10, 3}, {11, 1}, {12, 17}, {13, 1}, {14, 1}, {15, 2}}},
+	} {
+		lens := make([]uint8, tc.n)
+		fillLens(lens, []uint8{1, 2, 3, 4, 5, 6, 7}, tc.specs)
+		var dt distTable
+		if !dt.init(lens) {
+			t.Fatalf("max-size valid distTable (%d syms) rejected", tc.n)
+		}
+	}
+}
+
+func TestStoredBlockTransitions(t *testing.T) {
+	appendStored := func(dst, payload []byte, final bool) []byte {
+		var hdr byte
+		if final {
+			hdr = 1
+		}
+		n := uint16(len(payload))
+		nn := ^n
+		dst = append(dst, hdr, byte(n), byte(n>>8), byte(nn), byte(nn>>8))
+		return append(dst, payload...)
+	}
+	mkData := func(n int, seed byte) []byte {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte((i*17+int(seed)*31)%61 + 32)
+		}
+		return b
+	}
+	compressBlock := func(dict, payload []byte, final bool) []byte {
+		var buf bytes.Buffer
+		w, _ := NewWriterDict(&buf, DefaultCompression, dict)
+		w.Write(payload)
+		if final {
+			w.Close()
+		} else {
+			w.Flush()
+		}
+		return buf.Bytes()
+	}
+
+	// Stored blocks (single, multi-16 KiB circular, and followed by Huffman)
+	// with EOB checkpoint and resume verification.
+	t.Run("StoredCheckpointsAndResume", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			storedLens []int
+			withHuff   bool
+		}{
+			{"1K_huff", []int{1000}, true},
+			{"32K_huff", []int{32768}, true},
+			{"40K_huff", []int{40000}, true},
+			{"65535_huff", []int{65535}, true},
+			{"16Kx5_pure", []int{16384, 16384, 16384, 16384, 16384}, false},
+			{"16Kx4_huff", []int{16384, 16384, 16384, 16384}, true},
+			{"16Kx5_huff", []int{16384, 16384, 16384, 16384, 16384}, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var stream, want []byte
+				for i, sz := range tc.storedLens {
+					blk := mkData(sz, byte(i+1))
+					stream = appendStored(stream, blk, !tc.withHuff && i == len(tc.storedLens)-1)
+					want = append(want, blk...)
+				}
+				if tc.withHuff {
+					win := want[max(0, len(want)-maxMatchOffset):]
+					huffPayload := append(bytes.Clone(win[:min(4096, len(win))]), win[max(0, len(win)-4096):]...)
+					stream = append(stream, compressBlock(win, huffPayload, true)...)
+					want = append(want, huffPayload...)
+				}
+				if !tc.withHuff {
+					for _, rt := range inflateTestReaders {
+						got, err := io.ReadAll(NewReader(rt.mk(stream)))
+						if err != nil || !bytes.Equal(got, want) {
+							t.Fatalf("%s: err=%v len=%d want=%d", rt.name, err, len(got), len(want))
+						}
+					}
+				}
+				var cps []InflateCheckpoint
+				r := NewReaderOpts(bytes.NewReader(stream), WithEobCallback(func(cp InflateCheckpoint) {
+					cp.Window = bytes.Clone(cp.Window)
+					cps = append(cps, cp)
+				}))
+				got, err := io.ReadAll(r)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("decode err=%v len=%d want=%d", err, len(got), len(want))
+				}
+				minCPs := len(tc.storedLens)
+				if tc.withHuff {
+					minCPs++
+				}
+				if len(cps) < minCPs {
+					t.Fatalf("got %d checkpoints, want >=%d", len(cps), minCPs)
+				}
+				if cps[0].UncompressedOffset != int64(tc.storedLens[0]) {
+					t.Fatalf("cp0 UncompressedOffset = %d, want %d", cps[0].UncompressedOffset, tc.storedLens[0])
+				}
+				for i, cp := range cps {
+					if cp.Final {
+						continue
+					}
+					resumed, err := io.ReadAll(NewReaderOpts(bytes.NewReader(stream[cp.CompressedOffset:]), WithResumeFrom(cp)))
+					if err != nil || !bytes.Equal(resumed, want[cp.UncompressedOffset:]) {
+						t.Fatalf("cp[%d] (uncomp=%d): resume err=%v len=%d want=%d",
+							i, cp.UncompressedOffset, err, len(resumed), len(want[cp.UncompressedOffset:]))
+					}
+				}
+			})
+		}
+	})
+
+	// Truncated large stored block returns partial data and io.ErrUnexpectedEOF.
+	t.Run("TruncatedLargeStored", func(t *testing.T) {
+		payload := bytes.Repeat([]byte("0123456789abcdef"), 4096)[:65535]
+		full := appendStored(nil, payload, true)
+		got, err := io.ReadAll(NewReader(bytes.NewReader(full[:5+40000])))
+		if err != io.ErrUnexpectedEOF {
+			t.Fatalf("err = %v, want io.ErrUnexpectedEOF", err)
+		}
+		if !bytes.Equal(got, payload[:40000]) {
+			t.Fatalf("partial output mismatch: got %d bytes", len(got))
+		}
+	})
+
+	// Mixed transitions across linear/wrapped boundaries. Positive block sizes
+	// emit stored blocks; negative sizes emit Huffman+Flush blocks. Each case
+	// ends with a trailing Huffman block referencing both ends of the 32 KiB window.
+	t.Run("MixedLinearWrappedTransitions", func(t *testing.T) {
+		for idx, tc := range []struct {
+			name   string
+			preset int
+			blocks []int
+		}{
+			{"PresetDict_Stored650_Huffman", 4600, []int{650}},
+			{"Huffman40K_Stored16Kx3_Huffman", 0, []int{-40000, 16384, 16384, 16384}},
+			{"Huffman40K_Stored500_Huffman", 0, []int{-40000, 500}},
+			{"Dict32K_Stored16K_Huffman", 32768, []int{16384}},
+			{"Dict20K_Stored16K_Huffman", 20000, []int{16384}},
+			{"Stored65535_Stored16K_Huffman", 0, []int{65535, 16384}},
+			{"Stored32600_Huffman", 0, []int{32600}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var preset, hist, stream, want []byte
+				seed := byte(idx*10 + 1)
+				if tc.preset > 0 {
+					preset = mkData(tc.preset, seed)
+					hist = append(hist, preset...)
+					seed++
+				}
+				for _, sz := range tc.blocks {
+					if sz < 0 {
+						blk := mkData(-sz, seed)
+						win := hist[max(0, len(hist)-maxMatchOffset):]
+						stream = append(stream, compressBlock(win, blk, false)...)
+						hist = append(hist, blk...)
+						want = append(want, blk...)
+					} else {
+						blk := mkData(sz, seed)
+						stream = appendStored(stream, blk, false)
+						hist = append(hist, blk...)
+						want = append(want, blk...)
+					}
+					seed++
+				}
+				win := hist[max(0, len(hist)-maxMatchOffset):]
+				h2 := append(bytes.Clone(win[:min(4000, len(win))]), win[max(0, len(win)-4000):]...)
+				stream = append(stream, compressBlock(win, h2, true)...)
+				want = append(want, h2...)
+
+				for _, rt := range inflateTestReaders {
+					var r io.ReadCloser
+					if preset != nil {
+						r = NewReaderDict(rt.mk(stream), preset)
+					} else {
+						r = NewReader(rt.mk(stream))
+					}
+					got, err := io.ReadAll(r)
+					if err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("%s: err=%v len=%d want=%d", rt.name, err, len(got), len(want))
+					}
+				}
+			})
+		}
+	})
+
+	// Non-periodic wrapped history with explicit dist=32768 + short fixed
+	// matches and empty/non-empty/corrupt/truncated dynamic blocks.
+	pack := func(pad bool, segs ...[2]uint64) []byte {
+		var b []byte
+		var acc uint64
+		var nb uint
+		for _, s := range segs {
+			acc |= (s[0] & ((uint64(1) << s[1]) - 1)) << nb
+			for nb += uint(s[1]); nb >= 8; nb -= 8 {
+				b = append(b, byte(acc))
+				acc >>= 8
+			}
+		}
+		if pad && nb > 0 {
+			b = append(b, byte(acc))
+		}
+		return b
+	}
+	// Dynamic headers: 1-sym EOB (0=EOB, 1=invalid, 89b) and 15-bit subtable
+	// (lit[0]=1b 0, lit[14]=15b 0x3FFF, EOB=15b 0x7FFF, 168b byte-aligned).
+	dyn1 := func(fin uint64, tail ...[2]uint64) [][2]uint64 {
+		return append([][2]uint64{{fin | 4 | (14 << 13), 17}, {(1 << 6) | (1 << 51), 54}, {0xEBEB, 18}}, tail...)
+	}
+	dyn15 := func(fin uint64, tail ...[2]uint64) [][2]uint64 {
+		return append([][2]uint64{
+			{fin | 4 | (15 << 13), 17}, {0o500, 9}, {0o444444444444444, 45}, {5, 3},
+			{0xE6A2C48, 28}, {0x7B3D591, 28}, {0x0F | (0x1F << 5) | (117 << 10), 17}, {0x1F | (102 << 5) | (0x0F << 12) | (8 << 17), 21},
+		}, tail...)
+	}
+	// Final fixed block: dist=32768(len 10), dist=15(len 5), dist=4(len 10), EOB.
+	fixedMatches := [][2]uint64{{3 | (0x08 << 3) | (0x17 << 10) | ((32768 - 24577) << 15), 28}, {0x60 | (0x1C << 7) | (2 << 12) | (0x08 << 14) | (0x18 << 21), 33}}
+
+	t.Run("NonPeriodicAndEmptyDynamic", func(t *testing.T) {
+		raw := make([]byte, 3*16384+1)
+		for i, s := 0, uint32(0x9e3779b9); i < len(raw); i++ {
+			s ^= s << 13
+			s ^= s >> 17
+			s ^= s << 5
+			raw[i] = byte(s)
+		}
+		pfx := appendStored(appendStored(appendStored(nil, raw[:16384], false), raw[16384:32768], false), raw[32768:49152], false)
+		cat := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+		for _, tc := range []struct {
+			name   string
+			stream []byte
+			ok, cb bool
+		}{
+			{"Stored16Kx3_Fixed", cat(pfx, pack(true, fixedMatches...)), true, false},
+			{"Stored16Kx3_EmptyDyn_Stored1B_EmptyDyn_Fixed", cat(pfx, pack(true, dyn1(0, [2]uint64{0, 4})...), []byte{1, 0, 0xfe, 0xff, raw[49152]}, pack(true, dyn15(0, append([][2]uint64{{0x7FFF, 15}}, fixedMatches...)...)...)), true, true},
+			{"EmptyDyn15b", cat(pfx, pack(true, dyn15(1, [2]uint64{0x7FFF, 15})...)), true, true},
+			{"Lit15b", cat(pfx, pack(true, dyn15(1, [2]uint64{0x3FFF, 15}, [2]uint64{0x7FFF, 15})...)), true, false},
+			{"AllZeroLit", cat(pfx, pack(true, [2]uint64{1 | 4 | (14 << 13), 17}, [2]uint64{(1 << 6) | (1 << 51), 54}, [2]uint64{0xEBED, 18})), false, false},
+			{"OneSymInvalid", cat(pfx, pack(true, dyn1(1, [2]uint64{1, 1})...)), false, false},
+			{"TruncSubtable", cat(pfx, pack(false, append(dyn1(0, [2]uint64{0, 1}), dyn15(1, [2]uint64{0x3FFF, 14})...)...)), false, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				want, wantErr := io.ReadAll(stdflate.NewReader(bytes.NewReader(tc.stream)))
+				if tc.ok != (wantErr == nil) {
+					t.Fatalf("stdlib err=%v, wantOK=%v", wantErr, tc.ok)
+				}
+				for _, rt := range inflateTestReaders {
+					got, err := io.ReadAll(NewReader(rt.mk(tc.stream)))
+					if err != wantErr || (wantErr == nil && !bytes.Equal(got, want)) {
+						t.Fatalf("%s: err=%v wantErr=%v len=%d want=%d", rt.name, err, wantErr, len(got), len(want))
+					}
+				}
+				if tc.cb {
+					br := bytes.NewReader(append(bytes.Clone(tc.stream), "TRAILER!"...))
+					var lastCP InflateCheckpoint
+					got, err := io.ReadAll(NewReaderOpts(struct{ Reader }{br}, WithEobCallback(func(cp InflateCheckpoint) {
+						cp.Window = bytes.Clone(cp.Window)
+						lastCP = cp
+					})))
+					if err != nil || !bytes.Equal(got, want) || !lastCP.Final || !bytes.Equal(lastCP.Window, want[len(want)-maxMatchOffset:]) || br.Len() != 8 {
+						t.Fatalf("cb/trailer err=%v final=%v rem=%d", err, lastCP.Final, br.Len())
+					}
+				}
+			})
+		}
+	})
+
+	// Empty, corrupt, and zero-byte streams must behave safely across Read,
+	// WriteTo, Reset, and EOB callbacks before any dictionary data is written.
+	t.Run("LazyNilHistSafety", func(t *testing.T) {
+		for _, tc := range []struct {
+			name    string
+			input   []byte
+			wantErr error
+		}{
+			{"empty", nil, io.ErrUnexpectedEOF},
+			{"reservedBlockType", []byte{0x06}, CorruptInputError(1)},
+			{"badStoredLen", []byte{0x00, 0x01, 0x00, 0x00, 0x00}, CorruptInputError(5)},
+			{"zeroByteFinalStored", []byte{0x01, 0x00, 0x00, 0xff, 0xff}, nil},
+			{"emptyFinalFixed", []byte{0x03, 0x00}, nil},
+			{"emptyFinalDynamic1Bit", pack(true, dyn1(1, [2]uint64{0, 1})...), nil},
+			{"emptyFinalDynamic15Bit", pack(true, dyn15(1, [2]uint64{0x7FFF, 15})...), nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var cbCalled bool
+				r := NewReaderOpts(bytes.NewReader(tc.input), WithEobCallback(func(cp InflateCheckpoint) {
+					cbCalled = true
+					if len(cp.Window) != 0 || cp.UncompressedOffset != 0 {
+						t.Errorf("unexpected cp: win=%d off=%d", len(cp.Window), cp.UncompressedOffset)
+					}
+				}))
+				got, err := io.ReadAll(r)
+				if err != tc.wantErr || len(got) != 0 {
+					t.Fatalf("ReadAll: got %d bytes err=%v, want 0 err=%v", len(got), err, tc.wantErr)
+				}
+				if tc.wantErr == nil {
+					if !cbCalled {
+						t.Fatalf("expected EOB callback on %s", tc.name)
+					}
+					br := bytes.NewReader(append(bytes.Clone(tc.input), "TRAILER!"...))
+					if g2, err := io.ReadAll(NewReader(struct{ Reader }{br})); err != nil || len(g2) != 0 || br.Len() != 8 {
+						t.Fatalf("trailer: got %d err=%v rem=%d", len(g2), err, br.Len())
+					}
+				}
+				d := r.(*decompressor)
+				if err := d.Reset(bytes.NewReader(tc.input), nil); err != nil {
+					t.Fatal(err)
+				}
+				n, err := d.WriteTo(io.Discard)
+				if err != tc.wantErr || n != 0 {
+					t.Fatalf("WriteTo: n=%d err=%v, want 0 err=%v", n, err, tc.wantErr)
+				}
+			})
+		}
+	})
 }

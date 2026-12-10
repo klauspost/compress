@@ -72,27 +72,27 @@ func TestDictDecoder(t *testing.T) {
 	var dd dictDecoder
 	dd.init(1<<11, nil)
 
+	flush := func() {
+		if dd.wrPos >= dd.limit {
+			got.Write(dd.readFlush())
+			dd.slide()
+		}
+	}
 	var writeCopy = func(dist, length int) {
 		for length > 0 {
-			cnt := dd.tryWriteCopy(dist, length)
-			if cnt == 0 {
-				cnt = dd.writeCopy(dist, length)
-			}
-
+			cnt := min(length, maxMatchLength)
+			copyMatch(dd.hist, dd.wrPos, dist, cnt)
+			dd.wrPos += cnt
 			length -= cnt
-			if dd.availWrite() == 0 {
-				got.Write(dd.readFlush())
-			}
+			flush()
 		}
 	}
 	var writeString = func(str string) {
 		for len(str) > 0 {
-			cnt := copy(dd.writeSlice(), str)
+			cnt := copy(dd.hist[dd.wrPos:dd.limit], str)
 			str = str[cnt:]
-			dd.writeMark(cnt)
-			if dd.availWrite() == 0 {
-				got.Write(dd.readFlush())
-			}
+			dd.wrPos += cnt
+			flush()
 		}
 	}
 
@@ -231,9 +231,6 @@ func TestDictDecoderWrappedLinearize(t *testing.T) {
 			if !bytes.Equal(dd.appendWindow(nil), wantWin) {
 				t.Fatalf("preFull=%v wr=%d rd=%d: wrapped appendWindow mismatch", preFull, tc.wrPos, tc.rdPos)
 			}
-			if n := dd.tryWriteCopy(1, 3); n != 0 {
-				t.Fatalf("preFull=%v wr=%d rd=%d: tryWriteCopy succeeded while wrapped", preFull, tc.wrPos, tc.rdPos)
-			}
 
 			dd.linearize()
 			if dd.wrapped || dd.wrPos != win || dd.limit < win {
@@ -254,9 +251,9 @@ func TestDictDecoderWrappedLinearize(t *testing.T) {
 func TestDictDecoderDeferredInit(t *testing.T) {
 	var dd dictDecoder
 	dd.initDeferred(maxMatchOffset)
-	if dd.availRead() != 0 || dd.availWrite() != 0 || dd.histSize() != 0 || dd.decoded() != 0 {
-		t.Fatalf("unexpected deferred state: availR=%d availW=%d histSize=%d decoded=%d",
-			dd.availRead(), dd.availWrite(), dd.histSize(), dd.decoded())
+	if dd.availRead() != 0 || len(dd.hist) != 0 || dd.histSize() != 0 || dd.decoded() != 0 {
+		t.Fatalf("unexpected deferred state: availR=%d hist=%d histSize=%d decoded=%d",
+			dd.availRead(), len(dd.hist), dd.histSize(), dd.decoded())
 	}
 	if len(dd.readFlush()) != 0 || len(dd.appendWindow(nil)) != 0 {
 		t.Fatal("deferred readFlush/appendWindow should be empty")

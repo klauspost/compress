@@ -202,36 +202,6 @@ func (dd *dictDecoder) availRead() int {
 	return dd.wrPos - dd.rdPos
 }
 
-// availWrite reports the available amount of output buffer space before flush.
-func (dd *dictDecoder) availWrite() int {
-	if dd.wrapped || dd.wrPos >= dd.limit {
-		return 0
-	}
-	return dd.limit - dd.wrPos
-}
-
-// writeByte writes a single byte to the dictionary.
-func (dd *dictDecoder) writeByte(c byte) {
-	dd.slide()
-	dd.hist[dd.wrPos] = c
-	dd.wrPos++
-}
-
-// writeSlice returns a slice of the available buffer to write data to.
-//
-// This invariant will be kept: len(s) <= availWrite()
-func (dd *dictDecoder) writeSlice() []byte {
-	dd.slide()
-	return dd.hist[dd.wrPos:dd.limit]
-}
-
-// writeMark advances the writer pointer by cnt.
-//
-// This invariant must be kept: 0 <= cnt <= availWrite()
-func (dd *dictDecoder) writeMark(cnt int) {
-	dd.wrPos += cnt
-}
-
 // copyMatchLong copies a match with dist (= dst - src) >= 8 until dst reaches
 // end. Requires dst-src >= 8 and end+6 < len(hist).
 func copyMatchLong(hist []byte, dst, src, end int) {
@@ -312,40 +282,6 @@ func copyMatch(hist []byte, dst, dist, length int) {
 	} else {
 		copyMatchShort(hist, dst, src, dist, length)
 	}
-}
-
-// writeCopy copies a string at a given (dist, length) to the output.
-// This returns the number of bytes copied and may be less than the requested
-// length if the available space in the output buffer is too small.
-//
-// This invariant must be kept: 0 < dist <= histSize()
-func (dd *dictDecoder) writeCopy(dist, length int) int {
-	dd.slide()
-	if length <= 0 {
-		return 0
-	}
-	dst := dd.wrPos
-	end := min(dst+length, dd.limit)
-	n := end - dst
-	copyMatch(dd.hist, dst, dist, n)
-	dd.wrPos = end
-	return n
-}
-
-// tryWriteCopy tries to copy a string at a given (distance, length) to the
-// output in one shot without splitting.
-//
-// This method is designed to be inlined for performance reasons.
-//
-// This invariant must be kept: 0 < dist <= histSize()
-func (dd *dictDecoder) tryWriteCopy(dist, length int) int {
-	dst := dd.wrPos
-	if dd.wrapped || length <= 0 || dst >= dd.limit || length > 258 || dist <= 0 || dist > dst {
-		return 0
-	}
-	copyMatch(dd.hist, dst, dist, length)
-	dd.wrPos = dst + length
-	return length
 }
 
 // appendWindow appends the current sliding window (up to winSize most recent

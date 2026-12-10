@@ -21,10 +21,10 @@ import (
 
 // The following test should not panic.
 func TestIssue5915(t *testing.T) {
-	bits := []int{4, 0, 0, 6, 4, 3, 2, 3, 3, 4, 4, 5, 0, 0, 0, 0, 5, 5, 6,
+	bits := []uint8{4, 0, 0, 6, 4, 3, 2, 3, 3, 4, 4, 5, 0, 0, 0, 0, 5, 5, 6,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 8, 6, 0, 11, 0, 8, 0, 6, 6, 10, 8}
-	var h huffmanDecoder
+	var h litTable
 	if h.init(bits) {
 		t.Fatalf("Given sequence of bits is bad, and should not succeed.")
 	}
@@ -32,9 +32,9 @@ func TestIssue5915(t *testing.T) {
 
 // The following test should not panic.
 func TestIssue5962(t *testing.T) {
-	bits := []int{4, 0, 0, 6, 4, 3, 2, 3, 3, 4, 4, 5, 0, 0, 0, 0,
+	bits := []uint8{4, 0, 0, 6, 4, 3, 2, 3, 3, 4, 4, 5, 0, 0, 0, 0,
 		5, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11}
-	var h huffmanDecoder
+	var h litTable
 	if h.init(bits) {
 		t.Fatalf("Given sequence of bits is bad, and should not succeed.")
 	}
@@ -42,9 +42,9 @@ func TestIssue5962(t *testing.T) {
 
 // The following test should not panic.
 func TestIssue6255(t *testing.T) {
-	bits1 := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11}
-	bits2 := []int{11, 13}
-	var h huffmanDecoder
+	bits1 := []uint8{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11}
+	bits2 := []uint8{11, 13}
+	var h litTable
 	if !h.init(bits1) {
 		t.Fatalf("Given sequence of bits is good and should succeed.")
 	}
@@ -54,18 +54,20 @@ func TestIssue6255(t *testing.T) {
 }
 
 func TestInvalidEncoding(t *testing.T) {
-	// Initialize Huffman decoder to recognize "0".
-	var h huffmanDecoder
-	if !h.init([]int{1}) {
-		t.Fatal("Failed to initialize Huffman decoder")
+	// Initialize litTable to recognize "0".
+	var h litTable
+	if !h.init([]uint8{1}) {
+		t.Fatal("Failed to initialize litTable")
 	}
 
 	// Initialize decompressor with invalid Huffman coding.
 	var f decompressor
 	f.r = bytes.NewReader([]byte{0xff})
-
-	_, err := f.huffSym(&h)
-	if err == nil {
+	f.hl = &h
+	f.hd = &fixedDistTable
+	f.dict.init(maxMatchOffset, nil)
+	f.huffmanGeneric()
+	if f.err == nil {
 		t.Fatal("Should have rejected invalid bit sequence")
 	}
 }
@@ -73,14 +75,21 @@ func TestInvalidEncoding(t *testing.T) {
 // An empty code (all lengths zero) must not decode with the table of the code
 // built before it, which a later block or a reset reader would otherwise use.
 func TestEmptyEncodingAfterReuse(t *testing.T) {
-	var h huffmanDecoder
-	if !h.init([]int{1, 1}) || !h.init([]int{0, 0}) {
-		t.Fatal("Failed to initialize Huffman decoder")
+	var h litTable
+	if !h.init([]uint8{1, 1}) || !h.init([]uint8{0, 0}) {
+		t.Fatal("Failed to initialize litTable")
 	}
 	var f decompressor
 	f.r = bytes.NewReader([]byte{0})
-	if sym, err := f.huffSym(&h); err == nil {
-		t.Fatalf("Empty code decoded symbol %d", sym)
+	f.hl = &h
+	f.hd = &fixedDistTable
+	f.dict.init(maxMatchOffset, nil)
+	f.huffmanGeneric()
+	if _, ok := f.err.(CorruptInputError); !ok {
+		t.Fatalf("Empty code error = %v, want CorruptInputError", f.err)
+	}
+	if n := f.dict.availRead(); n != 0 {
+		t.Fatalf("Empty code decoded %d bytes, want 0", n)
 	}
 }
 
@@ -187,9 +196,9 @@ func TestRegressions(t *testing.T) {
 }
 
 func TestInvalidBits(t *testing.T) {
-	oversubscribed := []int{1, 2, 3, 4, 4, 5}
-	incomplete := []int{1, 2, 4, 4}
-	var h huffmanDecoder
+	oversubscribed := []uint8{1, 2, 3, 4, 4, 5}
+	incomplete := []uint8{1, 2, 4, 4}
+	var h litTable
 	if h.init(oversubscribed) {
 		t.Fatal("Should reject oversubscribed bit-length set")
 	}
