@@ -13,6 +13,8 @@ README describes the packages themselves.
   build tags; use a fresh `GOCACHE` to confirm a stale-looking error.
 - `go test ./...` with and without `-tags=noasm` (and `nounsafe` if you
   touched `unsafe` code), on every architecture whose assembly changed.
+- gzhttp changes: also `go test ./...` in `gzhttp/_brotli`, a separate module
+  that tests brotli with github.com/andybalholm/brotli, which `./...` skips.
 - Decoder changes: run the fuzzers CI runs (see `.github/workflows/go.yml`),
   also with `-tags=noasm`, `-tags=nounsafe` and `-asan`, for longer than CI
   does, and for zstd both `FuzzDecodeAll` and the `NoBMI2` variants.
@@ -20,9 +22,9 @@ README describes the packages themselves.
   canary past the buffer (see `TestDecodeSyncUnsafeOOB`) and its reads by
   ending the buffer at a `PROT_NONE` page (`syscall.Mmap`/`Mprotect`).
 - Raising the Go version in the root `go.mod` breaks the nested modules
-  (`*/_generate`, `s2/cmd/_s2sx`) until they are updated too. In a `go`
-  directive, `1.25` sorts before `1.25.0`, so a dependency that needs
-  `1.25.0` forces the full form.
+  (`*/_generate`, `s2/cmd/_s2sx`, `gzhttp/_brotli`) until they are updated
+  too. In a `go` directive, `1.25` sorts before `1.25.0`, so a dependency
+  that needs `1.25.0` forces the full form.
 
 ## Tests
 

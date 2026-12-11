@@ -36,6 +36,16 @@ jobs:
       working-directory: s2/cmd/_s2sx
       run: go test ./_unpack
 
+    - name: Test gzhttp brotli
+      working-directory: gzhttp/_brotli
+      run: go test ./...
+
+    - name: Test gzhttp brotli race
+      working-directory: gzhttp/_brotli
+      env:
+        CGO_ENABLED: 1
+      run: go test -short -race ./...
+
     - name: Test No-asm
       run: go test -tags=noasm ./...
 
