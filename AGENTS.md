@@ -74,9 +74,10 @@ README describes the packages themselves.
 
 ## Pull requests
 
-- One commit per independent change, with fixups squashed in. Number the
-  changes in the description as "(1) … (sha)" and name the test file for
-  each test.
+- One commit per independent change, with fixups squashed in before the
+  first push. Once a PR is open, push review fixes as one new commit; don't
+  force push. Number the changes in the description as "(1) … (sha)" and
+  name the test file for each test.
 - Mention each `#NNN` once in prose; refer back in words.
 - Don't open many PRs against the same area at once; reviewer time is the
   scarce resource.
