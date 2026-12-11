@@ -1,0 +1,23 @@
+package zstd
+
+import (
+	"bytes"
+	"testing"
+)
+
+// TestReadNCountLongZeroRun checks that a zero run longer than any table
+// is rejected however long it gets: n0 is a uint16, and a run of about
+// 65,000 symbols must not wrap it back below maxSymbolValue.
+func TestReadNCountLongZeroRun(t *testing.T) {
+	for _, ff := range []int{5459, 5461, 5463, 10000} {
+		// Table log 5, a first count of 0, then a zero run of ff 0xFF bytes.
+		b := []byte{0x10, 0xFE}
+		b = append(b, bytes.Repeat([]byte{0xFF}, ff)...)
+		b = append(b, 0x00, 0x02)
+		b = append(b, make([]byte, 16)...)
+		var s fseDecoder
+		if err := s.readNCount(&byteReader{b: b}, tableLiteralLengths); err == nil {
+			t.Errorf("%d bytes of 0xFF: zero run accepted (symbolLen %d)", ff, s.symbolLen)
+		}
+	}
+}

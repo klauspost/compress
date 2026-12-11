@@ -103,6 +103,9 @@ func (s *fseDecoder) readNCount(b *byteReader, t tableIndex) error {
 			for (bitStream & 0xFFFF) == 0xFFFF {
 				//println("24 x 0")
 				n0 += 24
+				if n0 > maxSymbolValue {
+					return errors.New("maxSymbolValue too small")
+				}
 				if r := b.remain(); r > 5 {
 					b.advance(2)
 					// The check above should make sure we can read 32 bits
