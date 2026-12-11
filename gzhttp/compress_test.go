@@ -19,11 +19,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/klauspost/compress/flate"
+	"github.com/klauspost/compress/gzhttp/writer"
 	"github.com/klauspost/compress/gzip"
 	"github.com/klauspost/compress/zstd"
 )
@@ -374,11 +376,13 @@ func TestSuffixETagEncodingSpecific(t *testing.T) {
 		{"zstd-with-gzip-suffix", "-gzip", "zstd", `W/"1234-zstd"`},
 		{"gzip-with-custom-suffix", "-compressed", "gzip", `W/"1234-compressed-gzip"`},
 		{"zstd-with-custom-suffix", "-compressed", "zstd", `W/"1234-compressed-zstd"`},
+		{"br-with-gzip-suffix", "-gzip", "br", `W/"1234-br"`},
+		{"br-with-custom-suffix", "-compressed", "br", `W/"1234-compressed-br"`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			wrapper, err := NewWrapper(SuffixETag(tt.suffix))
+			wrapper, err := NewWrapper(SuffixETag(tt.suffix), BrotliImplementation(testBrotli))
 			assertNil(t, err)
 
 			handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2222,6 +2226,82 @@ func zstdEncode(t *testing.T, b []byte, opts ...zstd.EOption) []byte {
 	return buf.Bytes()
 }
 
+// testBrotli stands in for a brotli encoder, which this module does not
+// depend on. It writes deflate, which is enough to test the plumbing.
+var testBrotli = writer.BrotliWriterFactory{
+	Levels: func() (int, int) { return 0, 9 },
+	New: func(w io.Writer, level int) writer.BrotliWriter {
+		fw, err := flate.NewWriter(w, level)
+		if err != nil {
+			panic(err)
+		}
+		testBrotliWriters.Add(1)
+		return &testBrotliWriter{fw}
+	},
+}
+
+// testBrotliWriters counts the testBrotli writers that are not closed.
+var testBrotliWriters atomic.Int32
+
+type testBrotliWriter struct{ *flate.Writer }
+
+func (w *testBrotliWriter) Close() error {
+	testBrotliWriters.Add(-1)
+	return w.Writer.Close()
+}
+
+// testBrotliReaders counts the newTestBrotliReader decoders that are not closed.
+var testBrotliReaders atomic.Int32
+
+// The pool lets a decoder released too early corrupt the next stream.
+var testBrotliReaderPool sync.Pool
+
+type testBrotliReader struct{ io.ReadCloser }
+
+// newTestBrotliReader decodes testBrotli output.
+func newTestBrotliReader(r io.Reader) (io.ReadCloser, error) {
+	testBrotliReaders.Add(1)
+	if fr, ok := testBrotliReaderPool.Get().(io.ReadCloser); ok {
+		return &testBrotliReader{fr}, fr.(flate.Resetter).Reset(r, nil)
+	}
+	return &testBrotliReader{flate.NewReader(r)}, nil
+}
+
+func (r *testBrotliReader) Close() error {
+	testBrotliReaders.Add(-1)
+	testBrotliReaderPool.Put(r.ReadCloser)
+	return nil
+}
+
+func testBrotliEncode(t *testing.T, b []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := testBrotli.New(&buf, 5)
+	if _, err := w.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func testBrotliDecode(t *testing.T, b []byte) []byte {
+	t.Helper()
+	got, err := io.ReadAll(flate.NewReader(bytes.NewReader(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// testOrder returns the response codings of a wrapper with these settings.
+func testOrder(gzipEnabled, zstdEnabled, preferZstd bool) []encoding {
+	c := &config{gzipEnabled: gzipEnabled, zstdEnabled: zstdEnabled}
+	PreferZstd(preferZstd)(c)
+	return c.encodingOrder()
+}
+
 func benchmark(b *testing.B, parallel bool, size int, opts ...option) {
 	bin, err := os.ReadFile("testdata/benchmark.json")
 	if err != nil {
@@ -2568,7 +2648,7 @@ func TestSelectEncodingFunction(t *testing.T) {
 			if tt.acceptEnc != "" {
 				req.Header.Set("Accept-Encoding", tt.acceptEnc)
 			}
-			got := selectEncoding(req, tt.gzipEnabled, tt.zstdEnabled, tt.preferZstd, false)
+			got := selectEncoding(req, testOrder(tt.gzipEnabled, tt.zstdEnabled, tt.preferZstd), false)
 			if got != tt.want {
 				t.Errorf("selectEncoding() = %v, want %v", got, tt.want)
 			}
@@ -2599,7 +2679,7 @@ func TestSelectEncodingAcceptWildcards(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req, _ := http.NewRequest("GET", "/", nil)
 			req.Header.Set("Accept-Encoding", tt.acceptEnc)
-			got := selectEncoding(req, tt.gzipEnabled, tt.zstdEnabled, tt.preferZstd, true)
+			got := selectEncoding(req, testOrder(tt.gzipEnabled, tt.zstdEnabled, tt.preferZstd), true)
 			if got != tt.want {
 				t.Errorf("selectEncoding() = %v, want %v", got, tt.want)
 			}
@@ -2631,7 +2711,7 @@ func TestAcceptEncodingFieldLines(t *testing.T) {
 			for _, line := range tt.lines {
 				req.Header.Add("Accept-Encoding", line)
 			}
-			got := selectEncoding(req, true, true, tt.preferZstd, false)
+			got := selectEncoding(req, testOrder(true, true, tt.preferZstd), false)
 			if got != tt.want {
 				t.Errorf("selectEncoding() = %v, want %v", got, tt.want)
 			}
@@ -2792,6 +2872,108 @@ func TestZstdRandomJitter(t *testing.T) {
 	}
 	if !changed {
 		t.Error("jitter didn't change after 10 content changes")
+	}
+}
+
+// Brotli is chosen by qvalue like the other codings, and ties follow
+// EncodingPreference, by default zstd, brotli, gzip.
+func TestBrotliNegotiation(t *testing.T) {
+	br := BrotliImplementation(testBrotli)
+	for _, tc := range []struct {
+		name string
+		opts []option
+		ae   string
+		want string
+	}{
+		{"not configured", nil, "br", ""},
+		{"not configured, preferred", []option{EncodingPreference(EncodingBrotli)}, "gzip, br", "gzip"},
+		{"browser", []option{br}, "gzip, deflate, br, zstd", "zstd"},
+		{"without zstd", []option{br}, "gzip, deflate, br", "br"},
+		{"only", []option{br}, "br", "br"},
+		{"uppercase", []option{br}, "BR", "br"},
+		{"lower qvalue", []option{br}, "br;q=0.5, gzip", "gzip"},
+		{"higher qvalue", []option{br}, "zstd;q=0.5, br", "br"},
+		{"refused", []option{br}, "br;q=0, gzip", "gzip"},
+		{"zstd disabled", []option{br, EnableZstd(false)}, "gzip, br, zstd", "br"},
+		{"brotli only", []option{br, EnableGzip(false), EnableZstd(false)}, "gzip, br", "br"},
+		{"PreferZstd false", []option{br, PreferZstd(false)}, "gzip, br, zstd", "br"},
+		{"PreferZstd false, no br", []option{br, PreferZstd(false)}, "gzip, zstd", "gzip"},
+		{"prefer brotli", []option{br, EncodingPreference(EncodingBrotli)}, "gzip, br, zstd", "br"},
+		{"prefer gzip", []option{br, EncodingPreference(EncodingGzip)}, "gzip, br, zstd", "gzip"},
+		{"unlisted in default order", []option{br, EncodingPreference(EncodingGzip)}, "br, zstd", "zstd"},
+		{"last preference wins", []option{br, EncodingPreference(EncodingGzip), PreferZstd(true)}, "gzip, br, zstd", "zstd"},
+		{"wildcard", []option{br, AcceptWildcards(true)}, "*, zstd;q=0", "br"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := newTestHandlerLevel(testBody, tc.opts...)
+			req, _ := http.NewRequest("GET", "/", nil)
+			req.Header.Set("Accept-Encoding", tc.ae)
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+
+			assertEqual(t, tc.want, res.Header().Get("Content-Encoding"))
+			assertEqual(t, int32(0), testBrotliWriters.Load())
+			if tc.want == "br" {
+				assertEqual(t, "Accept-Encoding", res.Header().Get("Vary"))
+				assertEqual(t, "", res.Header().Get("Content-Length"))
+				assertEqual(t, testBody, testBrotliDecode(t, res.Body.Bytes()))
+			}
+		})
+	}
+}
+
+// Flush must reach the brotli writer, so a client can decode what was sent.
+func TestBrotliFlush(t *testing.T) {
+	wrapper, err := NewWrapper(BrotliImplementation(testBrotli))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(testBody)
+		w.(http.Flusher).Flush()
+		got := make([]byte, len(testBody))
+		if _, err := io.ReadFull(flate.NewReader(bytes.NewReader(res.Body.Bytes())), got); err != nil {
+			t.Fatalf("decoding flushed data: %v", err)
+		}
+		assertEqual(t, testBody, got)
+		w.Write(testBody)
+	}))
+	req, _ := http.NewRequest("GET", "/", nil)
+	req.Header.Set("Accept-Encoding", "br")
+	handler.ServeHTTP(res, req)
+
+	assertEqual(t, "br", res.Header().Get("Content-Encoding"))
+	assertEqual(t, append(slices.Clone(testBody), testBody...), testBrotliDecode(t, res.Body.Bytes()))
+	assertEqual(t, int32(0), testBrotliWriters.Load())
+}
+
+func TestBrotliValidate(t *testing.T) {
+	br := BrotliImplementation(testBrotli)
+	for _, tc := range []struct {
+		name string
+		opts []option
+		ok   bool
+	}{
+		{"brotli only", []option{br, EnableGzip(false), EnableZstd(false)}, true},
+		{"level", []option{br, BrotliCompressionLevel(9)}, true},
+		{"level too high", []option{br, BrotliCompressionLevel(10)}, false},
+		{"level too low", []option{br, BrotliCompressionLevel(-1)}, false},
+		{"jitter", []option{br, RandomJitter(32, 0, false)}, false},
+		{"jitter without brotli", []option{RandomJitter(32, 0, false)}, true},
+		{"full preference", []option{EncodingPreference(EncodingBrotli, EncodingGzip, EncodingZstd)}, true},
+		{"empty preference", []option{EncodingPreference()}, true},
+		{"zero preference", []option{EncodingPreference(0)}, false},
+		{"several codings in one", []option{EncodingPreference(EncodingGzip | EncodingZstd)}, false},
+		{"unknown preference", []option{EncodingPreference(EncodingAll + 1)}, false},
+		{"duplicate preference", []option{EncodingPreference(EncodingGzip, EncodingZstd, EncodingGzip)}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewWrapper(tc.opts...)
+			if (err == nil) != tc.ok {
+				t.Errorf("got error %v, want ok=%v", err, tc.ok)
+			}
+		})
 	}
 }
 
@@ -3134,7 +3316,9 @@ func TestAcceptRequestEncodings(t *testing.T) {
 	bodies := map[string][]byte{
 		"gzip": gzipStrLevel(testBody, gzip.DefaultCompression),
 		"zstd": zstdEncode(t, testBody),
+		"br":   testBrotliEncode(t, testBody),
 	}
+	brDec := BrotliRequestDecoder(newTestBrotliReader)
 
 	for _, tc := range []struct {
 		name    string
@@ -3149,12 +3333,17 @@ func TestAcceptRequestEncodings(t *testing.T) {
 		// EnableGzip and EnableZstd only affect responses.
 		{"gzip responses disabled", []option{EnableGzip(false), AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd"}},
 		{"zstd responses disabled", []option{EnableZstd(false), AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd"}},
+		// Brotli needs both the coding and a decoder.
+		{"brotli decoder", []option{brDec}, []string{"gzip"}},
+		{"all with brotli decoder", []option{brDec, AcceptRequestEncodings(EncodingAll)}, []string{"gzip", "zstd", "br"}},
+		{"brotli only", []option{brDec, AcceptRequestEncodings(EncodingBrotli)}, []string{"br"}},
+		{"brotli without decoder", []option{AcceptRequestEncodings(EncodingBrotli)}, nil},
 	} {
 		wrapper, err := NewWrapper(append(tc.opts, AllowCompressedRequests(true))...)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, coding := range []string{"gzip", "zstd"} {
+		for _, coding := range []string{"gzip", "zstd", "br"} {
 			t.Run(tc.name+"/"+coding, func(t *testing.T) {
 				var gotCE string
 				var got []byte
@@ -3176,6 +3365,7 @@ func TestAcceptRequestEncodings(t *testing.T) {
 					assertEqual(t, coding, gotCE)
 					assertEqual(t, bodies[coding], got)
 				}
+				assertEqual(t, int32(0), testBrotliReaders.Load())
 			})
 		}
 	}
@@ -3191,8 +3381,9 @@ func TestRequestDecoderReleased(t *testing.T) {
 	bodies := map[string][]byte{
 		"gzip": gzipStrLevel(testBody, gzip.DefaultCompression),
 		"zstd": zstdEncode(t, testBody),
+		"br":   testBrotliEncode(t, testBody),
 	}
-	wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll))
+	wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll), BrotliRequestDecoder(newTestBrotliReader))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3216,6 +3407,31 @@ func TestRequestDecoderReleased(t *testing.T) {
 			if orig.closed {
 				t.Error("original body was closed")
 			}
+			assertEqual(t, int32(0), testBrotliReaders.Load())
+		})
+	}
+}
+
+// A compressed request that net/http gave http.NoBody reads as empty.
+func TestRequestNoBody(t *testing.T) {
+	wrapper, err := NewWrapper(AllowCompressedRequests(true), AcceptRequestEncodings(EncodingAll), BrotliRequestDecoder(newTestBrotliReader))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, coding := range []string{"gzip", "zstd", "br"} {
+		t.Run(coding, func(t *testing.T) {
+			var got []byte
+			readErr := errors.New("not called")
+			handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got, readErr = io.ReadAll(r.Body)
+			}))
+			req, _ := http.NewRequest("POST", "/whatever", http.NoBody)
+			req.Header.Set("Content-Encoding", coding)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+			if readErr != nil || len(got) != 0 {
+				t.Errorf("got %d bytes, %v", len(got), readErr)
+			}
+			assertEqual(t, int32(0), testBrotliReaders.Load())
 		})
 	}
 }

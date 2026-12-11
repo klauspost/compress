@@ -28,6 +28,9 @@ func Transport(parent http.RoundTripper, opts ...transportOption) http.RoundTrip
 	if g.withZstd {
 		ae = append(ae, "zstd")
 	}
+	if g.brotliDecoder != nil {
+		ae = append(ae, "br")
+	}
 	if g.withGzip {
 		ae = append(ae, "gzip")
 	}
@@ -77,6 +80,18 @@ func TransportZstdDecoderOptions(opts ...zstd.DOption) transportOption {
 	}
 }
 
+// TransportBrotliDecoder sends brotli ("br") as a compression option to the
+// server and decodes brotli responses with newReader. Disabled by default,
+// since this package has no brotli decoder of its own.
+// newReader must return a decoder reading r. Its Close releases the decoder
+// and must not close r; it is not called during a Read.
+// If newReader returns an error, the returned reader is not used.
+func TransportBrotliDecoder(newReader func(r io.Reader) (io.ReadCloser, error)) transportOption {
+	return func(c *gzRoundtripper) {
+		c.brotliDecoder = newReader
+	}
+}
+
 // TransportCustomEval will send the header of a response to a custom function.
 // If the function returns false, the response will be returned as-is,
 // Otherwise it will be decompressed based on Content-Encoding field, regardless
@@ -105,6 +120,7 @@ type gzRoundtripper struct {
 	alwaysDecomp       bool
 	customEval         func(header http.Header) bool
 	zstdPool           *sync.Pool // nil uses zstdReaderPool
+	brotliDecoder      func(io.Reader) (io.ReadCloser, error)
 }
 
 func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -159,6 +175,13 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if (decompress || g.withZstd) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "zstd") {
 		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
+		resp.Header.Del("Content-Encoding")
+		resp.Header.Del("Content-Length")
+		resp.ContentLength = -1
+		resp.Uncompressed = true
+	}
+	if g.brotliDecoder != nil && asciiEqualFold(resp.Header.Get("Content-Encoding"), "br") {
+		resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")
 		resp.ContentLength = -1
@@ -354,5 +377,71 @@ func (zr *zstdReader) release() {
 		zr.zr.Reset(nil)
 		zr.pool.Put(zr.zr)
 		zr.zr = nil
+	}
+}
+
+// brotliReader wraps a request or response body so it can lazily
+// get a decoder from newReader on the first call to Read.
+type brotliReader struct {
+	body      io.ReadCloser // underlying HTTP/1 body framing
+	newReader func(io.Reader) (io.ReadCloser, error)
+	br        io.ReadCloser // lazily-initialized brotli reader
+	berr      error         // any error from the decoder; sticky
+	guard     readGuard     // lets Close run during a Read
+}
+
+func (br *brotliReader) Read(p []byte) (n int, err error) {
+	if !br.guard.start() {
+		return 0, errReadOnClosedBody
+	}
+	defer func() {
+		if br.guard.done() {
+			br.release()
+		}
+	}()
+	if br.berr != nil {
+		return 0, br.berr
+	}
+	if br.br == nil {
+		// net/http uses NoBody for messages without a body, such as a 304.
+		// An empty brotli stream is invalid, so read it as empty like gzip does.
+		if br.body == http.NoBody {
+			br.berr = io.EOF
+			return 0, io.EOF
+		}
+		dec, err := br.newReader(br.body)
+		if err != nil {
+			br.berr = err
+			return 0, err
+		}
+		br.br = dec
+	}
+	n, err = br.br.Read(p)
+	if err != nil {
+		// Usually io.EOF: release the decoder and keep the error.
+		br.release()
+		br.berr = err
+	}
+	return n, err
+}
+
+func (br *brotliReader) Close() error {
+	if br.guard.close() {
+		br.release()
+	}
+	return br.body.Close()
+}
+
+// closeDecoder is Close without closing the body.
+func (br *brotliReader) closeDecoder() {
+	if br.guard.close() {
+		br.release()
+	}
+}
+
+func (br *brotliReader) release() {
+	if br.br != nil {
+		br.br.Close()
+		br.br = nil
 	}
 }
