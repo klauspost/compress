@@ -14,7 +14,7 @@ import (
 )
 
 type frameDec struct {
-	o   decoderOptions
+	o   *decoderOptions
 	crc *xxhash.Digest
 
 	WindowSize uint64
@@ -48,16 +48,12 @@ const (
 	skippableFrameMagic = "\x2a\x4d\x18"
 )
 
-func newFrameDec(o decoderOptions) *frameDec {
-	d := frameDec{}
-	d.setOptions(o)
+func newFrameDec(o *decoderOptions) *frameDec {
+	d := frameDec{o: o}
 	return &d
 }
 
-func (d *frameDec) setOptions(o decoderOptions) {
-	if o.maxWindowSize > o.maxDecodedSize {
-		o.maxWindowSize = o.maxDecodedSize
-	}
+func (d *frameDec) setOptions(o *decoderOptions) {
 	d.o = o
 }
 
@@ -232,9 +228,9 @@ func (d *frameDec) reset(br byteBuffer) error {
 		d.crc.Reset()
 	}
 
-	if d.WindowSize > d.o.maxWindowSize {
+	if maxWindow := d.o.effectiveMaxWindowSize(); d.WindowSize > maxWindow {
 		if debugDecoder {
-			printf("window size %d > max %d\n", d.WindowSize, d.o.maxWindowSize)
+			printf("window size %d > max %d\n", d.WindowSize, maxWindow)
 		}
 		return ErrWindowSizeExceeded
 	}
@@ -244,7 +240,7 @@ func (d *frameDec) reset(br byteBuffer) error {
 		d.WindowSize = max(d.FrameContentSize, MinWindowSize)
 		if d.WindowSize > d.o.maxDecodedSize {
 			if debugDecoder {
-				printf("window size %d > max %d\n", d.WindowSize, d.o.maxWindowSize)
+				printf("window size %d > max %d\n", d.WindowSize, d.o.maxDecodedSize)
 			}
 			return ErrDecoderSizeExceeded
 		}
