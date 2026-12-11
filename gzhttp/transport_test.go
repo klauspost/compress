@@ -162,6 +162,129 @@ func TestTransportZstd(t *testing.T) {
 	}
 }
 
+// TransportBrotliDecoder adds br to the codings requested and decodes br
+// responses.
+func TestTransportBrotli(t *testing.T) {
+	bin, err := os.ReadFile("testdata/benchmark.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper, err := NewWrapper(BrotliImplementation(testBrotli), EncodingPreference(EncodingBrotli))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotAE, gotCE string
+	gz := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(bin)
+	}))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAE = r.Header.Get("Accept-Encoding")
+		gz.ServeHTTP(w, r)
+		gotCE = w.Header().Get("Content-Encoding")
+	}))
+	defer server.Close()
+
+	brDec := TransportBrotliDecoder(newTestBrotliReader)
+	for _, tc := range []struct {
+		name           string
+		opts           []transportOption
+		wantAE, wantCE string
+	}{
+		{"no decoder", nil, "zstd,gzip", "zstd"},
+		{"decoder", []transportOption{brDec}, "zstd,br,gzip", "br"},
+		{"decoder only", []transportOption{brDec, TransportEnableZstd(false), TransportEnableGzip(false)}, "br", "br"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := http.Client{Transport: Transport(http.DefaultTransport, tc.opts...)}
+			resp, err := c.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The decoder is released at EOF, before Close.
+			assertEqual(t, int32(0), testBrotliReaders.Load())
+			resp.Body.Close()
+			assertEqual(t, tc.wantAE, gotAE)
+			assertEqual(t, tc.wantCE, gotCE)
+			assertEqual(t, true, resp.Uncompressed)
+			assertEqual(t, "", resp.Header.Get("Content-Encoding"))
+			if !bytes.Equal(got, bin) {
+				t.Errorf("data mismatch")
+			}
+		})
+	}
+}
+
+// How Transport handles brotli responses: decoded ones lose their
+// Content-Encoding and Content-Length, errors stick, a body that net/http
+// made http.NoBody reads as empty, and without a decoder br passes through.
+func TestTransportBrotliResponses(t *testing.T) {
+	errDecoder := errors.New("decoder failed")
+	var opened int
+	failing := func(io.Reader) (io.ReadCloser, error) {
+		opened++
+		return nil, errDecoder
+	}
+	encoded := testBrotliEncode(t, testBody)
+	for _, tc := range []struct {
+		name     string
+		opts     []transportOption
+		body     io.ReadCloser
+		want     []byte
+		wantErr  error
+		wantCE   string
+		wantOpen int
+	}{
+		{"decoded", []transportOption{TransportBrotliDecoder(newTestBrotliReader)}, io.NopCloser(bytes.NewReader(encoded)), testBody, nil, "", 0},
+		{"no body", []transportOption{TransportBrotliDecoder(newTestBrotliReader)}, http.NoBody, nil, nil, "", 0},
+		{"decoder error", []transportOption{TransportBrotliDecoder(failing)}, io.NopCloser(bytes.NewReader(encoded)), nil, errDecoder, "", 1},
+		{"no decoder", []transportOption{TransportAlwaysDecompress(true)}, io.NopCloser(bytes.NewReader(encoded)), encoded, nil, "br", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opened = 0
+			tr := Transport(roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode:    http.StatusOK,
+					Header:        http.Header{"Content-Encoding": {"br"}, "Content-Length": {"123"}},
+					ContentLength: 123,
+					Body:          tc.body,
+				}, nil
+			}), tc.opts...)
+			req, _ := http.NewRequest(http.MethodGet, "http://example.com/", nil)
+			resp, err := tr.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(resp.Body)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("got error %v, want %v", err, tc.wantErr)
+			}
+			// The error or EOF sticks without opening another decoder.
+			wantNext := err
+			if wantNext == nil {
+				wantNext = io.EOF
+			}
+			if _, err := resp.Body.Read(make([]byte, 1)); err != wantNext {
+				t.Errorf("next Read: got %v, want %v", err, wantNext)
+			}
+			resp.Body.Close()
+			if !bytes.Equal(got, tc.want) {
+				t.Errorf("got %d bytes, want %d", len(got), len(tc.want))
+			}
+			assertEqual(t, tc.wantCE, resp.Header.Get("Content-Encoding"))
+			assertEqual(t, tc.wantOpen, opened)
+			assertEqual(t, int32(0), testBrotliReaders.Load())
+			if tc.wantCE == "" {
+				assertEqual(t, "", resp.Header.Get("Content-Length"))
+				assertEqual(t, int64(-1), resp.ContentLength)
+			}
+		})
+	}
+}
+
 // Responses are decoded with the 8 MiB window limit RFC 9659 sets for zstd.
 func TestTransportZstdWindow(t *testing.T) {
 	// The encoder shrinks the window of a small frame, so use one larger than a block.
@@ -586,6 +709,7 @@ func TestTransportCloseDuringRead(t *testing.T) {
 	}{
 		{encoding: "gzip", data: gzBuf.Bytes()},
 		{encoding: "zstd", data: enc.EncodeAll(bin, nil)},
+		{encoding: "br", data: testBrotliEncode(t, bin)},
 	} {
 		t.Run(test.encoding, func(t *testing.T) {
 			half := len(test.data) / 2
@@ -604,7 +728,7 @@ func TestTransportCloseDuringRead(t *testing.T) {
 					Header:     http.Header{"Content-Encoding": {test.encoding}},
 					Body:       io.NopCloser(body),
 				}, nil
-			}))
+			}), TransportBrotliDecoder(newTestBrotliReader))
 			get := func() (io.ReadCloser, chan []byte) {
 				req, _ := http.NewRequest(http.MethodGet, "http://example.com/", nil)
 				resp, err := tr.RoundTrip(req)
@@ -632,6 +756,8 @@ func TestTransportCloseDuringRead(t *testing.T) {
 				t.Errorf("second response: got %d bytes, want %d", len(got), len(bin))
 			}
 			bodyB.Close()
+			// The first decoder is released once its Read returns.
+			assertEqual(t, int32(0), testBrotliReaders.Load())
 		})
 	}
 }
