@@ -212,7 +212,11 @@ func TestStreaming(t *testing.T) {
 		if _, err := br.ReadString('\n'); err != nil {
 			t.Fatalf("event %d: %v", i, err)
 		}
-		next <- struct{}{}
+		select {
+		case next <- struct{}{}:
+		case <-ctx.Done():
+			t.Fatalf("event %d: %v", i, ctx.Err())
+		}
 	}
 	if rest, err := io.ReadAll(br); err != nil || len(rest) != 0 {
 		t.Errorf("after the events: %d bytes, %v", len(rest), err)
