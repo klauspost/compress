@@ -715,6 +715,23 @@ func TestWriterReadFromBuffer(t *testing.T) {
 	}
 }
 
+type shortWriter struct{}
+
+func (shortWriter) Write([]byte) (int, error) { return 0, nil }
+
+func TestWriterConcurrentShortWrite(t *testing.T) {
+	w := NewWriter(shortWriter{}, WriterConcurrency(2))
+	if err := w.EncodeBuffer([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Flush(); err != io.ErrShortWrite {
+		t.Errorf("Flush returned %v, want io.ErrShortWrite", err)
+	}
+	if err := w.Close(); err != io.ErrShortWrite {
+		t.Errorf("Close returned %v, want io.ErrShortWrite", err)
+	}
+}
+
 func TestWriterFlushAfterError(t *testing.T) {
 	pr, pw := io.Pipe()
 	pr.Close()
