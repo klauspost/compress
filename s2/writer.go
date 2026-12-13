@@ -163,7 +163,7 @@ func (w *Writer) Reset(writer io.Writer) {
 					// Write to output.
 					n, err := writer.Write(toWrite)
 					if err == nil && n != len(toWrite) {
-						err = io.ErrShortBuffer
+						err = io.ErrShortWrite
 					}
 					_ = w.err(err)
 					w.err(w.index.add(w.written, input.startOffset))
