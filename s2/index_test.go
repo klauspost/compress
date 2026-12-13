@@ -42,6 +42,64 @@ func TestIndexLoadStreamBounds(t *testing.T) {
 	}
 }
 
+func TestIndexStreamShortSkippable(t *testing.T) {
+	data := []byte("hello, world")
+	var buf bytes.Buffer
+	w := s2.NewWriter(&buf)
+	if _, err := w.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stream := buf.Bytes()
+
+	// The Writer pads with chunks shorter than a checksum,
+	// such as the 1 byte padding chunk WriterPadding(2) needs here.
+	var padded bytes.Buffer
+	w = s2.NewWriter(&padded, s2.WriterPadding(2))
+	if _, err := w.Write(data[:7]); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.IndexStream(&padded); err != nil {
+		t.Errorf("WriterPadding(2): %v", err)
+	}
+
+	for _, chunkType := range []byte{0x80, 0xfe} {
+		for n := range 4 {
+			t.Run(fmt.Sprintf("type=%#x,len=%d", chunkType, n), func(t *testing.T) {
+				in := append(bytes.Clone(stream), chunkType, byte(n), 0, 0)
+				in = append(in, make([]byte, n)...)
+				if _, err := io.ReadAll(s2.NewReader(bytes.NewReader(in))); err != nil {
+					t.Fatal("Reader:", err)
+				}
+				idx, err := s2.IndexStream(bytes.NewReader(in))
+				if err != nil {
+					t.Fatal("IndexStream:", err)
+				}
+				var index s2.Index
+				if _, err := index.Load(idx); err != nil {
+					t.Fatal(err)
+				}
+				if index.TotalCompressed != int64(len(in)) || index.TotalUncompressed != int64(len(data)) {
+					t.Fatalf("got sizes %d/%d, want %d/%d", index.TotalCompressed, index.TotalUncompressed, len(in), len(data))
+				}
+			})
+		}
+	}
+
+	// Data chunks must still hold a checksum.
+	for _, chunkType := range []byte{0x00, 0x01} {
+		in := append(bytes.Clone(stream), chunkType, 3, 0, 0, 0, 0, 0)
+		if _, err := s2.IndexStream(bytes.NewReader(in)); err != s2.ErrCorrupt {
+			t.Errorf("type=%#x: got %v, want %v", chunkType, err, s2.ErrCorrupt)
+		}
+	}
+}
+
 func TestReadSeekerShortStream(t *testing.T) {
 	for _, size := range []int{0, 1, 9} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {

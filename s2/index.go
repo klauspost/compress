@@ -451,9 +451,6 @@ func IndexStream(r io.Reader) ([]byte, error) {
 			readHeader = true
 		}
 		chunkLen := int(buf[1]) | int(buf[2])<<8 | int(buf[3])<<16
-		if chunkLen < checksumSize {
-			return nil, ErrCorrupt
-		}
 
 		i.TotalCompressed += int64(chunkLen)
 		_, err = io.ReadFull(r, buf[:chunkLen])
@@ -465,6 +462,9 @@ func IndexStream(r io.Reader) ([]byte, error) {
 		switch chunkType {
 		case chunkTypeCompressedData:
 			// Section 4.2. Compressed data (chunk type 0x00).
+			if chunkLen < checksumSize {
+				return nil, ErrCorrupt
+			}
 			// Skip checksum.
 			dLen, err := DecodedLen(buf[checksumSize:])
 			if err != nil {
@@ -484,6 +484,9 @@ func IndexStream(r io.Reader) ([]byte, error) {
 			i.TotalUncompressed += int64(dLen)
 			continue
 		case chunkTypeUncompressedData:
+			if chunkLen < checksumSize {
+				return nil, ErrCorrupt
+			}
 			n2 := chunkLen - checksumSize
 			if n2 > maxBlockSize {
 				return nil, ErrCorrupt
