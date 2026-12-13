@@ -35,11 +35,9 @@ encodeSeqs_bmi2_loop:
 	MOVWU (R9), R10
 	ADDW  R6, R10, R10
 	LSRW  $0x10, R10, R10
-	MOVD  $-1, R16
-	LSL   R10, R16, R16
-	BIC   R16, R6, R16
-	TST   $0xc0, R10
-	CSEL  EQ, R16, R6, R11
+	MOVD  $-1, R11
+	LSL   R10, R11, R11
+	BIC   R11, R6, R11
 	LSL   R5, R11, R11
 	ORR   R11, R3, R3
 	ADD   R10, R5, R5
@@ -54,11 +52,9 @@ encodeSeqs_bmi2_loop:
 	MOVWU (R10), R11
 	ADDW  R7, R11, R11
 	LSRW  $0x10, R11, R11
-	MOVD  $-1, R16
-	LSL   R11, R16, R16
-	BIC   R16, R7, R16
-	TST   $0xc0, R11
-	CSEL  EQ, R16, R7, R12
+	MOVD  $-1, R12
+	LSL   R11, R12, R12
+	BIC   R12, R7, R12
 	LSL   R5, R12, R12
 	ORR   R12, R3, R3
 	ADD   R11, R5, R5
@@ -73,11 +69,9 @@ encodeSeqs_bmi2_loop:
 	MOVWU (R11), R12
 	ADDW  R8, R12, R12
 	LSRW  $0x10, R12, R12
-	MOVD  $-1, R16
-	LSL   R12, R16, R16
-	BIC   R16, R8, R16
-	TST   $0xc0, R12
-	CSEL  EQ, R16, R8, R13
+	MOVD  $-1, R13
+	LSL   R12, R13, R13
+	BIC   R13, R8, R13
 	LSL   R5, R13, R13
 	ORR   R13, R3, R3
 	ADD   R12, R5, R5
@@ -98,31 +92,25 @@ encodeSeqs_bmi2_loop:
 encodeSeqs_bmi2_add_extra:
 	// Emit litLen, matchLen, offset extra bits and flush full bytes
 	MOVWU (R0), R12
-	MOVD  $-1, R16
-	LSL   R11, R16, R16
-	BIC   R16, R12, R16
-	TST   $0xc0, R11
-	CSEL  EQ, R16, R12, R12
-	LSL   R5, R12, R12
-	ORR   R12, R3, R3
+	MOVD  $-1, R13
+	LSL   R11, R13, R13
+	BIC   R13, R12, R13
+	LSL   R5, R13, R13
+	ORR   R13, R3, R3
 	ADD   R11, R5, R5
 	MOVWU 4(R0), R11
-	MOVD  $-1, R16
-	LSL   R10, R16, R16
-	BIC   R16, R11, R16
-	TST   $0xc0, R10
-	CSEL  EQ, R16, R11, R11
-	LSL   R5, R11, R11
-	ORR   R11, R3, R3
+	MOVD  $-1, R12
+	LSL   R10, R12, R12
+	BIC   R12, R11, R12
+	LSL   R5, R12, R12
+	ORR   R12, R3, R3
 	ADD   R10, R5, R5
 	MOVWU 8(R0), R10
-	MOVD  $-1, R16
-	LSL   R9, R16, R16
-	BIC   R16, R10, R16
-	TST   $0xc0, R9
-	CSEL  EQ, R16, R10, R10
-	LSL   R5, R10, R10
-	ORR   R10, R3, R3
+	MOVD  $-1, R11
+	LSL   R9, R11, R11
+	BIC   R11, R10, R11
+	LSL   R5, R11, R11
+	ORR   R11, R3, R3
 	ADD   R9, R5, R5
 	MOVD  R3, (R2)
 	LSR   $0x03, R5, R9
@@ -159,22 +147,18 @@ encodeSeqs_bmi2_flush_before_extra:
 	CMP   $0x38, R12
 	BLS   encodeSeqs_bmi2_add_extra
 	MOVWU (R0), R12
-	MOVD  $-1, R16
-	LSL   R11, R16, R16
-	BIC   R16, R12, R16
-	TST   $0xc0, R11
-	CSEL  EQ, R16, R12, R12
-	LSL   R5, R12, R12
-	ORR   R12, R3, R3
+	MOVD  $-1, R13
+	LSL   R11, R13, R13
+	BIC   R13, R12, R13
+	LSL   R5, R13, R13
+	ORR   R13, R3, R3
 	ADD   R11, R5, R5
 	MOVWU 4(R0), R11
-	MOVD  $-1, R16
-	LSL   R10, R16, R16
-	BIC   R16, R11, R16
-	TST   $0xc0, R10
-	CSEL  EQ, R16, R11, R11
-	LSL   R5, R11, R11
-	ORR   R11, R3, R3
+	MOVD  $-1, R12
+	LSL   R10, R12, R12
+	BIC   R12, R11, R12
+	LSL   R5, R12, R12
+	ORR   R12, R3, R3
 	ADD   R10, R5, R5
 	MOVD  R3, (R2)
 	LSR   $0x03, R5, R10
@@ -183,13 +167,11 @@ encodeSeqs_bmi2_flush_before_extra:
 	LSL   $0x03, R10, R10
 	LSR   R10, R3, R3
 	MOVWU 8(R0), R10
-	MOVD  $-1, R16
-	LSL   R9, R16, R16
-	BIC   R16, R10, R16
-	TST   $0xc0, R9
-	CSEL  EQ, R16, R10, R10
-	LSL   R5, R10, R10
-	ORR   R10, R3, R3
+	MOVD  $-1, R11
+	LSL   R9, R11, R11
+	BIC   R11, R10, R11
+	LSL   R5, R11, R11
+	ORR   R11, R3, R3
 	ADD   R9, R5, R5
 	MOVD  R3, (R2)
 	LSR   $0x03, R5, R9

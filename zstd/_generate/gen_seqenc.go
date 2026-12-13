@@ -14,6 +14,7 @@ import (
 
 func main() {
 	flag.Parse()
+	Target() // Runs the generator once per architecture; see lowBits.
 
 	ConstraintExpr("!noasm,gc")
 
@@ -94,6 +95,19 @@ func genEncodeSeqs(name string, bmi2 bool) {
 	TESTQ(count, count)
 	JLE(LabelRef(name + "_done"))
 
+	// lowBits returns the low n bits of v, for n < 64. BZHI also defines larger
+	// n, which costs a compare and select on arm64 that isn't needed here: n is
+	// at most 16 for a state and 31 for extra bits.
+	lowBits := func(n, v reg.GPVirtual) reg.GPVirtual {
+		dst := GP64()
+		if Target() == "arm64" {
+			ARM64("MOVD $-1, %2; LSL %0, %2, %2; BIC %2, %1, %2", []Op{n, v}, []Op{dst})
+		} else {
+			BZHIQ(n, v, dst)
+		}
+		return dst
+	}
+
 	emitStateUpdate := func(codeDisp int, ttSlot, tabSlot Mem, state, outBits reg.GPVirtual) {
 		code := GP64()
 		MOVBQZX(Mem{Base: seqsPtr, Disp: codeDisp}, code)
@@ -108,8 +122,7 @@ func genEncodeSeqs(name string, bmi2 bool) {
 			ADDL(state.As32(), nbBits.As32())
 			SHRL(U8(16), nbBits.As32())
 
-			tmp := GP64()
-			BZHIQ(nbBits, state, tmp)
+			tmp := lowBits(nbBits, state)
 			SHLXQ(nBits, tmp, tmp)
 			ORQ(tmp, bitCont)
 			ADDQ(nbBits, nBits)
@@ -154,7 +167,7 @@ func genEncodeSeqs(name string, bmi2 bool) {
 		val := GP64()
 		MOVL(Mem{Base: seqsPtr, Disp: valDisp}, val.As32())
 		if bmi2 {
-			BZHIQ(bits, val, val)
+			val = lowBits(bits, val)
 			SHLXQ(nBits, val, val)
 			ORQ(val, bitCont)
 			ADDQ(bits, nBits)
