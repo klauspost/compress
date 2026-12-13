@@ -18740,6 +18740,8 @@ one_byte_standalone:
 	ADDQ $0x01, AX
 
 memmove_standalone:
+	MOVL DX, DX
+
 	// genMemMoveShort
 	CMPQ DX, $0x03
 	JB   emit_lit_memmove_standalone_memmove_move_1or2
@@ -18800,6 +18802,8 @@ emit_lit_memmove_standalone_memmove_move_33through64:
 	JMP emit_literal_end_standalone
 
 memmove_long_standalone:
+	MOVL DX, DX
+
 	// genMemMoveLong
 	MOVOU (CX), X0
 	MOVOU 16(CX), X1
@@ -19475,6 +19479,7 @@ one_byte_lz4_s2:
 
 memmove_lz4_s2:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveShort
 	CMPQ R10, $0x08
@@ -19520,6 +19525,7 @@ memmove_end_copy_lz4_s2:
 
 memmove_long_lz4_s2:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -19608,6 +19614,7 @@ one_byte_lz4_s2_tail:
 
 memmove_lz4_s2_tail:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveShort
 	CMPQ R10, $0x03
@@ -19672,6 +19679,7 @@ memmove_end_copy_lz4_s2_tail:
 
 memmove_long_lz4_s2_tail:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -20120,6 +20128,7 @@ one_byte_lz4s_s2:
 
 memmove_lz4s_s2:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveShort
 	CMPQ R10, $0x08
@@ -20165,6 +20174,7 @@ memmove_end_copy_lz4s_s2:
 
 memmove_long_lz4s_s2:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -20253,6 +20263,7 @@ one_byte_lz4s_s2_tail:
 
 memmove_lz4s_s2_tail:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveShort
 	CMPQ R10, $0x03
@@ -20317,6 +20328,7 @@ memmove_end_copy_lz4s_s2_tail:
 
 memmove_long_lz4s_s2_tail:
 	LEAQ (AX)(R10*1), R12
+	MOVL R10, R10
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -20765,6 +20777,7 @@ one_byte_lz4_snappy:
 
 memmove_lz4_snappy:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveShort
 	CMPQ R8, $0x08
@@ -20810,6 +20823,7 @@ memmove_end_copy_lz4_snappy:
 
 memmove_long_lz4_snappy:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -20898,6 +20912,7 @@ one_byte_lz4_snappy_tail:
 
 memmove_lz4_snappy_tail:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveShort
 	CMPQ R8, $0x03
@@ -20962,6 +20977,7 @@ memmove_end_copy_lz4_snappy_tail:
 
 memmove_long_lz4_snappy_tail:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -21186,6 +21202,7 @@ one_byte_lz4s_snappy:
 
 memmove_lz4s_snappy:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveShort
 	CMPQ R8, $0x08
@@ -21231,6 +21248,7 @@ memmove_end_copy_lz4s_snappy:
 
 memmove_long_lz4s_snappy:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveLong
 	MOVOU (DX), X0
@@ -21319,6 +21337,7 @@ one_byte_lz4s_snappy_tail:
 
 memmove_lz4s_snappy_tail:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveShort
 	CMPQ R8, $0x03
@@ -21383,6 +21402,7 @@ memmove_end_copy_lz4s_snappy_tail:
 
 memmove_long_lz4s_snappy_tail:
 	LEAQ (AX)(R8*1), R10
+	MOVL R8, R8
 
 	// genMemMoveLong
 	MOVOU (DX), X0

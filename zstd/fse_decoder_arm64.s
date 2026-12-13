@@ -103,8 +103,9 @@ build_table_main_table:
 	MOVH  R1, (R3)(R8<<1)
 	MOVD  R9, R10
 	CLZ   R10, R16
-	MOVD  $63, R10
-	SUB   R16, R10, R10
+	EOR   $63, R16, R16
+	CMP   $0, R10
+	CSEL  NE, R16, R10, R10
 	MOVD  R2, R1
 	SUB   R10, R1, R1
 	LSL   R1, R9, R9

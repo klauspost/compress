@@ -97,7 +97,7 @@ README describes the packages themselves.
   fails if the committed files differ from the generator's output.
 - The arm64 files are lowered from the same amd64 program by the fork, which
   the `_generate` modules import as `github.com/honeycombio/avo`; keep all
-  three on the same fork commit. A change to the generator changes both
+  three on the same fork release. A change to the generator changes both
   architectures; build and test both.
 - Exception: `zstd/seqdec_arm.s` (GOARCH=arm) is hand-written. The avo fork has
   no 32-bit ARM backend, so there is no generator for it. It is gated on
