@@ -21145,6 +21145,8 @@ one_byte_standalone:
 	ADD  $0x01, R0, R0
 
 memmove_standalone:
+	MOVWU R2, R2
+
 	// genMemMoveShort
 	CMP $0x03, R2
 	BLO emit_lit_memmove_standalone_memmove_move_1or2
@@ -21221,6 +21223,8 @@ emit_lit_memmove_standalone_memmove_move_33through64:
 	JMP emit_literal_end_standalone
 
 memmove_long_standalone:
+	MOVWU R2, R2
+
 	// genMemMoveLong
 	MOVD R1, R5
 	MOVD R0, R6
@@ -21981,7 +21985,8 @@ one_byte_lz4_s2:
 	ADD  $0x01, R0, R0
 
 memmove_lz4_s2:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveShort
 	CMP $0x08, R9
@@ -22034,7 +22039,8 @@ memmove_end_copy_lz4_s2:
 	JMP  lz4_s2_lits_emit_done
 
 memmove_long_lz4_s2:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveLong
 	MOVD R2, R12
@@ -22112,7 +22118,8 @@ one_byte_lz4_s2_tail:
 	ADD  $0x01, R0, R0
 
 memmove_lz4_s2_tail:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveShort
 	CMP $0x03, R9
@@ -22192,7 +22199,8 @@ memmove_end_copy_lz4_s2_tail:
 	JMP  lz4_s2_lits_emit_done
 
 memmove_long_lz4_s2_tail:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveLong
 	MOVD R2, R12
@@ -22672,7 +22680,8 @@ one_byte_lz4s_s2:
 	ADD  $0x01, R0, R0
 
 memmove_lz4s_s2:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveShort
 	CMP $0x08, R9
@@ -22725,7 +22734,8 @@ memmove_end_copy_lz4s_s2:
 	JMP  lz4s_s2_lits_emit_done
 
 memmove_long_lz4s_s2:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveLong
 	MOVD R2, R12
@@ -22803,7 +22813,8 @@ one_byte_lz4s_s2_tail:
 	ADD  $0x01, R0, R0
 
 memmove_lz4s_s2_tail:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveShort
 	CMP $0x03, R9
@@ -22883,7 +22894,8 @@ memmove_end_copy_lz4s_s2_tail:
 	JMP  lz4s_s2_lits_emit_done
 
 memmove_long_lz4s_s2_tail:
-	ADD R9, R0, R11
+	ADD   R9, R0, R11
+	MOVWU R9, R9
 
 	// genMemMoveLong
 	MOVD R2, R12
@@ -23363,7 +23375,8 @@ one_byte_lz4_snappy:
 	ADD  $0x01, R0, R0
 
 memmove_lz4_snappy:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveShort
 	CMP $0x08, R7
@@ -23416,7 +23429,8 @@ memmove_end_copy_lz4_snappy:
 	JMP  lz4_snappy_lits_emit_done
 
 memmove_long_lz4_snappy:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveLong
 	MOVD R2, R10
@@ -23494,7 +23508,8 @@ one_byte_lz4_snappy_tail:
 	ADD  $0x01, R0, R0
 
 memmove_lz4_snappy_tail:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveShort
 	CMP $0x03, R7
@@ -23574,7 +23589,8 @@ memmove_end_copy_lz4_snappy_tail:
 	JMP  lz4_snappy_lits_emit_done
 
 memmove_long_lz4_snappy_tail:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveLong
 	MOVD R2, R10
@@ -23792,7 +23808,8 @@ one_byte_lz4s_snappy:
 	ADD  $0x01, R0, R0
 
 memmove_lz4s_snappy:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveShort
 	CMP $0x08, R7
@@ -23845,7 +23862,8 @@ memmove_end_copy_lz4s_snappy:
 	JMP  lz4s_snappy_lits_emit_done
 
 memmove_long_lz4s_snappy:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveLong
 	MOVD R2, R10
@@ -23923,7 +23941,8 @@ one_byte_lz4s_snappy_tail:
 	ADD  $0x01, R0, R0
 
 memmove_lz4s_snappy_tail:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveShort
 	CMP $0x03, R7
@@ -24003,7 +24022,8 @@ memmove_end_copy_lz4s_snappy_tail:
 	JMP  lz4s_snappy_lits_emit_done
 
 memmove_long_lz4s_snappy_tail:
-	ADD R7, R0, R9
+	ADD   R7, R0, R9
+	MOVWU R7, R7
 
 	// genMemMoveLong
 	MOVD R2, R10

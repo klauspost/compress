@@ -14,6 +14,7 @@ import (
 
 func main() {
 	flag.Parse()
+	Target() // Runs the generator once per architecture; see buildTable.
 
 	ConstraintExpr("!noasm,gc")
 
@@ -268,8 +269,15 @@ func (b *buildDtable) buildTable() {
 		// nBits := s.actualTableLog - byte(highBits(uint32(nextState)))
 		nBits := reg.RCX // As we use nBits to shift
 		{
-			highBits := Copy64(nextState)
-			BSRQ(highBits, highBits)
+			highBits := GP64()
+			if Target() == "arm64" {
+				// nextState is never 0. BSRQ is longer on arm64, as it keeps
+				// the destination in that case.
+				ARM64("CLZ %0, %1; EOR $63, %1, %1", []Op{nextState}, []Op{highBits})
+			} else {
+				MOVQ(nextState, highBits)
+				BSRQ(highBits, highBits)
+			}
 
 			MOVQ(b.actualTableLog, nBits)
 			SUBQ(highBits, nBits)
