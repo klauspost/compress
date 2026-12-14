@@ -466,7 +466,7 @@ func IndexStream(r io.Reader) ([]byte, error) {
 				return nil, ErrCorrupt
 			}
 			// Skip checksum.
-			dLen, err := DecodedLen(buf[checksumSize:])
+			dLen, err := DecodedLen(buf[checksumSize:chunkLen])
 			if err != nil {
 				return nil, err
 			}

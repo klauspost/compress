@@ -100,6 +100,28 @@ func TestIndexStreamShortSkippable(t *testing.T) {
 	}
 }
 
+func TestIndexStreamTruncatedBlockLen(t *testing.T) {
+	var buf bytes.Buffer
+	w := s2.NewWriter(&buf)
+	if _, err := w.Write(bytes.Repeat([]byte("hello, world "), 100)); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Compressed chunks after a compressed block, with no block length and a truncated one.
+	for _, body := range [][]byte{nil, {0x80}} {
+		in := append(bytes.Clone(buf.Bytes()), 0x00, byte(4+len(body)), 0, 0, 0, 0, 0, 0)
+		in = append(in, body...)
+		if _, err := io.ReadAll(s2.NewReader(bytes.NewReader(in))); err != s2.ErrCorrupt {
+			t.Errorf("body %x: Reader: got %v, want %v", body, err, s2.ErrCorrupt)
+		}
+		if _, err := s2.IndexStream(bytes.NewReader(in)); err != s2.ErrCorrupt {
+			t.Errorf("body %x: IndexStream: got %v, want %v", body, err, s2.ErrCorrupt)
+		}
+	}
+}
+
 func TestReadSeekerShortStream(t *testing.T) {
 	for _, size := range []int{0, 1, 9} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
