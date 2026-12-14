@@ -30,6 +30,59 @@ Use the links above for more information on each.
 
 # changelog
 
+* Dec 14th, 2026 [1.21.0](https://github.com/klauspost/compress/releases/tag/v1.21.0)
+	* zstd: Add `SpeedUltraCompression`, matching zstd -19 in https://github.com/klauspost/compress/pull/1329
+	* flate: Add `UltraCompression` (level 10) in https://github.com/klauspost/compress/pull/1344
+	* gzhttp: Support brotli through a supplied encoder and decoder in https://github.com/klauspost/compress/pull/1397
+	* gzhttp: Decode zstd requests by @islue in https://github.com/klauspost/compress/pull/1363
+	* s2: Deprecate non-Snappy encoders in favor of [MinLZ](https://github.com/minio/minlz) in https://github.com/klauspost/compress/pull/1367
+	* flate: Faster inflate by @amstedy in https://github.com/klauspost/compress/pull/1393
+	* zstd: Assembly sequence encoder, faster dictionary encoding and decoding by @amstedy in https://github.com/klauspost/compress/pull/1384 https://github.com/klauspost/compress/pull/1382 https://github.com/klauspost/compress/pull/1375 https://github.com/klauspost/compress/pull/1376 https://github.com/klauspost/compress/pull/1370
+	* zstd: Faster concurrent compression in https://github.com/klauspost/compress/pull/1342
+	* zstd: Decode independent frames concurrently in streams by @lizthegrey in https://github.com/klauspost/compress/pull/1361
+	* zstd: Add arm32 assembly sequence decoder by @teal-bauer in https://github.com/klauspost/compress/pull/1313
+	* zstd: Match the reference decoder on which frames and dictionaries are valid in https://github.com/klauspost/compress/pull/1348 https://github.com/klauspost/compress/pull/1353 https://github.com/klauspost/compress/pull/1354 https://github.com/klauspost/compress/pull/1355, by @Frostbyrne in https://github.com/klauspost/compress/pull/1387
+	* zstd: Fix encoder error handling after failed reads and writes in https://github.com/klauspost/compress/pull/1351 https://github.com/klauspost/compress/pull/1356 https://github.com/klauspost/compress/pull/1357
+	* zstd: Don't output rejected bytes when a checksum or frame size check fails by @perfloop-agent in https://github.com/klauspost/compress/pull/1368
+	* zstd: Don't keep free encoders and decoders in channels, which broke `testing/synctest` by @RangelReale in https://github.com/klauspost/compress/pull/1322
+	* flate, gzip, zlib, s2, zstd: Report short writes, keep a writer's `io.EOF` distinct from end of stream, reject use after Close by @CJstate @waw666waw666 @xgbtxy @ChinesePrince07 @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1371 https://github.com/klauspost/compress/pull/1345 https://github.com/klauspost/compress/pull/1359 https://github.com/klauspost/compress/pull/1360 https://github.com/klauspost/compress/pull/1347 https://github.com/klauspost/compress/pull/1401 https://github.com/klauspost/compress/pull/1362 https://github.com/klauspost/compress/pull/1321
+	* gzip, gzhttp, zstd: Don't keep the previous reader or writer alive after Reset by @peczenyj @shengwen0928 in https://github.com/klauspost/compress/pull/1377 https://github.com/klauspost/compress/pull/1378 https://github.com/klauspost/compress/pull/1383
+	* s2: Fix wrong data after Seek on an indexed ReadSeeker by @xgbtxy in https://github.com/klauspost/compress/pull/1346
+	* zip: Backport the Writer.AddFS and Writer.Copy fixes from archive/zip by @Jetttyy777 in https://github.com/klauspost/compress/pull/1394
+
+* Nov 20th, 2026 [1.20.5](https://github.com/klauspost/compress/releases/tag/v1.20.5)
+	* zstd: Faster and smaller small frames with dictionaries by @spotdemo4 in https://github.com/klauspost/compress/pull/1280
+	* s2, zstd: Consume `bytes.Buffer` input in ReadFrom and Decoder.Reset in https://github.com/klauspost/compress/pull/1320
+	* zstd: Don't return stale output when sequence execution fails in https://github.com/klauspost/compress/pull/1335
+	* flate: Clear the decoding table for an empty Huffman code in https://github.com/klauspost/compress/pull/1334
+	* flate: Fix inflate checkpoints after stored blocks and at the final block in https://github.com/klauspost/compress/pull/1327, by @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1325
+	* flate, gzip: WriteTo and Close error handling fixes by @CJstate in https://github.com/klauspost/compress/pull/1304 https://github.com/klauspost/compress/pull/1302 https://github.com/klauspost/compress/pull/1316
+	* gzhttp: Fix 206 responses, multi-line Accept-Encoding, buffered write status and errors by @waw666waw666 @hakarrr @yxshee in https://github.com/klauspost/compress/pull/1332 https://github.com/klauspost/compress/pull/1318 https://github.com/klauspost/compress/pull/1310
+	* s2: Stream, index and skippable chunk validation fixes by @yxshee @Raghuvardhan-Reddy78 @Yshuro @anishpentyala in https://github.com/klauspost/compress/pull/1311 https://github.com/klauspost/compress/pull/1326 https://github.com/klauspost/compress/pull/1331 https://github.com/klauspost/compress/pull/1324
+	* s2/cmd: Harden CLI output creation and self-extractor tar extraction by @deepnemesis in https://github.com/klauspost/compress/pull/1297
+	* zip: Honor zipinsecurepath set by `//go:debug` or go.mod godebug by @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1319
+
+* Nov 9th, 2026 [1.20.4](https://github.com/klauspost/compress/releases/tag/v1.20.4)
+	* zstd: Fix undecodable output when a literal table was not written in https://github.com/klauspost/compress/pull/1299
+	* zstd: Preserve stream state when resetting options by @Grivn in https://github.com/klauspost/compress/pull/1266
+	* zstd: Don't retain pointers to decoded inputs in DecodeAll by @Jille in https://github.com/klauspost/compress/pull/1273
+	* zstd: Cap DecodeAll preallocation to what the input can decode to by @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1291
+	* zstd, huff0: Faster pure-Go decoders and arm64 assembly by @lizthegrey in https://github.com/klauspost/compress/pull/1256 https://github.com/klauspost/compress/pull/1248 https://github.com/klauspost/compress/pull/1295 https://github.com/klauspost/compress/pull/1277
+	* flate: Fix stateless EOF on large writes in https://github.com/klauspost/compress/pull/1265
+	* flate: Better Huffman trees, keep match history across small flushes in https://github.com/klauspost/compress/pull/1219 https://github.com/klauspost/compress/pull/1282
+	* gzip, zip: Backport standard library fixes, including Zip64 by @ybai08 in https://github.com/klauspost/compress/pull/1270 https://github.com/klauspost/compress/pull/1267 https://github.com/klauspost/compress/pull/1287
+	* gzhttp: Let `*` in Accept-Encoding select gzip or zstd, flush and hijack through http.ResponseController, keep Vary, request decoding fixes by @Shaisolaris @Neffi42 @wleeaf @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1263 https://github.com/klauspost/compress/pull/1272 https://github.com/klauspost/compress/pull/1284 https://github.com/klauspost/compress/pull/1288 https://github.com/klauspost/compress/pull/1301
+	* s2: LZ4 converter and Skip fixes by @Raghuvardhan-Reddy78 @yxshee @CJstate in https://github.com/klauspost/compress/pull/1294 https://github.com/klauspost/compress/pull/1300 https://github.com/klauspost/compress/pull/1307 https://github.com/klauspost/compress/pull/1286 https://github.com/klauspost/compress/pull/1303
+
+* Oct 12th, 2026 [1.20.3](https://github.com/klauspost/compress/releases/tag/v1.20.3)
+	* zstd, huff0: Faster decoding and encoding, closing most of the decode gap to libzstd by @lizthegrey in https://github.com/klauspost/compress/pull/1212 https://github.com/klauspost/compress/pull/1232 https://github.com/klauspost/compress/pull/1246 https://github.com/klauspost/compress/pull/1234 https://github.com/klauspost/compress/pull/1245 https://github.com/klauspost/compress/pull/1230 https://github.com/klauspost/compress/pull/1233 https://github.com/klauspost/compress/pull/1241 https://github.com/klauspost/compress/pull/1236 https://github.com/klauspost/compress/pull/1240
+	* zip: Reject entries named "." in ReadDir to stop infinite fs.WalkDir by @Raghuvardhan-Reddy78 in https://github.com/klauspost/compress/pull/1249
+
+* Oct 12th, 2026 [1.20.2](https://github.com/klauspost/compress/releases/tag/v1.20.2)
+	* zstd: Fix DecodeAll crash on specially crafted input. [GHSA-fpmh-frq8-7rj8](https://github.com/klauspost/compress/security/advisories/GHSA-fpmh-frq8-7rj8)
+	* s2: Fix LZ4 block conversion writing past dst in https://github.com/klauspost/compress/pull/1244
+	* dict: Stricter input validation in https://github.com/klauspost/compress/pull/1250
+
 * Sep 25th, 2026 [1.20.1](https://github.com/klauspost/compress/releases/tag/v1.20.1)
 	* zstd: Apply reset options to reused frame decoders by @pellared in https://github.com/klauspost/compress/pull/1226
 	* flate: Report unexpected EOF for truncated Huffman extra bits by @rupayon123 in https://github.com/klauspost/compress/pull/1229
@@ -48,6 +101,9 @@ Use the links above for more information on each.
 	* gzhttp: Limit jitter hash to jitterBuffer bytes by @VedantMadane in https://github.com/klauspost/compress/pull/1192
 	* s2: Clamp the Go EncodeBetter skip to match the assembly by @lizthegrey in https://github.com/klauspost/compress/pull/1190
 	* xxhash: Bound input of non-preemptive assembly by @AskAlexSharov in https://github.com/klauspost/compress/pull/1196
+
+<details>
+	<summary>See changes to v1.19.x</summary>
 
 * Aug 6th, 2026 [1.19.2](https://github.com/klauspost/compress/releases/tag/v1.19.2)
 	* huff0: Add arm64 assembly for Decompress4X/1X by @lizthegrey in https://github.com/klauspost/compress/pull/1172
@@ -74,6 +130,8 @@ Use the links above for more information on each.
 	* huff0: Allow building tables from histogram in https://github.com/klauspost/compress/pull/1155
 	* huff0: Allow building table from oversized histogram in https://github.com/klauspost/compress/pull/1156
 	* s2sx: Clean symlink targets in https://github.com/klauspost/compress/pull/1163
+
+</details>
 
 <details>
 	<summary>See changes to v1.18.x</summary>
