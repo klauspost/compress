@@ -137,32 +137,17 @@ func (s *Scratch) CanUseTable(hist *[256]uint32) bool {
 // AppendTable serializes the table currently stored in prevTable (e.g. as
 // installed by BuildCTable or carried over from a previous Compress call)
 // into a self-delimiting zstd-style header and appends it to dst. The
-// returned slice can be parsed back by ReadTable.
+// returned slice can be parsed back by ReadTable. It does not reuse s.Out
+// as workspace.
 func (s *Scratch) AppendTable(dst []byte) ([]byte, error) {
 	if s == nil || len(s.prevTable) == 0 {
 		return dst, errors.New("huff0: AppendTable with empty table")
 	}
-	// cTable.write reads s.actualTableLog, s.symbolLen, s.huffWeight, s.fse
-	// and writes into s.Out. Save/restore Out so we don't disturb in-flight
-	// compression buffers.
-	saveOut := s.Out
-	saveTL := s.actualTableLog
-	saveSL := s.symbolLen
 	if s.fse == nil {
 		// Lazily init in case AppendTable is called on a fresh Scratch.
 		if _, err := s.prepare(nil); err != nil {
 			return dst, err
 		}
-		saveOut = s.Out
 	}
-	s.Out = s.Out[:0]
-	s.actualTableLog = s.prevTableLog
-	s.symbolLen = uint16(len(s.prevTable))
-	if err := s.prevTable.write(s); err != nil {
-		s.Out, s.actualTableLog, s.symbolLen = saveOut, saveTL, saveSL
-		return dst, err
-	}
-	dst = append(dst, s.Out...)
-	s.Out, s.actualTableLog, s.symbolLen = saveOut, saveTL, saveSL
-	return dst, nil
+	return s.prevTable.appendHeader(dst, s, s.prevTableLog, uint16(len(s.prevTable)))
 }

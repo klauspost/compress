@@ -215,12 +215,17 @@ func (s *Scratch) prepare(in []byte) (*Scratch, error) {
 type cTable []cTableEntry
 
 func (c cTable) write(s *Scratch) error {
+	var err error
+	s.Out, err = c.appendHeader(s.Out, s, s.actualTableLog, s.symbolLen)
+	return err
+}
+
+func (c cTable) appendHeader(dst []byte, s *Scratch, huffLog uint8, symbolLen uint16) ([]byte, error) {
 	var (
 		// precomputed conversion table
 		bitsToWeight [tableLogMax + 1]byte
-		huffLog      = s.actualTableLog
 		// last weight is not saved.
-		maxSymbolValue = uint8(s.symbolLen - 1)
+		maxSymbolValue = uint8(symbolLen - 1)
 		huffWeight     = s.huffWeight[:256]
 	)
 	const (
@@ -260,19 +265,18 @@ func (c cTable) write(s *Scratch) error {
 		s.fse.HistogramFinished(huffMax, int(huffMaxCnt))
 		s.fse.TableLog = maxFSETableLog
 		b, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)
-		if err == nil && len(b) < int(s.symbolLen>>1) {
-			s.Out = append(s.Out, uint8(len(b)))
-			s.Out = append(s.Out, b...)
-			return nil
+		if err == nil && len(b) < int(symbolLen>>1) {
+			dst = append(dst, uint8(len(b)))
+			return append(dst, b...), nil
 		}
 		// Unable to compress (RLE/uncompressible)
 	}
 	// write raw values as 4-bits (max : 15)
 	if maxSymbolValue > (256 - 128) {
 		// should not happen : likely means source cannot be compressed
-		return ErrIncompressible
+		return dst, ErrIncompressible
 	}
-	op := s.Out
+	op := dst
 	// special case, pack weights 4 bits/weight.
 	op = append(op, 128|(maxSymbolValue-1))
 	// be sure it doesn't cause msan issue in final combination
@@ -280,8 +284,7 @@ func (c cTable) write(s *Scratch) error {
 	for n := uint16(0); n < uint16(maxSymbolValue); n += 2 {
 		op = append(op, (huffWeight[n]<<4)|huffWeight[n+1])
 	}
-	s.Out = op
-	return nil
+	return op, nil
 }
 
 func (c cTable) estTableSize(s *Scratch) (sz int, err error) {
