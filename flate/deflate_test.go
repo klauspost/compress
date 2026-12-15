@@ -108,6 +108,33 @@ func TestBulkHash4(t *testing.T) {
 			}
 		}
 	}
+
+	src := make([]byte, 1000)
+	for i := range src {
+		src[i] = byte(i*37 + 13)
+	}
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 1000} {
+		t.Run(fmt.Sprintf("len=%d", n), func(t *testing.T) {
+			in := src[:n:n]
+			const sentinel = uint32(0xdeadbeef)
+			wantLen := max(n-minMatchLength+1, 0)
+			dst := make([]uint32, wantLen+4)
+			for i := range dst {
+				dst[i] = sentinel
+			}
+			bulkHash4(in, dst)
+			for i := range wantLen {
+				if want := hash4(in[i:]); dst[i] != want {
+					t.Fatalf("index %d: got 0x%08x, want 0x%08x", i, dst[i], want)
+				}
+			}
+			for i := wantLen; i < len(dst); i++ {
+				if dst[i] != sentinel {
+					t.Fatalf("tail index %d modified: got 0x%08x", i, dst[i])
+				}
+			}
+		})
+	}
 }
 
 func TestDeflate(t *testing.T) {
@@ -836,6 +863,309 @@ func TestWriterReset(t *testing.T) {
 		w2.ResetDict(w, dict)
 		return w2, nil
 	})
+}
+
+func TestResetHashOffsetWrap(t *testing.T) {
+	// End poison with a run matching the start of cur (> maxMatchLength) so any
+	// hashOffset off-by-k (e.g. windowEnd-10) produces an immediate max-length
+	// stale hit at s.index == 0 that lazy matching cannot mask.
+	overlap := bytes.Repeat([]byte("0"), maxMatchLength+16)
+	poison := append(bytes.Repeat([]byte("0123456789-stale-previous-stream-payload "), 1200), overlap...)
+	cur := append(append([]byte(nil), overlap...), bytes.Repeat([]byte("0123456789-fresh-stream-payload-overlap! "), 600)...)
+	dictA := bytes.Repeat([]byte("dict-alpha-0123456789 "), 400)
+	dictB := bytes.Repeat([]byte("dict-beta-0123456789 "), 400)
+
+	cases := []struct {
+		name  string
+		level int
+		dict  []byte
+	}{
+		{"level7", 7, nil},
+		{"level8", 8, nil},
+		{"level9", 9, nil},
+		{"level7-dict", 7, dictB},
+		{"level8-dict", 8, dictB},
+		{"level9-dict", 9, dictB},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var want bytes.Buffer
+			fw, err := NewWriterDict(&want, tc.level, tc.dict)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fw.Write(cur); err != nil {
+				t.Fatal(err)
+			}
+			if err := fw.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf, tc.level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Position hashOffset near the reset wraparound threshold.
+			w.d.state.hashOffset = maxHashOffset - 2*windowSize - 100000
+
+			wrapped := false
+			for i := range 6 {
+				buf.Reset()
+				if i%2 == 0 {
+					// i == 0 seeds a different dictionary; i == 2, 4 reuse tc.dict via Reset
+					// to verify Reset preserves the preset dictionary across wraparound.
+					if i == 0 {
+						w.ResetDict(&buf, dictA)
+					} else {
+						w.Reset(&buf)
+					}
+					if _, err := w.Write(poison); err != nil {
+						t.Fatal(err)
+					}
+					if i == 4 {
+						// Exercise Flush -> Reset without Close.
+						if err := w.Flush(); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						if err := w.Close(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					continue
+				}
+				prevOff := w.d.state.hashOffset
+				if i == 1 {
+					w.ResetDict(&buf, tc.dict)
+				} else if i == 5 {
+					// Exercise double Reset when d.windowEnd == 0.
+					w.Reset(nil)
+					if w.d.windowEnd != 0 {
+						t.Fatalf("expected windowEnd == 0 after Reset(nil), got %d", w.d.windowEnd)
+					}
+					w.Reset(&buf)
+				} else {
+					w.Reset(&buf)
+				}
+				if w.d.state.hashOffset < prevOff {
+					wrapped = true
+				}
+				if _, err := w.Write(cur); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(buf.Bytes(), want.Bytes()) {
+					t.Fatalf("cycle %d: output differs from fresh writer (%d vs %d bytes)", i, buf.Len(), want.Len())
+				}
+				got, err := io.ReadAll(NewReaderDict(bytes.NewReader(buf.Bytes()), tc.dict))
+				if err != nil {
+					t.Fatalf("cycle %d: inflate: %v", i, err)
+				}
+				if !bytes.Equal(got, cur) {
+					t.Fatalf("cycle %d: roundtrip mismatch", i)
+				}
+			}
+			if !wrapped {
+				t.Fatal("hashOffset wraparound did not trigger")
+			}
+		})
+	}
+}
+
+func TestDeflateLazyWindowBoundary(t *testing.T) {
+	fillHighBit := func(dst []byte, seed uint32) {
+		x := seed
+		for i := range dst {
+			x ^= x << 13
+			x ^= x >> 17
+			x ^= x << 5
+			dst[i] = byte(x) | 0x80
+		}
+	}
+
+	// Short pattern (< d.nice for all levels 7-9) at exact windowSize boundaries so
+	// findMatch/findMatchGain traverse past i == minIndex without early nice exit.
+	pat := []byte("AbCdEf")
+	filler := make([]byte, 3*windowSize+512)
+	fillHighBit(filler, 0x12345678)
+	copy(filler[0:], pat)
+	copy(filler[windowSize:], pat)
+	copy(filler[2*windowSize:], pat)
+	copy(filler[3*windowSize:], pat)
+
+	// Exactly 2*windowSize bytes with a unique 9-byte match at [2*windowSize-9:] so
+	// fused match-skip hits di == 65529, end == 65533 (di+4 == end), catching any
+	// off-by-one Load64 OOB under -tags=nounsafe.
+	exact2W := make([]byte, 2*windowSize)
+	chunk64 := make([]byte, 64)
+	fillHighBit(chunk64, 0x9e3779b9)
+	for off := 0; off < 2*windowSize-24; off += len(chunk64) {
+		copy(exact2W[off:min(off+len(chunk64), 2*windowSize-24)], chunk64)
+	}
+	fillHighBit(exact2W[2*windowSize-24:], 0x517cc1b7)
+	pat9 := []byte("BOUNDARY9")
+	copy(exact2W[2*windowSize-128:], pat9)
+	copy(exact2W[2*windowSize-9:], pat9)
+
+	// Non-periodic short/medium/max matches to exercise fused match-skip loop tails.
+	tailCases := make([]byte, 0, 2048)
+	tx := uint32(0x85ebca6b)
+	nextByte := func() byte {
+		tx ^= tx << 13
+		tx ^= tx >> 17
+		tx ^= tx << 5
+		return byte(tx)
+	}
+	for _, mlen := range []int{4, 5, 6, 7, 8, 9, 10, 12, 32, 258} {
+		tok := make([]byte, mlen)
+		for i := range tok {
+			tok[i] = nextByte()
+		}
+		tailCases = append(tailCases, tok...)
+		tailCases = append(tailCases, nextByte(), nextByte(), nextByte(), nextByte())
+		tailCases = append(tailCases, tok...)
+	}
+
+	fullDict := make([]byte, windowSize)
+	copy(fullDict, filler[:windowSize])
+
+	cases := []struct {
+		name string
+		data []byte
+		dict []byte
+	}{
+		{"window-exact", filler, nil},
+		{"window-dict", filler[windowSize : windowSize+4096], fullDict},
+		{"exact-2window-skip-oob", exact2W, nil},
+		{"match-skip-tails", tailCases, nil},
+	}
+
+	for _, level := range []int{7, 8, 9} {
+		for _, tc := range cases {
+			t.Run(fmt.Sprintf("L%d/%s", level, tc.name), func(t *testing.T) {
+				var buf bytes.Buffer
+				w, err := NewWriterDict(&buf, level, tc.dict)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := w.Write(tc.data); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				got, err := io.ReadAll(NewReaderDict(bytes.NewReader(buf.Bytes()), tc.dict))
+				if err != nil {
+					t.Fatalf("inflate: %v", err)
+				}
+				if !bytes.Equal(got, tc.data) {
+					t.Fatalf("roundtrip mismatch (got %d, want %d bytes)", len(got), len(tc.data))
+				}
+			})
+		}
+
+		// Verify deflateLazy keeps hashPrev[minIndex&windowMask] intact during
+		// findMatch/findMatchGain when s.index == windowSize (deferred insertion).
+		t.Run(fmt.Sprintf("L%d/deferred-hash-insert", level), func(t *testing.T) {
+			dict := make([]byte, windowSize)
+			fillHighBit(dict, 0x2468ace1)
+			copy(dict[0:], "ABCDxy")
+
+			var buf bytes.Buffer
+			w, err := NewWriterDict(&buf, level, dict)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const longPos = 2000
+			longPat := []byte("ABCD12345678")
+			copy(w.d.window[longPos:], longPat)
+			w.d.state.hashHead[hash4(longPat)] = uint32(w.d.state.hashOffset)
+			w.d.state.hashPrev[0] = uint32(longPos + w.d.state.hashOffset)
+			w.d.state.hashPrev[longPos] = 0
+
+			in := make([]byte, minMatchLength+maxMatchLength+32)
+			fillHighBit(in, 0x13579bdf)
+			copy(in, longPat)
+			if _, err := w.Write(in); err != nil {
+				t.Fatal(err)
+			}
+			w.d.deflateLazy()
+			if w.d.tokens.n == 0 {
+				t.Fatal("expected emitted token")
+			}
+			tok := w.d.tokens.tokens[0]
+			if tok.typ() != matchType || int(tok.length())+3 != len(longPat) || int(tok.offset()&matchOffsetOnlyMask)+1 != windowSize-longPos {
+				t.Fatalf("first token = (typ=%d len=%d off=%d), want match len=%d off=%d",
+					tok.typ(), int(tok.length())+3, int(tok.offset()&matchOffsetOnlyMask)+1, len(longPat), windowSize-longPos)
+			}
+		})
+
+		// Verify the fused match-skip tail loop hashes trailing positions so a
+		// subsequent match starting at the last byte of a 7-byte match is found.
+		t.Run(fmt.Sprintf("L%d/match-skip-tail-hash", level), func(t *testing.T) {
+			data := make([]byte, minMatchLength+maxMatchLength+64)
+			fillHighBit(data, 0x7f4a7c15)
+			tok7 := []byte("tAiL7mX")
+			copy(data[0:], tok7)
+			copy(data[11:], tok7) // matches [0:7]; skip loop hashes 13..16 in 4x, 17 in tail loop
+			copy(data[18:], "0123456789ab")
+			copy(data[38:], data[17:30]) // 13-byte match starting at tail-hashed index 17 (offset 21)
+
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf, level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			w.d.deflateLazy()
+			found := false
+			for _, tok := range w.d.tokens.Slice() {
+				if tok.typ() == matchType && int(tok.length())+3 == 13 && int(tok.offset()&matchOffsetOnlyMask)+1 == 21 {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatal("missing 13-byte match at offset 21 from match-skip tail hash")
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+			if err != nil {
+				t.Fatalf("inflate: %v", err)
+			}
+			if !bytes.Equal(got, data) {
+				t.Fatalf("roundtrip mismatch")
+			}
+		})
+	}
+
+	// Verify findMatch accepts a match strictly longer than prevLength and rejects <= prevLength.
+	for _, level := range []int{7, 8} {
+		t.Run(fmt.Sprintf("L%d/findMatch-prevLength", level), func(t *testing.T) {
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf, level)
+			if err != nil {
+				t.Fatal(err)
+			}
+			copy(w.d.window[0:], "ABCDEX")
+			copy(w.d.window[10:], "ABCDEY")
+			length, offset, ok := w.d.findMatch(10, 0, 16, 4)
+			if !ok || length != 5 || offset != 10 {
+				t.Fatalf("findMatch(prevLength=4) = (%d, %d, %v), want (5, 10, true)", length, offset, ok)
+			}
+			if length, offset, ok = w.d.findMatch(10, 0, 16, 5); ok {
+				t.Fatalf("findMatch(prevLength=5) = (%d, %d, true), want ok=false", length, offset)
+			}
+		})
+	}
 }
 
 func testResetOutput(t *testing.T, name string, newWriter func(w io.Writer) (*Writer, error)) {

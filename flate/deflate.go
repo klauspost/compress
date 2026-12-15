@@ -284,98 +284,132 @@ func (d *compressor) fillWindow(b []byte) {
 	s.index = n
 }
 
-// Try to find a match starting at index whose length is greater than prevSize.
-// We only look at chainCount possibilities before giving up.
-// pos = s.index, prevHead = s.chainHead-s.hashOffset, prevLength=minMatchLength-1, lookahead
-func (d *compressor) findMatch(pos int, prevHead int, lookahead int) (length, offset int, ok bool) {
+// lengthExtraBitsByLen maps (matchLength - baseMatchLength) directly to
+// the number of extra bits for that match length.
+var lengthExtraBitsByLen = func() (t [256]uint8) {
+	for i := range t {
+		t[i] = lengthExtraBits[lengthCodes[i]]
+	}
+	return t
+}()
+
+// findMatch tries to find a match starting at pos whose length is greater than
+// prevLength (used for levels 7-8, where d.chain <= 100).
+// We only look at d.chain possibilities before giving up.
+func (d *compressor) findMatch(pos int, prevHead int, lookahead int, prevLength int) (length, offset int, ok bool) {
 	minMatchLook := min(lookahead, maxMatchLength)
 
-	win := d.window[0 : pos+minMatchLook]
-
-	// We quit when we get a match that's at least nice long
-	nice := min(d.nice, len(win)-pos)
-
-	// If we've got a match that's good enough, only look in 1/4 the chain.
 	tries := d.chain
-	length = minMatchLength - 1
+	length = max(minMatchLength-1, prevLength)
 
-	wEnd := win[pos+length]
-	wPos := win[pos:]
+	winEnd := d.window[length-3:]
+	wEnd32 := le.Load32(winEnd, pos)
 	minIndex := max(pos-windowSize, 0)
-	offset = 0
-
-	// The gain estimate below needs the tables that deflateLazy only
-	// generates when d.chain > 100, so the conditions must match.
-	if d.chain <= 100 {
-		for i := prevHead; tries > 0; tries-- {
-			if wEnd == win[i+length] {
-				n := matchLen(win[i:i+minMatchLook], wPos)
-				if n > length {
-					length = n
-					offset = pos - i
-					ok = true
-					if n >= nice {
-						// The match is good enough that we don't try to find a better one.
-						break
-					}
-					wEnd = win[pos+n]
-				}
-			}
-			if i <= minIndex {
-				// hashPrev[i & windowMask] has already been overwritten, so stop now.
-				break
-			}
-			i = int(d.state.hashPrev[i&windowMask]) - d.state.hashOffset
-			if i < minIndex {
-				break
-			}
-		}
-		return
-	}
-
-	// Minimum gain to accept a match.
-	cGain := int32(4)
-
-	// Some like it higher (CSV), some like it lower (JSON)
-	const baseCost = 3
-	// Base is 4 bytes at with an additional cost.
-	// Matches must be better than this.
 
 	s := d.state
 	hashPrev := &s.hashPrev
 	hashOffset := s.hashOffset
-	litBits := s.litBits[pos : pos+minMatchLook+1]
 
-	for i := prevHead; tries > 0; tries-- {
-		if wEnd == win[i+length] {
-			n := matchLen(win[i:i+minMatchLook], wPos)
-			if n > length {
-				// Calculate gain. Estimate
-				newGain := litBits[n] - litBits[0] - int32(offsetExtraBits[offsetCode(uint32(pos-i))]) - baseCost - int32(lengthExtraBits[lengthCodes[(n-3)&255]])
-
-				if newGain > cGain {
-					length = n
-					offset = pos - i
-					cGain = newGain
-					ok = true
-					if n >= nice {
-						// The match is good enough that we don't try to find a better one.
-						break
-					}
-					wEnd = win[pos+n]
-				}
+	i := prevHead
+	for {
+		for wEnd32 != le.Load32(winEnd, i) {
+			tries--
+			if tries == 0 {
+				return length, offset, offset != 0
+			}
+			i = int(hashPrev[i&windowMask]) - hashOffset
+			if i < minIndex {
+				return length, offset, offset != 0
 			}
 		}
-		if i <= minIndex {
-			// hashPrev[i & windowMask] has already been overwritten, so stop now.
-			break
+		win := d.window[:pos+minMatchLook]
+		n := matchLen(win[i:i+minMatchLook], win[pos:])
+		if n > length {
+			length = n
+			offset = pos - i
+			if n >= d.nice || n >= minMatchLook {
+				// The match is good enough that we don't try to find a better one.
+				return length, offset, true
+			}
+			winEnd = d.window[n-3:]
+			wEnd32 = le.Load32(winEnd, pos)
+		}
+		tries--
+		if tries == 0 {
+			return length, offset, offset != 0
 		}
 		i = int(hashPrev[i&windowMask]) - hashOffset
 		if i < minIndex {
-			break
+			return length, offset, offset != 0
 		}
 	}
-	return
+}
+
+// findMatchGain tries to find a match starting at pos using the literal-bit
+// gain estimate (used for level 9, where d.chain > 100).
+func (d *compressor) findMatchGain(pos int, prevHead int, lookahead int) (length, offset int, ok bool) {
+	minMatchLook := min(lookahead, maxMatchLength)
+
+	tries := d.chain
+	s := d.state
+	// Keep best match in s to avoid stack spills in the inner loop.
+	s.length = minMatchLength - 1
+	s.offset = 0
+
+	winEnd := d.window
+	wEnd32 := le.Load32(winEnd, pos)
+	minIndex := max(pos-windowSize, 0)
+
+	// Some like it higher (CSV), some like it lower (JSON)
+	const baseCost = 3
+	// Base is 4 bytes with an additional cost.
+	// Matches must be better than this.
+
+	hashPrev := &s.hashPrev
+	hashOffset := s.hashOffset
+
+	// Minimum gain to accept a match, with litBits[pos]+baseCost folded in.
+	cGain := int32(4) + s.litBits[pos] + baseCost
+
+	i := prevHead
+	for {
+		for wEnd32 != le.Load32(winEnd, i) {
+			tries--
+			if tries == 0 {
+				return s.length, s.offset, s.offset != 0
+			}
+			i = int(hashPrev[i&windowMask]) - hashOffset
+			if i < minIndex {
+				return s.length, s.offset, s.offset != 0
+			}
+		}
+		win := d.window[:pos+minMatchLook]
+		n := matchLen(win[i:i+minMatchLook], win[pos:])
+		if n > s.length {
+			// Calculate gain. Estimate
+			newGain := s.litBits[pos+n] - int32(offsetExtraBits[offsetCode(uint32(pos-i))&31]) - int32(lengthExtraBitsByLen[uint8(n-3)])
+
+			if newGain > cGain {
+				s.length = n
+				s.offset = pos - i
+				cGain = newGain
+				if n >= d.nice || n >= minMatchLook {
+					// The match is good enough that we don't try to find a better one.
+					return n, pos - i, true
+				}
+				winEnd = d.window[n-3:]
+				wEnd32 = le.Load32(winEnd, pos)
+			}
+		}
+		tries--
+		if tries == 0 {
+			return s.length, s.offset, s.offset != 0
+		}
+		i = int(hashPrev[i&windowMask]) - hashOffset
+		if i < minIndex {
+			return s.length, s.offset, s.offset != 0
+		}
+	}
 }
 
 func (d *compressor) writeStoredBlock(buf []byte) error {
@@ -405,13 +439,20 @@ func bulkHash4(b []byte, dst []uint32) {
 	if len(b) < 4 {
 		return
 	}
-	hb := le.Load32(b, 0)
-
-	dst[0] = hash4u(hb, hashBits)
-	end := len(b) - 4 + 1
-	for i := 1; i < end; i++ {
-		hb = (hb >> 8) | uint32(b[i+3])<<24
-		dst[i] = hash4u(hb, hashBits)
+	end := len(b) - 3
+	dst = dst[:end]
+	i := 0
+	for len(dst) > 4 {
+		v := le.Load64(b, i)
+		dst[0] = hash4u(uint32(v), hashBits)
+		dst[1] = hash4u(uint32(v>>8), hashBits)
+		dst[2] = hash4u(uint32(v>>16), hashBits)
+		dst[3] = hash4u(uint32(v>>24), hashBits)
+		i += 4
+		dst = dst[4:]
+	}
+	for j := range dst {
+		dst[j] = hash4u(le.Load32(b, i+j), hashBits)
 	}
 }
 
@@ -447,7 +488,7 @@ func (d *compressor) deflateLazy() {
 		if d.h == nil {
 			d.h = newHuffmanEncoder(maxFlateBlockTokens)
 		}
-		// Count every byte that findMatch can see, so that no literal ends up
+		// Count every byte that findMatchGain can see, so that no literal ends up
 		// with a zero cost.
 		var tmp [256]uint16
 		toIndex := d.window[s.index:d.windowEnd]
@@ -463,17 +504,18 @@ func (d *compressor) deflateLazy() {
 		d.h.generate(tmp[:], 15)
 
 		// Compute the cumulative cost of encoding the window as literals,
-		// so findMatch can look up the cost of any range in constant time.
+		// so findMatchGain can look up the cost of any range in constant time.
 		if s.litBits == nil {
 			s.litBits = make([]int32, 2*windowSize+1)
 		}
-		codes := d.h.codes[:256]
-		litBits := s.litBits[s.index : d.windowEnd+1]
-		total := int32(0)
+		codes := (*[256]hcode)(d.h.codes)
+		litBits := s.litBits[s.index : s.index+len(toIndex)+1]
 		litBits[0] = 0
-		for i, v := range d.window[s.index:d.windowEnd] {
+		litDst := litBits[1 : len(toIndex)+1]
+		total := int32(0)
+		for i, v := range toIndex {
 			total += int32(codes[v].len())
-			litBits[i+1] = total
+			litDst[i] = total
 		}
 	}
 
@@ -507,13 +549,14 @@ func (d *compressor) deflateLazy() {
 				return
 			}
 		}
-		if s.index < s.maxInsertIndex {
-			// Update the hash
-			hash := hash4(d.window[s.index:])
-			ch := s.hashHead[hash]
+		var hash, ch uint32
+		inserted := s.index < s.maxInsertIndex
+		if inserted {
+			// Look up hash chain before inserting s.index so hashPrev[minIndex&windowMask]
+			// stays intact during findMatch/findMatchGain.
+			hash = hash4u(le.Load32(d.window, s.index), hashBits)
+			ch = s.hashHead[hash]
 			s.chainHead = int(ch)
-			s.hashPrev[s.index&windowMask] = ch
-			s.hashHead[hash] = uint32(s.index + s.hashOffset)
 		}
 		prevLength := s.length
 		prevOffset := s.offset
@@ -522,10 +565,21 @@ func (d *compressor) deflateLazy() {
 		minIndex := max(s.index-windowSize, 0)
 
 		if s.chainHead-s.hashOffset >= minIndex && lookahead > prevLength && prevLength < d.lazy {
-			if newLength, newOffset, ok := d.findMatch(s.index, s.chainHead-s.hashOffset, lookahead); ok {
+			var newLength, newOffset int
+			var ok bool
+			if d.chain <= 100 {
+				newLength, newOffset, ok = d.findMatch(s.index, s.chainHead-s.hashOffset, lookahead, prevLength)
+			} else {
+				newLength, newOffset, ok = d.findMatchGain(s.index, s.chainHead-s.hashOffset, lookahead)
+			}
+			if ok {
 				s.length = newLength
 				s.offset = newOffset
 			}
+		}
+		if inserted {
+			s.hashPrev[s.index&windowMask] = ch
+			s.hashHead[hash&hashMask] = uint32(s.index + s.hashOffset)
 		}
 
 		if prevLength >= minMatchLength && s.length <= prevLength {
@@ -543,9 +597,10 @@ func (d *compressor) deflateLazy() {
 					end += prevIndex
 
 					// Hash at match end.
-					h := hash4(d.window[prevIndex+prevLength:])
+					h := hash4u(le.Load32(d.window, prevIndex+prevLength), hashBits)
 					ch2 := int(s.hashHead[h]) - s.hashOffset - prevLength
-					if prevIndex-ch2 != prevOffset && ch2 > minIndex+checkOff {
+					if prevIndex-ch2 != prevOffset && ch2 > minIndex+checkOff &&
+						le.Load32(d.window, prevIndex+checkOff) == le.Load32(d.window, ch2+checkOff) {
 						length := matchLen(d.window[prevIndex+checkOff:end], d.window[ch2+checkOff:])
 						// It seems like a pure length metric is best.
 						if length > prevLength {
@@ -567,7 +622,7 @@ func (d *compressor) deflateLazy() {
 										}
 										s.index++
 										if s.index < s.maxInsertIndex {
-											h := hash4(d.window[s.index:])
+											h := hash4u(le.Load32(d.window, s.index), hashBits)
 											ch := s.hashHead[h]
 											s.chainHead = int(ch)
 											s.hashPrev[s.index&windowMask] = ch
@@ -635,24 +690,33 @@ func (d *compressor) deflateLazy() {
 			// lookahead, the last two strings are not inserted into the hash
 			// table.
 			newIndex := s.index + prevLength - 1
-			// Calculate missing hashes
 			end := min(newIndex, s.maxInsertIndex)
-			end += minMatchLength - 1
-			startindex := min(s.index+1, s.maxInsertIndex)
-			tocheck := d.window[startindex:end]
-			dstSize := len(tocheck) - minMatchLength + 1
-			if dstSize > 0 {
-				dst := s.hashMatch[:dstSize]
-				bulkHash4(tocheck, dst)
-				var newH uint32
-				for i, val := range dst {
-					di := i + startindex
-					newH = val & hashMask
-					// Get previous value with the same hash.
-					// Our chain should point to the previous value.
-					s.hashPrev[di&windowMask] = s.hashHead[newH]
-					// Set the head of the hash chain to us.
-					s.hashHead[newH] = uint32(di + s.hashOffset)
+			if di := s.index + 1; di < end {
+				win := d.window
+				hashHead := &s.hashHead
+				hashPrev := &s.hashPrev
+				hashOffset := s.hashOffset
+				for di+4 < end {
+					v := le.Load64(win, di)
+					h0 := hash4u(uint32(v), hashBits)
+					h1 := hash4u(uint32(v>>8), hashBits)
+					h2 := hash4u(uint32(v>>16), hashBits)
+					h3 := hash4u(uint32(v>>24), hashBits)
+
+					hashPrev[di&windowMask] = hashHead[h0]
+					hashHead[h0] = uint32(di + hashOffset)
+					hashPrev[(di+1)&windowMask] = hashHead[h1]
+					hashHead[h1] = uint32(di + 1 + hashOffset)
+					hashPrev[(di+2)&windowMask] = hashHead[h2]
+					hashHead[h2] = uint32(di + 2 + hashOffset)
+					hashPrev[(di+3)&windowMask] = hashHead[h3]
+					hashHead[h3] = uint32(di + 3 + hashOffset)
+					di += 4
+				}
+				for ; di < end; di++ {
+					h := hash4u(le.Load32(win, di), hashBits)
+					hashPrev[di&windowMask] = hashHead[h]
+					hashHead[h] = uint32(di + hashOffset)
 				}
 			}
 
@@ -701,7 +765,7 @@ func (d *compressor) deflateLazy() {
 						}
 						// Index...
 						if s.index < s.maxInsertIndex {
-							h := hash4(d.window[s.index:])
+							h := hash4u(le.Load32(d.window, s.index), hashBits)
 							ch := s.hashHead[h]
 							s.chainHead = int(ch)
 							s.hashPrev[s.index&windowMask] = ch
@@ -915,13 +979,12 @@ func (d *compressor) reset(w io.Writer) {
 	default:
 		s := d.state
 		s.chainHead = -1
-		for i := range s.hashHead {
-			s.hashHead[i] = 0
+		s.hashOffset += d.windowEnd + 1
+		if s.hashOffset > maxHashOffset-2*windowSize {
+			clear(s.hashHead[:])
+			clear(s.hashPrev[:])
+			s.hashOffset = 1
 		}
-		for i := range s.hashPrev {
-			s.hashPrev[i] = 0
-		}
-		s.hashOffset = 1
 		s.index, d.windowEnd = 0, 0
 		d.blockStart, d.byteAvailable = 0, false
 		d.tokens.Reset()
