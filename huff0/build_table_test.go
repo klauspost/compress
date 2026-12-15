@@ -288,3 +288,58 @@ func TestBuildCTableMatchesCompress(t *testing.T) {
 		t.Fatalf("compressed payload mismatch: built=%d ref=%d", len(out), len(refData))
 	}
 }
+
+func TestAppendTablePreservesCompressionOutput(t *testing.T) {
+	input := bytes.Repeat([]byte("abracadabra"), 1000)
+	for _, tc := range []struct {
+		name     string
+		compress func([]byte, *Scratch) ([]byte, bool, error)
+	}{
+		{"1X", Compress1X},
+		{"4X", Compress4X},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var enc Scratch
+			var hist [256]uint32
+			for _, b := range input {
+				hist[b]++
+			}
+			if err := enc.BuildCTable(&hist); err != nil {
+				t.Fatal(err)
+			}
+			enc.Reuse = ReusePolicyMust
+			out, reused, err := tc.compress(input, &enc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reused {
+				t.Fatal("expected table reuse")
+			}
+			want := bytes.Clone(out)
+			prefix := []byte("prefix:")
+			dst, err := enc.AppendTable(bytes.Clone(prefix))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(out, want) {
+				t.Fatal("AppendTable changed the compressed output")
+			}
+			if !bytes.HasPrefix(dst, prefix) {
+				t.Fatal("AppendTable changed the destination prefix")
+			}
+			dec, rest, err := ReadTable(dst[len(prefix):], nil)
+			if err != nil || len(rest) != 0 {
+				t.Fatalf("ReadTable: remainder %d, error %v", len(rest), err)
+			}
+			var decoded []byte
+			if tc.name == "1X" {
+				decoded, err = dec.Decoder().Decompress1X(make([]byte, 0, len(input)), out)
+			} else {
+				decoded, err = dec.Decoder().Decompress4X(make([]byte, 0, len(input)), out)
+			}
+			if err != nil || !bytes.Equal(decoded, input) {
+				t.Fatalf("round trip failed: %v", err)
+			}
+		})
+	}
+}
