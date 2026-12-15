@@ -439,13 +439,20 @@ func bulkHash4(b []byte, dst []uint32) {
 	if len(b) < 4 {
 		return
 	}
-	hb := le.Load32(b, 0)
-
-	dst[0] = hash4u(hb, hashBits)
-	end := len(b) - 4 + 1
-	for i := 1; i < end; i++ {
-		hb = (hb >> 8) | uint32(b[i+3])<<24
-		dst[i] = hash4u(hb, hashBits)
+	end := len(b) - 3
+	dst = dst[:end]
+	i := 0
+	for len(dst) > 4 {
+		v := le.Load64(b, i)
+		dst[0] = hash4u(uint32(v), hashBits)
+		dst[1] = hash4u(uint32(v>>8), hashBits)
+		dst[2] = hash4u(uint32(v>>16), hashBits)
+		dst[3] = hash4u(uint32(v>>24), hashBits)
+		i += 4
+		dst = dst[4:]
+	}
+	for j := range dst {
+		dst[j] = hash4u(le.Load32(b, i+j), hashBits)
 	}
 }
 
@@ -683,24 +690,33 @@ func (d *compressor) deflateLazy() {
 			// lookahead, the last two strings are not inserted into the hash
 			// table.
 			newIndex := s.index + prevLength - 1
-			// Calculate missing hashes
 			end := min(newIndex, s.maxInsertIndex)
-			end += minMatchLength - 1
-			startindex := min(s.index+1, s.maxInsertIndex)
-			tocheck := d.window[startindex:end]
-			dstSize := len(tocheck) - minMatchLength + 1
-			if dstSize > 0 {
-				dst := s.hashMatch[:dstSize]
-				bulkHash4(tocheck, dst)
-				var newH uint32
-				for i, val := range dst {
-					di := i + startindex
-					newH = val & hashMask
-					// Get previous value with the same hash.
-					// Our chain should point to the previous value.
-					s.hashPrev[di&windowMask] = s.hashHead[newH]
-					// Set the head of the hash chain to us.
-					s.hashHead[newH] = uint32(di + s.hashOffset)
+			if di := s.index + 1; di < end {
+				win := d.window
+				hashHead := &s.hashHead
+				hashPrev := &s.hashPrev
+				hashOffset := s.hashOffset
+				for di+4 < end {
+					v := le.Load64(win, di)
+					h0 := hash4u(uint32(v), hashBits)
+					h1 := hash4u(uint32(v>>8), hashBits)
+					h2 := hash4u(uint32(v>>16), hashBits)
+					h3 := hash4u(uint32(v>>24), hashBits)
+
+					hashPrev[di&windowMask] = hashHead[h0]
+					hashHead[h0] = uint32(di + hashOffset)
+					hashPrev[(di+1)&windowMask] = hashHead[h1]
+					hashHead[h1] = uint32(di + 1 + hashOffset)
+					hashPrev[(di+2)&windowMask] = hashHead[h2]
+					hashHead[h2] = uint32(di + 2 + hashOffset)
+					hashPrev[(di+3)&windowMask] = hashHead[h3]
+					hashHead[h3] = uint32(di + 3 + hashOffset)
+					di += 4
+				}
+				for ; di < end; di++ {
+					h := hash4u(le.Load32(win, di), hashBits)
+					hashPrev[di&windowMask] = hashHead[h]
+					hashHead[h] = uint32(di + hashOffset)
 				}
 			}
 
@@ -963,13 +979,12 @@ func (d *compressor) reset(w io.Writer) {
 	default:
 		s := d.state
 		s.chainHead = -1
-		for i := range s.hashHead {
-			s.hashHead[i] = 0
+		s.hashOffset += d.windowEnd + 1
+		if s.hashOffset > maxHashOffset-2*windowSize {
+			clear(s.hashHead[:])
+			clear(s.hashPrev[:])
+			s.hashOffset = 1
 		}
-		for i := range s.hashPrev {
-			s.hashPrev[i] = 0
-		}
-		s.hashOffset = 1
 		s.index, d.windowEnd = 0, 0
 		d.blockStart, d.byteAvailable = 0, false
 		d.tokens.Reset()
