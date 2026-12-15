@@ -27,8 +27,9 @@ LZ77+Huffman:
 The first 256 bytes hold 512 4-bit code lengths (even symbol in the low
 nibble, odd in the high). Canonical codes are assigned in (length,
 symbol) order, most-significant bit first. The bit stream follows as
-LE16 words, MSB first, read through a 32-bit register that is refilled
-while fewer than 15 bits remain. Symbols 0..255 are literals. Symbol
+LE16 words, MSB first, read through a 32-bit register that loads the
+next word as soon as fewer than 16 bits remain after a symbol or the
+offset bits; raw length bytes follow the words loaded so far. Symbols 0..255 are literals. Symbol
 256 is end-of-data; mid-stream it decodes as a match of length 3 at
 distance 1 (Microsoft behavior). Symbols 257..511 are matches: the low
 nibble is (length-3), a value of 15 selecting a raw extension byte
@@ -243,18 +244,21 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 	}
 
 	for len(out)-base < decompressed_size {
-		for nbits < 15 {
-			if len(in)-i < 2 {
-				return out[:base], errTruncated
-			}
+		sym := int(table[(bits>>17)&0x7FFF])
+		clen := int(lens[sym])
+		if clen > nbits {
+			return out[:base], errTruncated
+		}
+		bits <<= clen
+		nbits -= clen
+		// Like MS-XCA, load the next word as soon as fewer than 16 bits
+		// remain: raw length bytes are read after it. At the end of the
+		// input, missing bits read as zero and using them is an error.
+		if nbits < 16 && len(in)-i >= 2 {
 			bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
 			i += 2
 			nbits += 16
 		}
-		sym := int(table[(bits>>17)&0x7FFF])
-		clen := int(lens[sym])
-		bits <<= clen
-		nbits -= clen
 
 		if sym < 256 {
 			out = append(out, byte(sym))
@@ -310,19 +314,19 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 			mlen += 3
 		}
 
-		for nbits < hb {
-			if len(in)-i < 2 {
-				return out[:base], errTruncated
-			}
-			bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
-			i += 2
-			nbits += 16
+		if hb > nbits {
+			return out[:base], errTruncated
 		}
 		moff := 0
 		if hb > 0 {
 			moff = int((bits >> (32 - hb)) & (uint32(1)<<hb - 1))
 			bits <<= hb
 			nbits -= hb
+			if nbits < 16 && len(in)-i >= 2 {
+				bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
+				i += 2
+				nbits += 16
+			}
 		}
 		moff += 1 << hb
 
