@@ -244,63 +244,82 @@ func (e *ultraEnc) getMatches(ip, iend int32) int {
 		e.updateTree(curr, iend)
 	}
 	e.nextToUpdate = curr + 1
+	src := e.hist
+	cv := le.Load32(src, ip)
+	if e.next3 < curr {
+		e.updateHash3(curr)
+	}
+	h3 := ultraHash3(cv)
+	i3 := int32(e.hashTable3[h3])
+	e.hashTable3[h3] = uint32(curr)
+	e.next3 = curr + 1
 	bestLength := int32(2)
 	mnum := 0
-	if i3 := e.findHash3(curr); i3 >= max(e.lowLimit, curr-ultraMaxDist) &&
-		(le.Load32(e.hist, ip)^le.Load32(e.hist, i3-e.cur))&0xffffff == 0 {
-		if ml := ultraCount(e.hist, ip, i3-e.cur, min(iend, ip+maxMatchLength)); ml >= 3 {
+	if i3 >= max(e.lowLimit, curr-ultraMaxDist) {
+		m3 := i3 - e.cur
+		if diff32 := cv ^ le.Load32(src, m3); diff32&0xffffff == 0 {
+			var ml int32
+			if diff32 != 0 {
+				ml = 3
+			} else {
+				ml = 4 + ultraCount(src, ip+4, m3+4, min(iend, ip+maxMatchLength))
+			}
 			bestLength = ml
 			e.matches[0] = ultraEntry(ml, uint32(curr-i3))
 			mnum = 1
 		}
 	}
-	return e.btInsert(ip, iend, true, mnum, bestLength)
+	return e.btInsert(ip, iend, cv, mnum, bestLength)
 }
 
 // updateTree inserts the positions from nextToUpdate up to target (excluded)
 // into the tree, comparing no further than iend.
 func (e *ultraEnc) updateTree(target, iend int32) {
 	for idx := e.nextToUpdate; idx < target; idx++ {
-		e.btInsert(idx-e.cur, iend, false, 0, 0)
+		e.btInsertSkip(idx-e.cur, iend)
 	}
 	e.nextToUpdate = target
 }
 
 // btInsert makes the position at index ip the root of its tree, comparing
 // up to the maximum match length and no further than iend.
-// With record, the matches longer than bestLength are appended to
-// e.matches from mnum on, and their new number is returned.
-func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength int32) int {
+// Matches longer than bestLength are appended to e.matches from mnum on,
+// and their new number is returned.
+func (e *ultraEnc) btInsert(ip, iend int32, cv uint32, mnum int, bestLength int32) int {
 	cur := e.cur
 	curr := cur + ip
 	src := e.hist
 	bt := &e.bt
-	limit := min(iend, ip+maxMatchLength)
-	h := ultraHash4(le.Load32(src, ip))
+	ipi := int(ip)
+	maxLen := min(int(iend-ip), maxMatchLength)
+	h := ultraHash4(cv)
 	matchIndex := int32(e.hashTable[h])
 	e.hashTable[h] = uint32(curr)
 	windowLow := max(e.lowLimit, curr-ultraMaxDist)
 	node := &bt[uint32(curr)&ultraBtMask]
 	smallerP, largerP := &node[0], &node[1]
-	var cs, cl int32
+	var cs, cl int
+	bestLen := int(bestLength)
 	for n := ultraDepth; n > 0 && matchIndex >= windowLow; n-- {
 		next := &bt[uint32(matchIndex)&ultraBtMask]
-		m := matchIndex - cur
+		m := int(matchIndex - cur)
 		// Bytes before min(cs, cl) are known to match.
 		ml := min(cs, cl)
-		if n, ok := ultraCount8(src, ip+ml, m+ml, limit); ok {
-			ml += n
-		} else {
-			ml += ultraCount(src, ip+ml, m+ml, limit)
+		for ml+8 <= maxLen {
+			if diff := le.Load64(src, ipi+ml) ^ le.Load64(src, m+ml); diff != 0 {
+				ml += bits.TrailingZeros64(diff) >> 3
+				goto mismatch
+			}
+			ml += 8
 		}
-		if ml > bestLength {
-			bestLength = ml
-			if record {
-				e.matches[mnum] = ultraEntry(ml, uint32(curr-matchIndex))
+		for ml < maxLen && le.Load8(src, m+ml) == le.Load8(src, ipi+ml) {
+			ml++
+		}
+		if ml == maxLen {
+			if ml > bestLen {
+				e.matches[mnum] = ultraEntry(int32(ml), uint32(curr-matchIndex))
 				mnum++
 			}
-		}
-		if ip+ml == limit {
 			if ml == maxMatchLength {
 				// The node equals the new one as far as any search compares,
 				// so the new one takes its place and children.
@@ -312,7 +331,14 @@ func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength in
 			}
 			return mnum
 		}
-		if src[m+ml] < src[ip+ml] {
+
+	mismatch:
+		if ml > bestLen {
+			bestLen = ml
+			e.matches[mnum] = ultraEntry(int32(ml), uint32(curr-matchIndex))
+			mnum++
+		}
+		if le.Load8(src, m+ml) < le.Load8(src, ipi+ml) {
 			*smallerP = uint32(matchIndex)
 			cs = ml
 			smallerP = &next[1]
@@ -328,9 +354,65 @@ func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength in
 	return mnum
 }
 
-// findHash3 inserts positions up to curr into the 3-byte hash table
-// and returns the latest earlier position with the hash of curr.
-func (e *ultraEnc) findHash3(curr int32) int32 {
+// btInsertSkip inserts the position at index ip into its tree without
+// recording matches.
+func (e *ultraEnc) btInsertSkip(ip, iend int32) {
+	cur := e.cur
+	curr := cur + ip
+	src := e.hist
+	bt := &e.bt
+	ipi := int(ip)
+	maxLen := min(int(iend-ip), maxMatchLength)
+	h := ultraHash4(le.Load32(src, ipi))
+	matchIndex := int32(e.hashTable[h])
+	e.hashTable[h] = uint32(curr)
+	windowLow := max(e.lowLimit, curr-ultraMaxDist)
+	node := &bt[uint32(curr)&ultraBtMask]
+	smallerP, largerP := &node[0], &node[1]
+	var cs, cl int
+	for n := ultraDepth; n > 0 && matchIndex >= windowLow; n-- {
+		next := &bt[uint32(matchIndex)&ultraBtMask]
+		m := int(matchIndex - cur)
+		ml := min(cs, cl)
+		for ml+8 <= maxLen {
+			if diff := le.Load64(src, ipi+ml) ^ le.Load64(src, m+ml); diff != 0 {
+				ml += bits.TrailingZeros64(diff) >> 3
+				goto mismatch
+			}
+			ml += 8
+		}
+		for ml < maxLen && le.Load8(src, m+ml) == le.Load8(src, ipi+ml) {
+			ml++
+		}
+		if ml == maxLen {
+			if ml == maxMatchLength {
+				*smallerP, *largerP = next[0], next[1]
+			} else {
+				*smallerP, *largerP = 0, 0
+			}
+			return
+		}
+
+	mismatch:
+		if le.Load8(src, m+ml) < le.Load8(src, ipi+ml) {
+			*smallerP = uint32(matchIndex)
+			cs = ml
+			smallerP = &next[1]
+			matchIndex = int32(next[1])
+		} else {
+			*largerP = uint32(matchIndex)
+			cl = ml
+			largerP = &next[0]
+			matchIndex = int32(next[0])
+		}
+	}
+	*smallerP, *largerP = 0, 0
+}
+
+// updateHash3 inserts positions up to curr (excluded) into the 3-byte hash table.
+//
+//go:noinline
+func (e *ultraEnc) updateHash3(curr int32) {
 	src := e.hist
 	cur := e.cur
 	t := &e.hashTable3
@@ -338,7 +420,6 @@ func (e *ultraEnc) findHash3(curr int32) int32 {
 		t[ultraHash3(le.Load32(src, idx-cur))] = uint32(idx)
 	}
 	e.next3 = curr
-	return int32(t[ultraHash3(le.Load32(src, curr-cur))])
 }
 
 func ultraHash4(u uint32) uint32 {
@@ -350,23 +431,12 @@ func ultraHash3(u uint32) uint32 {
 }
 
 // ultraCount returns the length of the common prefix of src[a:end] and src[b:].
-// It requires b < a < end <= len(src).
+// It requires b < a <= end <= len(src).
 func ultraCount(src []byte, a, b, end int32) int32 {
 	if debugDeflate && (b < 0 || b >= a || a > end || int(end) > len(src)) {
 		panic(fmt.Sprintf("ultraCount: a %d, b %d, end %d, len %d", a, b, end, len(src)))
 	}
 	return int32(matchLen(src[a:end], src[b:]))
-}
-
-// ultraCount8 is the inlinable fast path of ultraCount.
-// It reports false when the first 8 bytes match or end is closer.
-func ultraCount8(src []byte, a, b, end int32) (int32, bool) {
-	if a+8 <= end {
-		if diff := le.Load64(src, a) ^ le.Load64(src, b); diff != 0 {
-			return int32(bits.TrailingZeros64(diff) >> 3), true
-		}
-	}
-	return 0, false
 }
 
 // parseRegion parses hist[start:end] and writes it as blocks.

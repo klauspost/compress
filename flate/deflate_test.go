@@ -841,6 +841,99 @@ func TestUltraDPMatch(t *testing.T) {
 	}
 }
 
+func TestUltraBoundarySizes(t *testing.T) {
+	// Deterministic pattern with short repeats at [0:16] (so lengths 7..16 hit
+	// btInsert's 8-byte loop and byte tail at the buffer end), a unique 16-byte
+	// tag repeated at distance ultraMaxDist (32767), and another at distance
+	// maxMatchOffset (32768, out of window).
+	const (
+		tag32767Pos = 16
+		tag32768Pos = 32
+		maxSize     = tag32768Pos + maxMatchOffset + 16
+	)
+	pattern := make([]byte, maxSize)
+	rng := rand.New(rand.NewSource(7))
+	for i := range pattern {
+		pattern[i] = byte('e' + rng.Intn(4))
+	}
+	copy(pattern[0:16], "abababababababac")
+	copy(pattern[tag32767Pos:], "ABCDEFGHIJKLMNOP")
+	copy(pattern[tag32767Pos+ultraMaxDist:], "ABCDEFGHIJKLMNOP")
+	copy(pattern[tag32768Pos:], "0123456789QRSTUV")
+	copy(pattern[tag32768Pos+maxMatchOffset:], "0123456789QRSTUV")
+
+	for _, n := range []int{7, 8, 9, 12, 16} {
+		e := newUltraEnc()
+		e.hist = append(e.hist[:0], pattern[:n]...)
+		e.findMatches(0, int32(n), int32(n))
+		total := 0
+		for _, h := range e.hdr {
+			total += int(e.cache[h])
+		}
+		if total == 0 {
+			t.Fatalf("len=%d produced no matches", n)
+		}
+	}
+
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], pattern...)
+	if got := e.findMatches(0, int32(len(pattern)), int32(len(pattern))); got != int32(len(pattern)) {
+		t.Fatalf("findMatches = %d, want %d", got, len(pattern))
+	}
+	hAtMax := e.hdr[tag32767Pos+ultraMaxDist]
+	if cnt := e.cache[hAtMax]; cnt == 0 {
+		t.Fatalf("expected match at distance ultraMaxDist (%d), got none", ultraMaxDist)
+	} else {
+		m := e.cache[hAtMax-1]
+		if gotLen, gotDist := int(m>>16&0x1ff), int(m&0x7fff); gotLen != 16 || gotDist != ultraMaxDist {
+			t.Fatalf("match at ultraMaxDist = (len=%d, dist=%d), want (16, %d)", gotLen, gotDist, ultraMaxDist)
+		}
+	}
+	if cnt := e.cache[e.hdr[tag32768Pos+maxMatchOffset]]; cnt != 0 {
+		t.Fatalf("unexpected match at distance maxMatchOffset (%d): count=%d", maxMatchOffset, cnt)
+	}
+
+	sizes := []int{
+		0, 1, 3, 4, 7, 8, 9, 12, 16,
+		ultraMaxDist, maxMatchOffset, maxMatchOffset + 1,
+		tag32767Pos + ultraMaxDist + 4, tag32767Pos + ultraMaxDist + 16,
+		tag32768Pos + maxMatchOffset + 4, tag32768Pos + maxMatchOffset + 16,
+	}
+	for _, n := range sizes {
+		t.Run(fmt.Sprintf("len=%d", n), func(t *testing.T) {
+			in := pattern[:n]
+			var first []byte
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf, UltraCompression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for round := range 2 {
+				buf.Reset()
+				w.Reset(&buf)
+				if _, err := w.Write(in); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if round == 0 {
+					first = append([]byte(nil), buf.Bytes()...)
+				} else if !bytes.Equal(first, buf.Bytes()) {
+					t.Fatalf("non-deterministic output after Reset")
+				}
+				got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, in) {
+					t.Fatalf("round-trip mismatch for len=%d", n)
+				}
+			}
+		})
+	}
+}
+
 // TestSmallFlushKeepsHistory checks that a block too small to compress does not
 // discard the match history, so data written after it, up to Close, can still
 // be matched against data written before it.
