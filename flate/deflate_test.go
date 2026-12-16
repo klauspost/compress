@@ -934,6 +934,43 @@ func TestUltraBoundarySizes(t *testing.T) {
 	}
 }
 
+func TestUltraCacheLimit(t *testing.T) {
+	// Binary alphabet produces many increasing-length matches per position without
+	// hitting ultraNice (258), cutting a 512 KiB region short at ultraCacheLimit.
+	rng := rand.New(rand.NewSource(11))
+	in := make([]byte, ultraChunk)
+	for i := range in {
+		in[i] = byte('a' + rng.Intn(2))
+	}
+
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], in...)
+	rend := e.findMatches(0, int32(len(in)), int32(len(in)))
+	if rend >= int32(len(in)) || len(e.cache) < ultraCacheLimit {
+		t.Fatalf("expected cache limit cut: rend=%d/%d, len(cache)=%d (limit=%d)", rend, len(in), len(e.cache), ultraCacheLimit)
+	}
+
+	stream := in[:min(len(in), int(rend)+1024)]
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(stream); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, stream) {
+		t.Fatal("round-trip mismatch")
+	}
+}
+
 // TestSmallFlushKeepsHistory checks that a block too small to compress does not
 // discard the match history, so data written after it, up to Close, can still
 // be matched against data written before it.
