@@ -7,8 +7,10 @@ package flate
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"reflect"
@@ -982,6 +984,168 @@ func TestUltraCacheLimit(t *testing.T) {
 	}
 	if !bytes.Equal(got, stream) {
 		t.Fatal("round-trip mismatch")
+	}
+
+	// Incompressible input should not pre-allocate 4x the region size for cache.
+	randIn := make([]byte, 2*ultraChunk)
+	rng.Read(randIn)
+	rw, err := NewWriter(io.Discard, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Write(randIn); err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const maxRandCap = ultraChunk + ultraChunk/16 + 2048
+	if got := cap(rw.d.ultra.cache); got > maxRandCap {
+		t.Fatalf("incompressible cap(cache) = %d (len=%d), want <= %d", got, len(rw.d.ultra.cache), maxRandCap)
+	}
+}
+
+func TestUltraLog2(t *testing.T) {
+	if got := ultraLog2(1); got != 0 {
+		t.Fatalf("ultraLog2(1) = %d, want 0", got)
+	}
+	for k := range 32 {
+		v := uint32(1) << k
+		if got, want := ultraLog2(v), uint64(k)<<16; got != want {
+			t.Fatalf("ultraLog2(1<<%d) = %d, want %d", k, got, want)
+		}
+	}
+
+	const maxErr = 2.5e-5
+	check := func(v uint32) {
+		got := float64(ultraLog2(v)) / (1 << 16)
+		if err := math.Abs(got - math.Log2(float64(v))); err > maxErr {
+			t.Fatalf("ultraLog2(%d) error = %g bits, want <= %g", v, err, maxErr)
+		}
+	}
+	var prev uint64
+	for v := uint32(1); v <= 4096; v++ {
+		u := ultraLog2(v)
+		if u < prev {
+			t.Fatalf("ultraLog2 not monotonic at %d: %d < %d", v, u, prev)
+		}
+		prev = u
+		check(v)
+	}
+	for k := uint(9); k < 32; k++ {
+		base := uint32(1) << k
+		for _, dv := range []int32{-2, -1, 0, 1, 2} {
+			v := uint32(int64(base) + int64(dv))
+			check(v)
+			if v < math.MaxUint32 && ultraLog2(v+1) < ultraLog2(v) {
+				t.Fatalf("ultraLog2 not monotonic at %d", v+1)
+			}
+		}
+		// Segment midpoint up to 1<<24.
+		if k <= 24 {
+			check(base + base/2 + 1)
+		}
+	}
+	check(math.MaxUint32)
+
+	if ultraFLog2[0] != 0 || ultraFLog2[1] != 0 {
+		t.Fatalf("ultraFLog2[0..1] = %v, want [0 0]", ultraFLog2[:2])
+	}
+	for i := 1; i < len(ultraFLog2); i++ {
+		want := uint32(math.Round(float64(i) * math.Log2(float64(i)) * (1 << 16)))
+		if ultraFLog2[i] != want {
+			t.Fatalf("ultraFLog2[%d] = %d, want %d", i, ultraFLog2[i], want)
+		}
+	}
+}
+
+func TestUltraDeterminism(t *testing.T) {
+	// Deterministic multi-regime input exercising block splitting, estimate
+	// with symbol frequencies both < 1024 and >= 1024, and stored-block choice.
+	rng := rand.New(rand.NewSource(42))
+	var in []byte
+	// Skewed low-alphabet section (dominant symbols with f >= 1024).
+	for range 24 << 10 {
+		if rng.Intn(32) == 0 {
+			in = append(in, byte(rng.Intn(64)))
+		} else {
+			in = append(in, byte('a'+rng.Intn(4)))
+		}
+	}
+	// Structured repetitive text (mix of literals and matches).
+	vocab := []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "0123456789", ", "}
+	for len(in) < 48<<10 {
+		in = append(in, vocab[rng.Intn(len(vocab))]...)
+	}
+	in = in[:48<<10]
+	// Incompressible section (exercises stored() winning in estimate).
+	randPart := make([]byte, 24<<10)
+	rng.Read(randPart)
+	in = append(in, randPart...)
+	// Distinct skewed alphabet (forces another block split).
+	for range 24 << 10 {
+		in = append(in, byte('A'+rng.Intn(6)))
+	}
+
+	// Prove splitBlocks exercises multiple blocks, f < 1024, f >= 1024, and stored().
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], in...)
+	rend := e.findMatches(0, int32(len(in)), int32(len(in)))
+	e.cost = make([]uint32, rend+1)
+	e.choice = make([]uint32, rend)
+	e.src = e.hist[:rend]
+	e.defaultCosts()
+	for range ultraSplitPasses {
+		e.dp(0, rend, &e.costs, true)
+		e.countFreqs(0, rend)
+		e.buildCodes(&e.costs)
+	}
+	ends := e.splitBlocks(rend)
+	if len(ends) < 3 {
+		t.Fatalf("expected >= 3 blocks, got %d", len(ends))
+	}
+	var sawSmall, sawLarge, sawStored bool
+	last := len(e.unitPos) - 1
+	pb := e.pre[last*ultraSyms : (last+1)*ultraSyms]
+	for _, f := range pb {
+		if f > 0 && f < uint32(len(ultraFLog2)) {
+			sawSmall = true
+		}
+		if f >= uint32(len(ultraFLog2)) {
+			sawLarge = true
+		}
+	}
+	for u := range last {
+		if e.estimate(u, u+1) == int64(e.stored(u, u+1))<<16 {
+			sawStored = true
+			break
+		}
+	}
+	if !sawSmall || !sawLarge || !sawStored {
+		t.Fatalf("missing paths: sawSmall=%v sawLarge=%v sawStored=%v", sawSmall, sawLarge, sawStored)
+	}
+
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(in); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, in) {
+		t.Fatal("round-trip mismatch")
+	}
+	const wantSHA256 = "eddafa18183c70c0e0ba8b3da6488dde1f68ca5e462d6ea229c3a40517665a22"
+	if sum := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes())); sum != wantSHA256 {
+		t.Fatalf("level 10 sha256 = %s (len=%d), want %s", sum, buf.Len(), wantSHA256)
 	}
 }
 

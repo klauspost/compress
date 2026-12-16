@@ -220,7 +220,8 @@ func (e *ultraEnc) findMatches(start, to, iend int32) int32 {
 	ip := start
 	for ip < to && len(cache) < ultraCacheLimit {
 		if cap(cache)-len(cache) < ultraMaxStep {
-			newCap := max(cap(cache)*2, int(to-start)*4+ultraMaxStep, 4096)
+			span := int(to - start)
+			newCap := max(cap(cache)+cap(cache)>>1, span+span>>5+ultraMaxStep, 4096)
 			newCap = min(newCap, ultraCacheLimit+ultraMaxStep)
 			nc := make([]uint32, len(cache), newCap)
 			copy(nc, cache)
@@ -844,12 +845,30 @@ func (e *ultraEnc) countFreqs(bs, be int32) {
 
 const ultraSyms = literalCount + offsetCodeCount
 
-var ultraFLog2 [1024]float64
+// ultraLog2Tab[i] is log2(1+i/256) in 16.16 fixed point, rounded.
+var ultraLog2Tab [257]uint32
+
+// ultraFLog2[i] is i*log2(i) in 16.16 fixed point, rounded.
+var ultraFLog2 [1024]uint32
 
 func init() {
-	for i := 1; i < len(ultraFLog2); i++ {
-		ultraFLog2[i] = float64(i) * float64(mFastLog2(float32(i)))
+	for i := range ultraLog2Tab {
+		ultraLog2Tab[i] = uint32(math.Round(math.Log2(1+float64(i)/256) * (1 << 16)))
 	}
+	for i := 1; i < len(ultraFLog2); i++ {
+		ultraFLog2[i] = uint32(math.Round(float64(i) * math.Log2(float64(i)) * (1 << 16)))
+	}
+}
+
+// ultraLog2 returns log2(v) in 16.16 fixed point, for v > 0.
+func ultraLog2(v uint32) uint64 {
+	k := bits.Len32(v) - 9
+	if k <= 0 {
+		return uint64(8+k)<<16 + uint64(ultraLog2Tab[v<<-k-256])
+	}
+	m, frac := v>>k-256, uint64(v&(1<<k-1))
+	lo, hi := uint64(ultraLog2Tab[m]), uint64(ultraLog2Tab[m+1])
+	return uint64(8+k)<<16 + lo + (hi-lo)*frac>>k
 }
 
 // splitBlocks returns the ends of the blocks the region parse in e.choice
@@ -932,32 +951,32 @@ func (e *ultraEnc) stored(a, b int) int {
 	return 8*n + 40*((n+maxStoreBlockSize-1)/maxStoreBlockSize)
 }
 
-// estimate returns the approximate size in bits of units a to b as one block.
-func (e *ultraEnc) estimate(a, b int) float64 {
+// estimate returns the approximate size in 16.16 fixed-point bits of units a to b as one block.
+func (e *ultraEnc) estimate(a, b int) int64 {
 	pa := e.pre[a*ultraSyms : (a+1)*ultraSyms]
 	pb := e.pre[b*ultraSyms : (b+1)*ultraSyms]
 	_ = pa[ultraSyms-1]
 	_ = pb[ultraSyms-1]
-	var bits float64
+	var bits int64
 	used := 0
 	var total uint32
-	var sum float64
+	var sum int64
 	for s := range literalCount {
 		if f := pb[s] - pa[s]; f > 0 {
 			total += f
 			if f < uint32(len(ultraFLog2)) {
-				sum += ultraFLog2[f]
+				sum += int64(ultraFLog2[f])
 			} else {
-				sum += float64(f) * float64(mFastLog2(float32(f)))
+				sum += int64(f) * int64(ultraLog2(f))
 			}
 			used++
 		}
 	}
 	if total > 0 {
 		if total < uint32(len(ultraFLog2)) {
-			bits += ultraFLog2[total] - sum
+			bits += int64(ultraFLog2[total]) - sum
 		} else {
-			bits += float64(total)*float64(mFastLog2(float32(total))) - sum
+			bits += int64(total)*int64(ultraLog2(total)) - sum
 		}
 	}
 	total = 0
@@ -966,23 +985,23 @@ func (e *ultraEnc) estimate(a, b int) float64 {
 		if f := pb[s] - pa[s]; f > 0 {
 			total += f
 			if f < uint32(len(ultraFLog2)) {
-				sum += ultraFLog2[f]
+				sum += int64(ultraFLog2[f])
 			} else {
-				sum += float64(f) * float64(mFastLog2(float32(f)))
+				sum += int64(f) * int64(ultraLog2(f))
 			}
 			used++
 		}
 	}
 	if total > 0 {
 		if total < uint32(len(ultraFLog2)) {
-			bits += ultraFLog2[total] - sum
+			bits += int64(ultraFLog2[total]) - sum
 		} else {
-			bits += float64(total)*float64(mFastLog2(float32(total))) - sum
+			bits += int64(total)*int64(ultraLog2(total)) - sum
 		}
 	}
 	extra := e.unitExtra[b] - e.unitExtra[a]
-	bits += ultraHeaderBase + ultraHeaderPerSym*float64(used) + float64(extra)
-	return min(bits, float64(e.stored(a, b)))
+	bits += (int64(ultraHeaderBase) + int64(ultraHeaderPerSym*used) + int64(extra)) << 16
+	return min(bits, int64(e.stored(a, b))<<16)
 }
 
 // exact returns the size in bits of units a to b as one dynamic or stored block.
