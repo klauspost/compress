@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 
 	"github.com/klauspost/compress/internal/le"
 )
@@ -655,8 +656,7 @@ func ultraDPMatchFull(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts
 	// litBest is at least ultraBit (16), so litBest-1 never underflows.
 	bestMatch := litBest - 1
 	bc := uint32(0)
-	for k := len(ms) - 1; k >= 0; k-- {
-		m := ms[k]
+	for k, m := range slices.Backward(ms) {
 		x := m &^ (0x1ff << 16)
 		if oc := c.off[(x>>25)&31]; oc < o {
 			o, d = oc, x
@@ -665,9 +665,9 @@ func ultraDPMatchFull(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts
 			continue
 		}
 		hi := uint(m >> 16 & 0x1ff)
-		// BCE hint; matches never exceed maxMatchLength.
+		// BCE hint; matches never exceed maxMatchLength (continue avoids early-exit state).
 		if hi > maxMatchLength {
-			break
+			continue
 		}
 		lo := uint(baseMatchLength)
 		if k > 0 {
@@ -715,8 +715,7 @@ func ultraDPMatchRegion(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCos
 	o, d := uint32(math.MaxUint32), uint32(0)
 	bestMatch := litBest - 1
 	bc := uint32(0)
-	for k := len(ms) - 1; k >= 0; k-- {
-		m := ms[k]
+	for k, m := range slices.Backward(ms) {
 		x := m &^ (0x1ff << 16)
 		if oc := c.off[(x>>25)&31]; oc < o {
 			o, d = oc, x
@@ -725,9 +724,9 @@ func ultraDPMatchRegion(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCos
 			continue
 		}
 		hi := uint(m >> 16 & 0x1ff)
-		// BCE hint; matches never exceed maxMatchLength.
+		// BCE hint; matches never exceed maxMatchLength (continue avoids early-exit state).
 		if hi > maxMatchLength {
-			break
+			continue
 		}
 		lo := uint(baseMatchLength)
 		if k > 0 {
@@ -779,8 +778,7 @@ func ultraDPMatch(ms, ci []uint32, c *ultraCosts, span int32, litBest uint32) (u
 	// litBest is at least ultraBit (16), so litBest-1 never underflows.
 	bestMatch := litBest - 1
 	bc := uint32(0)
-	for k := len(ms) - 1; k >= 0; k-- {
-		m := ms[k]
+	for k, m := range slices.Backward(ms) {
 		x := m &^ (0x1ff << 16)
 		if oc := c.off[(x>>25)&31]; oc < o {
 			o, d = oc, x
