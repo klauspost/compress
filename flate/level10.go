@@ -383,7 +383,7 @@ func (e *ultraEnc) parseRegion(w *huffmanBitWriter, start, end int32) {
 	if e.defaultCosts() < n>>ultraFewShift || n < ultraSmall {
 		// Hardly anything matches, or the region is small,
 		// so more passes would not pay. Splitting still finds what to store.
-		e.dp(0, n, &e.costs, maxMatchLength)
+		e.dp(0, n, &e.costs, false)
 		bs := int32(0)
 		for _, be := range e.splitBlocks(n) {
 			e.emit(w, bs, be)
@@ -393,7 +393,7 @@ func (e *ultraEnc) parseRegion(w *huffmanBitWriter, start, end int32) {
 	}
 	// Parse the region with one code to find where its statistics change.
 	for range ultraSplitPasses {
-		e.dp(0, n, &e.costs, ultraRegionSpan)
+		e.dp(0, n, &e.costs, true)
 		e.countFreqs(0, n)
 		e.buildCodes(&e.costs)
 	}
@@ -413,7 +413,7 @@ func (e *ultraEnc) parseBlock(w *huffmanBitWriter, bs, be int32) {
 	var next ultraCosts
 	choice := e.choice[bs:be]
 	for range ultraPasses {
-		e.dp(bs, be, &e.costs, maxMatchLength)
+		e.dp(bs, be, &e.costs, false)
 		e.countFreqs(bs, be)
 		b := e.buildCodes(&next)
 		if b >= bestBits {
@@ -480,61 +480,256 @@ func (e *ultraEnc) defaultCosts() (matched int32) {
 }
 
 // dp finds the cheapest parse of src[bs:be] under c, from the end backwards.
-// Matches are cut at be.
-func (e *ultraEnc) dp(bs, be int32, c *ultraCosts, span int32) {
+// When region is true, match lengths are clamped to ultraRegionSpan below each
+// match's longest length. Matches are cut at be.
+func (e *ultraEnc) dp(bs, be int32, c *ultraCosts, region bool) {
+	span := int32(maxMatchLength)
+	if region {
+		span = ultraRegionSpan
+	}
 	cost := e.cost[:be+1]
 	choice := e.choice[:be]
 	src := e.src[:be]
-	cache := e.cache
-	hdr := e.hdr[:be]
-	// Cheapest offset cost and its distance among the matches from each on.
-	var om, od [maxMatchLength]uint32
 	cost[be] = 0
-	for i := be - 1; i >= bs; i-- {
-		h := hdr[i]
+	if bs >= be {
+		return
+	}
+	h := e.hdr[be-1]
+	cache := e.cache[:h+1]
+	nextCost := uint32(0)
+	tailStart := max(bs, be-maxMatchLength+1)
+	for i := be - 1; i >= tailStart; i-- {
 		cnt := int32(cache[h])
-		best := cost[i+1] + c.lit[src[i]]
+		best := nextCost + c.lit[src[i]]
 		bc := uint32(0)
-		if cnt > 0 {
-			ms := cache[h-cnt : h]
-			o, d := uint32(math.MaxUint32), uint32(0)
-			for k := cnt - 1; k >= 0; k-- {
-				x := ms[k] &^ (0x1ff << 16)
-				if oc := c.off[x>>25]; oc < o {
-					o, d = oc, x
-				}
-				om[k], od[k] = o, d
-			}
-			limit := be - i
-			l := int32(baseMatchLength)
-			ci := cost[i:]
-			for k, m := range ms {
-				ml := min(int32(m>>16&0x1ff), limit)
-				if l > ml {
-					continue
-				}
-				// Region passes only try the longest lengths of each match.
-				l = max(l, ml-span)
-				lcs := c.length[l : ml+1]
-				cs := ci[l : ml+1]
-				cs = cs[:len(lcs)]
-				// The cheapest length; the shortest one on ties.
-				mc, mj := uint32(math.MaxUint32), 0
-				for j, lv := range lcs {
-					if t := lv + cs[j]; t < mc {
-						mc, mj = t, j
-					}
-				}
-				if t := om[k] + mc; t < best {
-					best = t
-					bc = uint32(l+int32(mj))<<16 | od[k]
-				}
-				l = ml + 1
-			}
+		start := h - cnt
+		h = start - 1
+		if maxLen := be - i; cnt > 0 && maxLen >= baseMatchLength {
+			best, bc = ultraDPMatch(cache[start:start+cnt], cost[i:i+maxLen+1], c, span, best)
 		}
 		cost[i] = best
 		choice[i] = bc
+		nextCost = best
 	}
+	if tailStart <= bs {
+		return
+	}
+	if !region {
+		for i := tailStart - 1; i >= bs; i-- {
+			cnt := int32(cache[h])
+			best := nextCost + c.lit[src[i]]
+			if cnt == 0 {
+				h--
+				cost[i] = best
+				choice[i] = 0
+				nextCost = best
+				continue
+			}
+			start := h - cnt
+			h = start - 1
+			best, bc := ultraDPMatchFull(cache[start:start+cnt], (*[maxMatchLength + 1]uint32)(cost[i:i+maxMatchLength+1]), c, best)
+			cost[i] = best
+			choice[i] = bc
+			nextCost = best
+		}
+		return
+	}
+	for i := tailStart - 1; i >= bs; i-- {
+		cnt := int32(cache[h])
+		best := nextCost + c.lit[src[i]]
+		if cnt == 0 {
+			h--
+			cost[i] = best
+			choice[i] = 0
+			nextCost = best
+			continue
+		}
+		start := h - cnt
+		h = start - 1
+		best, bc := ultraDPMatchRegion(cache[start:start+cnt], (*[maxMatchLength + 1]uint32)(cost[i:i+maxMatchLength+1]), c, best)
+		cost[i] = best
+		choice[i] = bc
+		nextCost = best
+	}
+}
+
+// ultraDPMatchFull evaluates matches at a position with at least maxMatchLength
+// bytes remaining and unclamped span. Kept separate from ultraDPMatchRegion to
+// avoid the per-bucket span check and extra register pressure in the inner DP.
+func ultraDPMatchFull(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts, litBest uint32) (uint32, uint32) {
+	_ = ci[maxMatchLength]
+	_ = c.off[31]
+	lenTab := &c.length
+	o, d := uint32(math.MaxUint32), uint32(0)
+	// Literal wins ties over matches; shorter match wins ties over longer.
+	// litBest is at least ultraBit (16), so litBest-1 never underflows.
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k := len(ms) - 1; k >= 0; k-- {
+		m := ms[k]
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		if o > bestMatch {
+			continue
+		}
+		hi := uint(m >> 16 & 0x1ff)
+		// BCE hint; matches never exceed maxMatchLength.
+		if hi > maxMatchLength {
+			break
+		}
+		lo := uint(baseMatchLength)
+		if k > 0 {
+			lo = uint(ms[k-1]>>16&0x1ff) + 1
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		j := lo
+		for ; j < hi; j += 2 {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+			if t := lenTab[j+1] + ci[j+1]; t < mc {
+				mc = t
+				mj = j + 1
+			}
+		}
+		if j <= hi {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			// Reconstruct bestMatch from mc+o-1 so it is not live across the inner loop.
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
+}
+
+// ultraDPMatchRegion evaluates matches at a position with at least maxMatchLength
+// bytes remaining and span == ultraRegionSpan.
+func ultraDPMatchRegion(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts, litBest uint32) (uint32, uint32) {
+	_ = ci[maxMatchLength]
+	_ = c.off[31]
+	lenTab := &c.length
+	o, d := uint32(math.MaxUint32), uint32(0)
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k := len(ms) - 1; k >= 0; k-- {
+		m := ms[k]
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		if o > bestMatch {
+			continue
+		}
+		hi := uint(m >> 16 & 0x1ff)
+		// BCE hint; matches never exceed maxMatchLength.
+		if hi > maxMatchLength {
+			break
+		}
+		lo := uint(baseMatchLength)
+		if k > 0 {
+			lo = uint(ms[k-1]>>16&0x1ff) + 1
+		}
+		if hi > ultraRegionSpan && hi-ultraRegionSpan > lo {
+			lo = hi - ultraRegionSpan
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		j := lo
+		for ; j < hi; j += 2 {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+			if t := lenTab[j+1] + ci[j+1]; t < mc {
+				mc = t
+				mj = j + 1
+			}
+		}
+		if j <= hi {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
+}
+
+func ultraDPMatch(ms, ci []uint32, c *ultraCosts, span int32, litBest uint32) (uint32, uint32) {
+	if len(ci) <= baseMatchLength || len(ci) > len(c.length) {
+		return litBest, 0
+	}
+	lenTab := &c.length
+	maxLen := uint(len(ci) - 1)
+	o, d := uint32(math.MaxUint32), uint32(0)
+	// Literal wins ties over matches; shorter match wins ties over longer.
+	// litBest is at least ultraBit (16), so litBest-1 never underflows.
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k := len(ms) - 1; k >= 0; k-- {
+		m := ms[k]
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		prevML := uint(baseMatchLength - 1)
+		if k > 0 {
+			prevML = uint(ms[k-1] >> 16 & 0x1ff)
+		}
+		if prevML >= maxLen {
+			continue
+		}
+		hi := min(uint(m>>16&0x1ff), maxLen)
+		lo := prevML + 1
+		if int32(hi)-span > int32(lo) {
+			lo = uint(int32(hi) - span)
+		}
+		if o > bestMatch {
+			continue
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		for j := lo; j <= hi; j++ {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			// Reconstruct bestMatch from mc+o-1 so it is not live across the inner loop.
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
 }
 
 // countFreqs counts the symbols of the parse of src[bs:be].

@@ -692,6 +692,155 @@ func TestUltraFlush(t *testing.T) {
 	}
 }
 
+func TestUltraDPMatch(t *testing.T) {
+	var base ultraCosts
+	for i := range base.length {
+		base.length[i] = 100
+	}
+	base.off[offsetCode(0)] = 50     // dist 1
+	base.off[offsetCode(100)] = 200  // dist 101
+	base.off[offsetCode(1000)] = 500 // dist 1001
+
+	makeCI := func(n int, set ...[2]uint32) []uint32 {
+		ci := make([]uint32, n)
+		for i := range ci {
+			ci[i] = 1000
+		}
+		for _, kv := range set {
+			ci[kv[0]] = kv[1]
+		}
+		return ci
+	}
+
+	tests := []struct {
+		name     string
+		ms       []uint32
+		ci       []uint32
+		span     int32
+		litBest  uint32
+		wantCost uint32
+		wantBC   uint32
+	}{
+		{
+			name:     "lit-wins-tie",
+			ms:       []uint32{ultraEntry(4, 1)},
+			ci:       makeCI(11, [2]uint32{4, 850}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 1000,
+			wantBC:   0,
+		},
+		{
+			name:     "shorter-bucket-wins-tie",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1)},
+			ci:       makeCI(11, [2]uint32{4, 800}, [2]uint32{8, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(4, 1),
+		},
+		{
+			name:     "shorter-in-bucket-wins-tie",
+			ms:       []uint32{ultraEntry(6, 1)},
+			ci:       makeCI(11, [2]uint32{3, 800}, [2]uint32{5, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(3, 1),
+		},
+		{
+			name:     "offset-exceeds-best-then-wins",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1001)},
+			ci:       makeCI(11, [2]uint32{4, 200}, [2]uint32{8, 0}),
+			span:     maxMatchLength,
+			litBest:  400,
+			wantCost: 350,
+			wantBC:   ultraEntry(4, 1),
+		},
+		{
+			name:     "offset-exceeds-best-lit",
+			ms:       []uint32{ultraEntry(8, 1001)},
+			ci:       makeCI(11, [2]uint32{8, 0}),
+			span:     maxMatchLength,
+			litBest:  400,
+			wantCost: 400,
+			wantBC:   0,
+		},
+		{
+			name:     "non-improving-bucket-preserves-best",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1)},
+			ci:       makeCI(11, [2]uint32{4, 900}, [2]uint32{8, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(8, 1),
+		},
+		{
+			name:     "span-clamp-and-maxLen-skip",
+			ms:       []uint32{ultraEntry(10, 1001), ultraEntry(20, 1)},
+			ci:       makeCI(11, [2]uint32{5, 100}, [2]uint32{8, 800}),
+			span:     2,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(8, 1),
+		},
+		{
+			name:     "short-ci",
+			ms:       []uint32{ultraEntry(4, 1)},
+			ci:       []uint32{0, 0, 0},
+			span:     maxMatchLength,
+			litBest:  500,
+			wantCost: 500,
+			wantBC:   0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCost, gotBC := ultraDPMatch(tc.ms, tc.ci, &base, tc.span, tc.litBest)
+			if gotCost != tc.wantCost || gotBC != tc.wantBC {
+				t.Fatalf("ultraDPMatch() = (%d, %#x), want (%d, %#x)", gotCost, gotBC, tc.wantCost, tc.wantBC)
+			}
+		})
+	}
+
+	// Verify ultraDPMatchFull and ultraDPMatchRegion match ultraDPMatch across
+	// odd/even bucket widths, tie-breaking, span clamping, and maxMatchLength.
+	fullCases := []struct {
+		name    string
+		ms      []uint32
+		ci      []uint32
+		litBest uint32
+	}{
+		{"single-len3", []uint32{ultraEntry(3, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 800}), 1000},
+		{"lit-wins-tie", []uint32{ultraEntry(4, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 850}), 1000},
+		{"shorter-bucket-wins-tie", []uint32{ultraEntry(4, 1), ultraEntry(12, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 800}, [2]uint32{12, 800}), 1000},
+		{"intra-pair-tie", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 800}, [2]uint32{4, 800}), 1000},
+		{"pair-tie-even", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 800}, [2]uint32{5, 800}), 1000},
+		{"pair-second-wins", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 810}, [2]uint32{4, 800}), 1000},
+		{"tail-tie", []uint32{ultraEntry(7, 1)}, makeCI(maxMatchLength+1, [2]uint32{6, 800}, [2]uint32{7, 800}), 1000},
+		{"tail-odd-wins", []uint32{ultraEntry(7, 1)}, makeCI(maxMatchLength+1, [2]uint32{7, 790}), 1000},
+		{"region-span-clamp", []uint32{ultraEntry(20, 1)}, makeCI(maxMatchLength+1, [2]uint32{11, 100}, [2]uint32{12, 700}), 1000},
+		{"max-match-len", []uint32{ultraEntry(4, 1), ultraEntry(maxMatchLength, 101)}, makeCI(maxMatchLength+1, [2]uint32{maxMatchLength, 500}), 1000},
+		{"offset-skip-then-win", []uint32{ultraEntry(5, 1), ultraEntry(15, 1001)}, makeCI(maxMatchLength+1, [2]uint32{5, 200}, [2]uint32{15, 0}), 400},
+	}
+	for _, tc := range fullCases {
+		t.Run("parity/"+tc.name, func(t *testing.T) {
+			ciArr := (*[maxMatchLength + 1]uint32)(tc.ci)
+			wantFC, wantFB := ultraDPMatch(tc.ms, tc.ci, &base, maxMatchLength, tc.litBest)
+			gotFC, gotFB := ultraDPMatchFull(tc.ms, ciArr, &base, tc.litBest)
+			if gotFC != wantFC || gotFB != wantFB {
+				t.Fatalf("ultraDPMatchFull = (%d, %#x), want (%d, %#x)", gotFC, gotFB, wantFC, wantFB)
+			}
+			wantRC, wantRB := ultraDPMatch(tc.ms, tc.ci, &base, ultraRegionSpan, tc.litBest)
+			gotRC, gotRB := ultraDPMatchRegion(tc.ms, ciArr, &base, tc.litBest)
+			if gotRC != wantRC || gotRB != wantRB {
+				t.Fatalf("ultraDPMatchRegion = (%d, %#x), want (%d, %#x)", gotRC, gotRB, wantRC, wantRB)
+			}
+		})
+	}
+}
+
 // TestSmallFlushKeepsHistory checks that a block too small to compress does not
 // discard the match history, so data written after it, up to Close, can still
 // be matched against data written before it.
