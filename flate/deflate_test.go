@@ -875,6 +875,20 @@ func TestUltraBoundarySizes(t *testing.T) {
 		}
 	}
 
+	// Verify btInsert finds an older >=8-byte match when hash3 points to a newer
+	// 3-byte-only candidate and fewer than 16 bytes remain at the buffer end.
+	btIn := []byte("ABCDEFGHIABCxABCDEFGHI")
+	btEnc := newUltraEnc()
+	btEnc.hist = append(btEnc.hist[:0], btIn...)
+	btEnc.findMatches(0, int32(len(btIn)), int32(len(btIn)))
+	hBT := btEnc.hdr[13]
+	if cnt := btEnc.cache[hBT]; cnt < 2 {
+		t.Fatalf("bt-only match count = %d, want >= 2", cnt)
+	}
+	if m := btEnc.cache[hBT-1]; int(m>>16&0x1ff) != 9 || int(m&0x7fff) != 13 {
+		t.Fatalf("bt-only match = (len=%d, dist=%d), want (9, 13)", m>>16&0x1ff, m&0x7fff)
+	}
+
 	e := newUltraEnc()
 	e.hist = append(e.hist[:0], pattern...)
 	if got := e.findMatches(0, int32(len(pattern)), int32(len(pattern))); got != int32(len(pattern)) {
