@@ -7,8 +7,10 @@ package flate
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"reflect"
@@ -689,6 +691,461 @@ func TestUltraFlush(t *testing.T) {
 				t.Fatal("output differs from input")
 			}
 		})
+	}
+}
+
+func TestUltraDPMatch(t *testing.T) {
+	var base ultraCosts
+	for i := range base.length {
+		base.length[i] = 100
+	}
+	base.off[offsetCode(0)] = 50     // dist 1
+	base.off[offsetCode(100)] = 200  // dist 101
+	base.off[offsetCode(1000)] = 500 // dist 1001
+
+	makeCI := func(n int, set ...[2]uint32) []uint32 {
+		ci := make([]uint32, n)
+		for i := range ci {
+			ci[i] = 1000
+		}
+		for _, kv := range set {
+			ci[kv[0]] = kv[1]
+		}
+		return ci
+	}
+
+	tests := []struct {
+		name     string
+		ms       []uint32
+		ci       []uint32
+		span     int32
+		litBest  uint32
+		wantCost uint32
+		wantBC   uint32
+	}{
+		{
+			name:     "lit-wins-tie",
+			ms:       []uint32{ultraEntry(4, 1)},
+			ci:       makeCI(11, [2]uint32{4, 850}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 1000,
+			wantBC:   0,
+		},
+		{
+			name:     "shorter-bucket-wins-tie",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1)},
+			ci:       makeCI(11, [2]uint32{4, 800}, [2]uint32{8, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(4, 1),
+		},
+		{
+			name:     "shorter-in-bucket-wins-tie",
+			ms:       []uint32{ultraEntry(6, 1)},
+			ci:       makeCI(11, [2]uint32{3, 800}, [2]uint32{5, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(3, 1),
+		},
+		{
+			name:     "offset-exceeds-best-then-wins",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1001)},
+			ci:       makeCI(11, [2]uint32{4, 200}, [2]uint32{8, 0}),
+			span:     maxMatchLength,
+			litBest:  400,
+			wantCost: 350,
+			wantBC:   ultraEntry(4, 1),
+		},
+		{
+			name:     "offset-exceeds-best-lit",
+			ms:       []uint32{ultraEntry(8, 1001)},
+			ci:       makeCI(11, [2]uint32{8, 0}),
+			span:     maxMatchLength,
+			litBest:  400,
+			wantCost: 400,
+			wantBC:   0,
+		},
+		{
+			name:     "non-improving-bucket-preserves-best",
+			ms:       []uint32{ultraEntry(4, 1), ultraEntry(8, 1)},
+			ci:       makeCI(11, [2]uint32{4, 900}, [2]uint32{8, 800}),
+			span:     maxMatchLength,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(8, 1),
+		},
+		{
+			name:     "span-clamp-and-maxLen-skip",
+			ms:       []uint32{ultraEntry(10, 1001), ultraEntry(20, 1)},
+			ci:       makeCI(11, [2]uint32{5, 100}, [2]uint32{8, 800}),
+			span:     2,
+			litBest:  1000,
+			wantCost: 950,
+			wantBC:   ultraEntry(8, 1),
+		},
+		{
+			name:     "short-ci",
+			ms:       []uint32{ultraEntry(4, 1)},
+			ci:       []uint32{0, 0, 0},
+			span:     maxMatchLength,
+			litBest:  500,
+			wantCost: 500,
+			wantBC:   0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotCost, gotBC := ultraDPMatch(tc.ms, tc.ci, &base, tc.span, tc.litBest)
+			if gotCost != tc.wantCost || gotBC != tc.wantBC {
+				t.Fatalf("ultraDPMatch() = (%d, %#x), want (%d, %#x)", gotCost, gotBC, tc.wantCost, tc.wantBC)
+			}
+		})
+	}
+
+	// Verify ultraDPMatchFull and ultraDPMatchRegion match ultraDPMatch across
+	// odd/even bucket widths, tie-breaking, span clamping, and maxMatchLength.
+	fullCases := []struct {
+		name    string
+		ms      []uint32
+		ci      []uint32
+		litBest uint32
+	}{
+		{"single-len3", []uint32{ultraEntry(3, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 800}), 1000},
+		{"lit-wins-tie", []uint32{ultraEntry(4, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 850}), 1000},
+		{"shorter-bucket-wins-tie", []uint32{ultraEntry(4, 1), ultraEntry(12, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 800}, [2]uint32{12, 800}), 1000},
+		{"intra-pair-tie", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 800}, [2]uint32{4, 800}), 1000},
+		{"pair-tie-even", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{4, 800}, [2]uint32{5, 800}), 1000},
+		{"pair-second-wins", []uint32{ultraEntry(6, 1)}, makeCI(maxMatchLength+1, [2]uint32{3, 810}, [2]uint32{4, 800}), 1000},
+		{"tail-tie", []uint32{ultraEntry(7, 1)}, makeCI(maxMatchLength+1, [2]uint32{6, 800}, [2]uint32{7, 800}), 1000},
+		{"tail-odd-wins", []uint32{ultraEntry(7, 1)}, makeCI(maxMatchLength+1, [2]uint32{7, 790}), 1000},
+		{"region-span-clamp", []uint32{ultraEntry(20, 1)}, makeCI(maxMatchLength+1, [2]uint32{11, 100}, [2]uint32{12, 700}), 1000},
+		{"max-match-len", []uint32{ultraEntry(4, 1), ultraEntry(maxMatchLength, 101)}, makeCI(maxMatchLength+1, [2]uint32{maxMatchLength, 500}), 1000},
+		{"offset-skip-then-win", []uint32{ultraEntry(5, 1), ultraEntry(15, 1001)}, makeCI(maxMatchLength+1, [2]uint32{5, 200}, [2]uint32{15, 0}), 400},
+	}
+	for _, tc := range fullCases {
+		t.Run("parity/"+tc.name, func(t *testing.T) {
+			ciArr := (*[maxMatchLength + 1]uint32)(tc.ci)
+			wantFC, wantFB := ultraDPMatch(tc.ms, tc.ci, &base, maxMatchLength, tc.litBest)
+			gotFC, gotFB := ultraDPMatchFull(tc.ms, ciArr, &base, tc.litBest)
+			if gotFC != wantFC || gotFB != wantFB {
+				t.Fatalf("ultraDPMatchFull = (%d, %#x), want (%d, %#x)", gotFC, gotFB, wantFC, wantFB)
+			}
+			wantRC, wantRB := ultraDPMatch(tc.ms, tc.ci, &base, ultraRegionSpan, tc.litBest)
+			gotRC, gotRB := ultraDPMatchRegion(tc.ms, ciArr, &base, tc.litBest)
+			if gotRC != wantRC || gotRB != wantRB {
+				t.Fatalf("ultraDPMatchRegion = (%d, %#x), want (%d, %#x)", gotRC, gotRB, wantRC, wantRB)
+			}
+		})
+	}
+}
+
+func TestUltraBoundarySizes(t *testing.T) {
+	// Deterministic pattern with short repeats at [0:16] (so lengths 7..16 hit
+	// btInsert's 8-byte loop and byte tail at the buffer end), a unique 16-byte
+	// tag repeated at distance ultraMaxDist (32767), and another at distance
+	// maxMatchOffset (32768, out of window).
+	const (
+		tag32767Pos = 16
+		tag32768Pos = 32
+		maxSize     = tag32768Pos + maxMatchOffset + 16
+	)
+	pattern := make([]byte, maxSize)
+	rng := rand.New(rand.NewSource(7))
+	for i := range pattern {
+		pattern[i] = byte('e' + rng.Intn(4))
+	}
+	copy(pattern[0:16], "abababababababac")
+	copy(pattern[tag32767Pos:], "ABCDEFGHIJKLMNOP")
+	copy(pattern[tag32767Pos+ultraMaxDist:], "ABCDEFGHIJKLMNOP")
+	copy(pattern[tag32768Pos:], "0123456789QRSTUV")
+	copy(pattern[tag32768Pos+maxMatchOffset:], "0123456789QRSTUV")
+
+	for _, n := range []int{7, 8, 9, 12, 16} {
+		e := newUltraEnc()
+		e.hist = append(e.hist[:0], pattern[:n]...)
+		e.findMatches(0, int32(n), int32(n))
+		total := 0
+		for _, h := range e.hdr {
+			total += int(e.cache[h])
+		}
+		if total == 0 {
+			t.Fatalf("len=%d produced no matches", n)
+		}
+	}
+
+	// Verify btInsert finds an older >=8-byte match when hash3 points to a newer
+	// 3-byte-only candidate and fewer than 16 bytes remain at the buffer end.
+	btIn := []byte("ABCDEFGHIABCxABCDEFGHI")
+	btEnc := newUltraEnc()
+	btEnc.hist = append(btEnc.hist[:0], btIn...)
+	btEnc.findMatches(0, int32(len(btIn)), int32(len(btIn)))
+	hBT := btEnc.hdr[13]
+	if cnt := btEnc.cache[hBT]; cnt < 2 {
+		t.Fatalf("bt-only match count = %d, want >= 2", cnt)
+	}
+	if m := btEnc.cache[hBT-1]; int(m>>16&0x1ff) != 9 || int(m&0x7fff) != 13 {
+		t.Fatalf("bt-only match = (len=%d, dist=%d), want (9, 13)", m>>16&0x1ff, m&0x7fff)
+	}
+
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], pattern...)
+	if got := e.findMatches(0, int32(len(pattern)), int32(len(pattern))); got != int32(len(pattern)) {
+		t.Fatalf("findMatches = %d, want %d", got, len(pattern))
+	}
+	hAtMax := e.hdr[tag32767Pos+ultraMaxDist]
+	if cnt := e.cache[hAtMax]; cnt == 0 {
+		t.Fatalf("expected match at distance ultraMaxDist (%d), got none", ultraMaxDist)
+	} else {
+		m := e.cache[hAtMax-1]
+		if gotLen, gotDist := int(m>>16&0x1ff), int(m&0x7fff); gotLen != 16 || gotDist != ultraMaxDist {
+			t.Fatalf("match at ultraMaxDist = (len=%d, dist=%d), want (16, %d)", gotLen, gotDist, ultraMaxDist)
+		}
+	}
+	if cnt := e.cache[e.hdr[tag32768Pos+maxMatchOffset]]; cnt != 0 {
+		t.Fatalf("unexpected match at distance maxMatchOffset (%d): count=%d", maxMatchOffset, cnt)
+	}
+
+	sizes := []int{
+		0, 1, 3, 4, 7, 8, 9, 12, 16,
+		ultraMaxDist, maxMatchOffset, maxMatchOffset + 1,
+		tag32767Pos + ultraMaxDist + 4, tag32767Pos + ultraMaxDist + 16,
+		tag32768Pos + maxMatchOffset + 4, tag32768Pos + maxMatchOffset + 16,
+	}
+	for _, n := range sizes {
+		t.Run(fmt.Sprintf("len=%d", n), func(t *testing.T) {
+			in := pattern[:n]
+			var first []byte
+			var buf bytes.Buffer
+			w, err := NewWriter(&buf, UltraCompression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for round := range 2 {
+				buf.Reset()
+				w.Reset(&buf)
+				if _, err := w.Write(in); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if round == 0 {
+					first = append([]byte(nil), buf.Bytes()...)
+				} else if !bytes.Equal(first, buf.Bytes()) {
+					t.Fatalf("non-deterministic output after Reset")
+				}
+				got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, in) {
+					t.Fatalf("round-trip mismatch for len=%d", n)
+				}
+			}
+		})
+	}
+}
+
+func TestUltraCacheLimit(t *testing.T) {
+	// Binary alphabet produces many increasing-length matches per position without
+	// hitting ultraNice (258), cutting a 512 KiB region short at ultraCacheLimit.
+	rng := rand.New(rand.NewSource(11))
+	in := make([]byte, ultraChunk)
+	for i := range in {
+		in[i] = byte('a' + rng.Intn(2))
+	}
+
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], in...)
+	rend := e.findMatches(0, int32(len(in)), int32(len(in)))
+	if rend >= int32(len(in)) || len(e.cache) < ultraCacheLimit {
+		t.Fatalf("expected cache limit cut: rend=%d/%d, len(cache)=%d (limit=%d)", rend, len(in), len(e.cache), ultraCacheLimit)
+	}
+
+	stream := in[:min(len(in), int(rend)+1024)]
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(stream); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, stream) {
+		t.Fatal("round-trip mismatch")
+	}
+
+	// Incompressible input should not pre-allocate 4x the region size for cache.
+	randIn := make([]byte, 2*ultraChunk)
+	rng.Read(randIn)
+	rw, err := NewWriter(io.Discard, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rw.Write(randIn); err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const maxRandCap = ultraChunk + ultraChunk/16 + 2048
+	if got := cap(rw.d.ultra.cache); got > maxRandCap {
+		t.Fatalf("incompressible cap(cache) = %d (len=%d), want <= %d", got, len(rw.d.ultra.cache), maxRandCap)
+	}
+}
+
+func TestUltraLog2(t *testing.T) {
+	if got := ultraLog2(1); got != 0 {
+		t.Fatalf("ultraLog2(1) = %d, want 0", got)
+	}
+	for k := range 32 {
+		v := uint32(1) << k
+		if got, want := ultraLog2(v), uint64(k)<<16; got != want {
+			t.Fatalf("ultraLog2(1<<%d) = %d, want %d", k, got, want)
+		}
+	}
+
+	const maxErr = 2.5e-5
+	check := func(v uint32) {
+		got := float64(ultraLog2(v)) / (1 << 16)
+		if err := math.Abs(got - math.Log2(float64(v))); err > maxErr {
+			t.Fatalf("ultraLog2(%d) error = %g bits, want <= %g", v, err, maxErr)
+		}
+	}
+	var prev uint64
+	for v := uint32(1); v <= 4096; v++ {
+		u := ultraLog2(v)
+		if u < prev {
+			t.Fatalf("ultraLog2 not monotonic at %d: %d < %d", v, u, prev)
+		}
+		prev = u
+		check(v)
+	}
+	for k := uint(9); k < 32; k++ {
+		base := uint32(1) << k
+		for _, dv := range []int32{-2, -1, 0, 1, 2} {
+			v := uint32(int64(base) + int64(dv))
+			check(v)
+			if v < math.MaxUint32 && ultraLog2(v+1) < ultraLog2(v) {
+				t.Fatalf("ultraLog2 not monotonic at %d", v+1)
+			}
+		}
+		// Segment midpoint up to 1<<24.
+		if k <= 24 {
+			check(base + base/2 + 1)
+		}
+	}
+	check(math.MaxUint32)
+
+	if ultraFLog2[0] != 0 || ultraFLog2[1] != 0 {
+		t.Fatalf("ultraFLog2[0..1] = %v, want [0 0]", ultraFLog2[:2])
+	}
+	for i := 1; i < len(ultraFLog2); i++ {
+		want := uint32(math.Round(float64(i) * math.Log2(float64(i)) * (1 << 16)))
+		if ultraFLog2[i] != want {
+			t.Fatalf("ultraFLog2[%d] = %d, want %d", i, ultraFLog2[i], want)
+		}
+	}
+}
+
+func TestUltraDeterminism(t *testing.T) {
+	// Deterministic multi-regime input exercising block splitting, estimate
+	// with symbol frequencies both < 1024 and >= 1024, and stored-block choice.
+	rng := rand.New(rand.NewSource(42))
+	var in []byte
+	// Skewed low-alphabet section (dominant symbols with f >= 1024).
+	for range 24 << 10 {
+		if rng.Intn(32) == 0 {
+			in = append(in, byte(rng.Intn(64)))
+		} else {
+			in = append(in, byte('a'+rng.Intn(4)))
+		}
+	}
+	// Structured repetitive text (mix of literals and matches).
+	vocab := []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "0123456789", ", "}
+	for len(in) < 48<<10 {
+		in = append(in, vocab[rng.Intn(len(vocab))]...)
+	}
+	in = in[:48<<10]
+	// Incompressible section (exercises stored() winning in estimate).
+	randPart := make([]byte, 24<<10)
+	rng.Read(randPart)
+	in = append(in, randPart...)
+	// Distinct skewed alphabet (forces another block split).
+	for range 24 << 10 {
+		in = append(in, byte('A'+rng.Intn(6)))
+	}
+
+	// Prove splitBlocks exercises multiple blocks, f < 1024, f >= 1024, and stored().
+	e := newUltraEnc()
+	e.hist = append(e.hist[:0], in...)
+	rend := e.findMatches(0, int32(len(in)), int32(len(in)))
+	e.cost = make([]uint32, rend+1)
+	e.choice = make([]uint32, rend)
+	e.src = e.hist[:rend]
+	e.defaultCosts()
+	for range ultraSplitPasses {
+		e.dp(0, rend, &e.costs, true)
+		e.countFreqs(0, rend)
+		e.buildCodes(&e.costs)
+	}
+	ends := e.splitBlocks(rend)
+	if len(ends) < 3 {
+		t.Fatalf("expected >= 3 blocks, got %d", len(ends))
+	}
+	var sawSmall, sawLarge, sawStored bool
+	last := len(e.unitPos) - 1
+	pb := e.pre[last*ultraSyms : (last+1)*ultraSyms]
+	for _, f := range pb {
+		if f > 0 && f < uint32(len(ultraFLog2)) {
+			sawSmall = true
+		}
+		if f >= uint32(len(ultraFLog2)) {
+			sawLarge = true
+		}
+	}
+	for u := range last {
+		if e.estimate(u, u+1) == int64(e.stored(u, u+1))<<16 {
+			sawStored = true
+			break
+		}
+	}
+	if !sawSmall || !sawLarge || !sawStored {
+		t.Fatalf("missing paths: sawSmall=%v sawLarge=%v sawStored=%v", sawSmall, sawLarge, sawStored)
+	}
+
+	var buf bytes.Buffer
+	w, err := NewWriter(&buf, UltraCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(in); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(NewReader(bytes.NewReader(buf.Bytes())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, in) {
+		t.Fatal("round-trip mismatch")
+	}
+	const wantSHA256 = "eddafa18183c70c0e0ba8b3da6488dde1f68ca5e462d6ea229c3a40517665a22"
+	if sum := fmt.Sprintf("%x", sha256.Sum256(buf.Bytes())); sum != wantSHA256 {
+		t.Fatalf("level 10 sha256 = %s (len=%d), want %s", sum, buf.Len(), wantSHA256)
 	}
 }
 

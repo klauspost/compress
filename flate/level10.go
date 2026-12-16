@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 
 	"github.com/klauspost/compress/internal/le"
 )
@@ -77,12 +78,12 @@ type ultraEnc struct {
 	cost       []uint32 // per position: cost to the end of the block
 	choice     []uint32 // per position: an entry like the cache's, or 0 for a literal
 	bestChoice []uint32 // choices of the best pass over a block
-	matches    [ultraDepth + 2]uint32
 
 	// Block splitting: prefix counts of symbols at the start of each unit.
-	pre     []uint32
-	unitPos []int32
-	ends    []int32
+	pre       []uint32
+	unitPos   []int32
+	unitExtra []uint32
+	ends      []int32
 
 	costs ultraCosts
 	freqs ultraFreqs
@@ -208,99 +209,139 @@ func (e *ultraEnc) encode(w *huffmanBitWriter, src []byte, sync bool) {
 // the cache is full, and returns the index after the last position cached.
 // Matches are compared up to iend.
 func (e *ultraEnc) findMatches(start, to, iend int32) int32 {
+	const ultraMaxStep = ultraDepth + 2 + maxMatchLength
 	cache := e.cache[:0]
-	hdr := e.hdr[:0]
+	maxHdr := int(to-start) + maxMatchLength
+	if cap(e.hdr) < maxHdr {
+		e.hdr = make([]int32, maxHdr)
+	}
+	hdr := e.hdr[:maxHdr]
+	pos := 0
 	ip := start
 	for ip < to && len(cache) < ultraCacheLimit {
+		if cap(cache)-len(cache) < ultraMaxStep {
+			span := int(to - start)
+			newCap := max(cap(cache)+cap(cache)>>1, span+span>>5+ultraMaxStep, 4096)
+			newCap = min(newCap, ultraCacheLimit+ultraMaxStep)
+			nc := make([]uint32, len(cache), newCap)
+			copy(nc, cache)
+			cache = nc
+		}
+		baseLen := len(cache)
 		n := 0
 		if ip+4 <= iend {
-			n = e.getMatches(ip, iend)
+			n = e.getMatches(ip, iend, cache[baseLen:baseLen+ultraDepth+2])
 		}
-		cache = append(cache, e.matches[:n]...)
-		hdr = append(hdr, int32(len(cache)))
-		cache = append(cache, uint32(n))
+		endLen := baseLen + n
+		hdr[pos] = int32(endLen)
+		pos++
+		cache = cache[:endLen+1]
+		cache[endLen] = uint32(n)
 		ip++
 		if n > 0 {
-			if l := int32(e.matches[n-1] >> 16 & 0x1ff); l >= ultraNice {
+			if l := int32(cache[endLen-1] >> 16 & 0x1ff); l >= ultraNice {
 				// Skipped positions are inserted into the tree by the next search.
-				for range l - 1 {
-					hdr = append(hdr, int32(len(cache)))
-					cache = append(cache, 0)
+				skip := int(l - 1)
+				off := int32(len(cache))
+				clear(cache[len(cache) : len(cache)+skip])
+				cache = cache[:len(cache)+skip]
+				for j := range skip {
+					hdr[pos+j] = off + int32(j)
 				}
+				pos += skip
 				ip += l - 1
 			}
 		}
 	}
-	e.cache, e.hdr = cache, hdr
+	e.cache, e.hdr = cache, hdr[:pos]
 	return ip
 }
 
-// getMatches stores the matches at index ip in e.matches, in increasing
+// getMatches stores the matches at index ip in dst, in increasing
 // length, and returns their number. Earlier positions are inserted into the
 // tree first.
-func (e *ultraEnc) getMatches(ip, iend int32) int {
+func (e *ultraEnc) getMatches(ip, iend int32, dst []uint32) int {
 	curr := e.cur + ip
 	if e.nextToUpdate < curr {
 		e.updateTree(curr, iend)
 	}
 	e.nextToUpdate = curr + 1
+	src := e.hist
+	cv := le.Load32(src, ip)
+	if e.next3 < curr {
+		e.updateHash3(curr)
+	}
+	h3 := ultraHash3(cv)
+	i3 := int32(e.hashTable3[h3])
+	e.hashTable3[h3] = uint32(curr)
+	e.next3 = curr + 1
 	bestLength := int32(2)
 	mnum := 0
-	if i3 := e.findHash3(curr); i3 >= max(e.lowLimit, curr-ultraMaxDist) &&
-		(le.Load32(e.hist, ip)^le.Load32(e.hist, i3-e.cur))&0xffffff == 0 {
-		if ml := ultraCount(e.hist, ip, i3-e.cur, min(iend, ip+maxMatchLength)); ml >= 3 {
+	if i3 >= max(e.lowLimit, curr-ultraMaxDist) {
+		m3 := i3 - e.cur
+		if diff32 := cv ^ le.Load32(src, m3); diff32&0xffffff == 0 {
+			var ml int32
+			if diff32 != 0 {
+				ml = 3
+			} else {
+				ml = 4 + ultraCount(src, ip+4, m3+4, min(iend, ip+maxMatchLength))
+			}
 			bestLength = ml
-			e.matches[0] = ultraEntry(ml, uint32(curr-i3))
+			dst[0] = ultraEntry(ml, uint32(curr-i3))
 			mnum = 1
 		}
 	}
-	return e.btInsert(ip, iend, true, mnum, bestLength)
+	return e.btInsert(ip, iend, cv, dst, mnum, bestLength)
 }
 
 // updateTree inserts the positions from nextToUpdate up to target (excluded)
 // into the tree, comparing no further than iend.
 func (e *ultraEnc) updateTree(target, iend int32) {
 	for idx := e.nextToUpdate; idx < target; idx++ {
-		e.btInsert(idx-e.cur, iend, false, 0, 0)
+		e.btInsertSkip(idx-e.cur, iend)
 	}
 	e.nextToUpdate = target
 }
 
 // btInsert makes the position at index ip the root of its tree, comparing
 // up to the maximum match length and no further than iend.
-// With record, the matches longer than bestLength are appended to
-// e.matches from mnum on, and their new number is returned.
-func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength int32) int {
+// Matches longer than bestLength are appended to dst from mnum on,
+// and their new number is returned.
+func (e *ultraEnc) btInsert(ip, iend int32, cv uint32, dst []uint32, mnum int, bestLength int32) int {
 	cur := e.cur
 	curr := cur + ip
 	src := e.hist
 	bt := &e.bt
-	limit := min(iend, ip+maxMatchLength)
-	h := ultraHash4(le.Load32(src, ip))
+	ipi := int(ip)
+	maxLen := min(int(iend-ip), maxMatchLength)
+	h := ultraHash4(cv)
 	matchIndex := int32(e.hashTable[h])
 	e.hashTable[h] = uint32(curr)
 	windowLow := max(e.lowLimit, curr-ultraMaxDist)
 	node := &bt[uint32(curr)&ultraBtMask]
 	smallerP, largerP := &node[0], &node[1]
-	var cs, cl int32
+	var cs, cl int
+	bestLen := int(bestLength)
 	for n := ultraDepth; n > 0 && matchIndex >= windowLow; n-- {
 		next := &bt[uint32(matchIndex)&ultraBtMask]
-		m := matchIndex - cur
+		m := int(matchIndex - cur)
 		// Bytes before min(cs, cl) are known to match.
 		ml := min(cs, cl)
-		if n, ok := ultraCount8(src, ip+ml, m+ml, limit); ok {
-			ml += n
-		} else {
-			ml += ultraCount(src, ip+ml, m+ml, limit)
+		for ml+8 <= maxLen {
+			if diff := le.Load64(src, ipi+ml) ^ le.Load64(src, m+ml); diff != 0 {
+				ml += bits.TrailingZeros64(diff) >> 3
+				goto mismatch
+			}
+			ml += 8
 		}
-		if ml > bestLength {
-			bestLength = ml
-			if record {
-				e.matches[mnum] = ultraEntry(ml, uint32(curr-matchIndex))
+		for ml < maxLen && le.Load8(src, m+ml) == le.Load8(src, ipi+ml) {
+			ml++
+		}
+		if ml == maxLen {
+			if ml > bestLen {
+				dst[mnum] = ultraEntry(int32(ml), uint32(curr-matchIndex))
 				mnum++
 			}
-		}
-		if ip+ml == limit {
 			if ml == maxMatchLength {
 				// The node equals the new one as far as any search compares,
 				// so the new one takes its place and children.
@@ -312,7 +353,14 @@ func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength in
 			}
 			return mnum
 		}
-		if src[m+ml] < src[ip+ml] {
+
+	mismatch:
+		if ml > bestLen {
+			bestLen = ml
+			dst[mnum] = ultraEntry(int32(ml), uint32(curr-matchIndex))
+			mnum++
+		}
+		if le.Load8(src, m+ml) < le.Load8(src, ipi+ml) {
 			*smallerP = uint32(matchIndex)
 			cs = ml
 			smallerP = &next[1]
@@ -328,9 +376,65 @@ func (e *ultraEnc) btInsert(ip, iend int32, record bool, mnum int, bestLength in
 	return mnum
 }
 
-// findHash3 inserts positions up to curr into the 3-byte hash table
-// and returns the latest earlier position with the hash of curr.
-func (e *ultraEnc) findHash3(curr int32) int32 {
+// btInsertSkip inserts the position at index ip into its tree without
+// recording matches.
+func (e *ultraEnc) btInsertSkip(ip, iend int32) {
+	cur := e.cur
+	curr := cur + ip
+	src := e.hist
+	bt := &e.bt
+	ipi := int(ip)
+	maxLen := min(int(iend-ip), maxMatchLength)
+	h := ultraHash4(le.Load32(src, ipi))
+	matchIndex := int32(e.hashTable[h])
+	e.hashTable[h] = uint32(curr)
+	windowLow := max(e.lowLimit, curr-ultraMaxDist)
+	node := &bt[uint32(curr)&ultraBtMask]
+	smallerP, largerP := &node[0], &node[1]
+	var cs, cl int
+	for n := ultraDepth; n > 0 && matchIndex >= windowLow; n-- {
+		next := &bt[uint32(matchIndex)&ultraBtMask]
+		m := int(matchIndex - cur)
+		ml := min(cs, cl)
+		for ml+8 <= maxLen {
+			if diff := le.Load64(src, ipi+ml) ^ le.Load64(src, m+ml); diff != 0 {
+				ml += bits.TrailingZeros64(diff) >> 3
+				goto mismatch
+			}
+			ml += 8
+		}
+		for ml < maxLen && le.Load8(src, m+ml) == le.Load8(src, ipi+ml) {
+			ml++
+		}
+		if ml == maxLen {
+			if ml == maxMatchLength {
+				*smallerP, *largerP = next[0], next[1]
+			} else {
+				*smallerP, *largerP = 0, 0
+			}
+			return
+		}
+
+	mismatch:
+		if le.Load8(src, m+ml) < le.Load8(src, ipi+ml) {
+			*smallerP = uint32(matchIndex)
+			cs = ml
+			smallerP = &next[1]
+			matchIndex = int32(next[1])
+		} else {
+			*largerP = uint32(matchIndex)
+			cl = ml
+			largerP = &next[0]
+			matchIndex = int32(next[0])
+		}
+	}
+	*smallerP, *largerP = 0, 0
+}
+
+// updateHash3 inserts positions up to curr (excluded) into the 3-byte hash table.
+//
+//go:noinline
+func (e *ultraEnc) updateHash3(curr int32) {
 	src := e.hist
 	cur := e.cur
 	t := &e.hashTable3
@@ -338,7 +442,6 @@ func (e *ultraEnc) findHash3(curr int32) int32 {
 		t[ultraHash3(le.Load32(src, idx-cur))] = uint32(idx)
 	}
 	e.next3 = curr
-	return int32(t[ultraHash3(le.Load32(src, curr-cur))])
 }
 
 func ultraHash4(u uint32) uint32 {
@@ -350,23 +453,12 @@ func ultraHash3(u uint32) uint32 {
 }
 
 // ultraCount returns the length of the common prefix of src[a:end] and src[b:].
-// It requires b < a < end <= len(src).
+// It requires b < a <= end <= len(src).
 func ultraCount(src []byte, a, b, end int32) int32 {
 	if debugDeflate && (b < 0 || b >= a || a > end || int(end) > len(src)) {
 		panic(fmt.Sprintf("ultraCount: a %d, b %d, end %d, len %d", a, b, end, len(src)))
 	}
 	return int32(matchLen(src[a:end], src[b:]))
-}
-
-// ultraCount8 is the inlinable fast path of ultraCount.
-// It reports false when the first 8 bytes match or end is closer.
-func ultraCount8(src []byte, a, b, end int32) (int32, bool) {
-	if a+8 <= end {
-		if diff := le.Load64(src, a) ^ le.Load64(src, b); diff != 0 {
-			return int32(bits.TrailingZeros64(diff) >> 3), true
-		}
-	}
-	return 0, false
 }
 
 // parseRegion parses hist[start:end] and writes it as blocks.
@@ -383,7 +475,7 @@ func (e *ultraEnc) parseRegion(w *huffmanBitWriter, start, end int32) {
 	if e.defaultCosts() < n>>ultraFewShift || n < ultraSmall {
 		// Hardly anything matches, or the region is small,
 		// so more passes would not pay. Splitting still finds what to store.
-		e.dp(0, n, &e.costs, maxMatchLength)
+		e.dp(0, n, &e.costs, false)
 		bs := int32(0)
 		for _, be := range e.splitBlocks(n) {
 			e.emit(w, bs, be)
@@ -393,7 +485,7 @@ func (e *ultraEnc) parseRegion(w *huffmanBitWriter, start, end int32) {
 	}
 	// Parse the region with one code to find where its statistics change.
 	for range ultraSplitPasses {
-		e.dp(0, n, &e.costs, ultraRegionSpan)
+		e.dp(0, n, &e.costs, true)
 		e.countFreqs(0, n)
 		e.buildCodes(&e.costs)
 	}
@@ -413,7 +505,7 @@ func (e *ultraEnc) parseBlock(w *huffmanBitWriter, bs, be int32) {
 	var next ultraCosts
 	choice := e.choice[bs:be]
 	for range ultraPasses {
-		e.dp(bs, be, &e.costs, maxMatchLength)
+		e.dp(bs, be, &e.costs, false)
 		e.countFreqs(bs, be)
 		b := e.buildCodes(&next)
 		if b >= bestBits {
@@ -480,61 +572,253 @@ func (e *ultraEnc) defaultCosts() (matched int32) {
 }
 
 // dp finds the cheapest parse of src[bs:be] under c, from the end backwards.
-// Matches are cut at be.
-func (e *ultraEnc) dp(bs, be int32, c *ultraCosts, span int32) {
+// When region is true, match lengths are clamped to ultraRegionSpan below each
+// match's longest length. Matches are cut at be.
+func (e *ultraEnc) dp(bs, be int32, c *ultraCosts, region bool) {
+	span := int32(maxMatchLength)
+	if region {
+		span = ultraRegionSpan
+	}
 	cost := e.cost[:be+1]
 	choice := e.choice[:be]
 	src := e.src[:be]
-	cache := e.cache
-	hdr := e.hdr[:be]
-	// Cheapest offset cost and its distance among the matches from each on.
-	var om, od [maxMatchLength]uint32
 	cost[be] = 0
-	for i := be - 1; i >= bs; i-- {
-		h := hdr[i]
+	if bs >= be {
+		return
+	}
+	h := e.hdr[be-1]
+	cache := e.cache[:h+1]
+	nextCost := uint32(0)
+	tailStart := max(bs, be-maxMatchLength+1)
+	for i := be - 1; i >= tailStart; i-- {
 		cnt := int32(cache[h])
-		best := cost[i+1] + c.lit[src[i]]
+		best := nextCost + c.lit[src[i]]
 		bc := uint32(0)
-		if cnt > 0 {
-			ms := cache[h-cnt : h]
-			o, d := uint32(math.MaxUint32), uint32(0)
-			for k := cnt - 1; k >= 0; k-- {
-				x := ms[k] &^ (0x1ff << 16)
-				if oc := c.off[x>>25]; oc < o {
-					o, d = oc, x
-				}
-				om[k], od[k] = o, d
-			}
-			limit := be - i
-			l := int32(baseMatchLength)
-			ci := cost[i:]
-			for k, m := range ms {
-				ml := min(int32(m>>16&0x1ff), limit)
-				if l > ml {
-					continue
-				}
-				// Region passes only try the longest lengths of each match.
-				l = max(l, ml-span)
-				lcs := c.length[l : ml+1]
-				cs := ci[l : ml+1]
-				cs = cs[:len(lcs)]
-				// The cheapest length; the shortest one on ties.
-				mc, mj := uint32(math.MaxUint32), 0
-				for j, lv := range lcs {
-					if t := lv + cs[j]; t < mc {
-						mc, mj = t, j
-					}
-				}
-				if t := om[k] + mc; t < best {
-					best = t
-					bc = uint32(l+int32(mj))<<16 | od[k]
-				}
-				l = ml + 1
-			}
+		start := h - cnt
+		h = start - 1
+		if maxLen := be - i; cnt > 0 && maxLen >= baseMatchLength {
+			best, bc = ultraDPMatch(cache[start:start+cnt], cost[i:i+maxLen+1], c, span, best)
 		}
 		cost[i] = best
 		choice[i] = bc
+		nextCost = best
 	}
+	if tailStart <= bs {
+		return
+	}
+	if !region {
+		for i := tailStart - 1; i >= bs; i-- {
+			cnt := int32(cache[h])
+			best := nextCost + c.lit[src[i]]
+			if cnt == 0 {
+				h--
+				cost[i] = best
+				choice[i] = 0
+				nextCost = best
+				continue
+			}
+			start := h - cnt
+			h = start - 1
+			best, bc := ultraDPMatchFull(cache[start:start+cnt], (*[maxMatchLength + 1]uint32)(cost[i:i+maxMatchLength+1]), c, best)
+			cost[i] = best
+			choice[i] = bc
+			nextCost = best
+		}
+		return
+	}
+	for i := tailStart - 1; i >= bs; i-- {
+		cnt := int32(cache[h])
+		best := nextCost + c.lit[src[i]]
+		if cnt == 0 {
+			h--
+			cost[i] = best
+			choice[i] = 0
+			nextCost = best
+			continue
+		}
+		start := h - cnt
+		h = start - 1
+		best, bc := ultraDPMatchRegion(cache[start:start+cnt], (*[maxMatchLength + 1]uint32)(cost[i:i+maxMatchLength+1]), c, best)
+		cost[i] = best
+		choice[i] = bc
+		nextCost = best
+	}
+}
+
+// ultraDPMatchFull evaluates matches at a position with at least maxMatchLength
+// bytes remaining and unclamped span. Kept separate from ultraDPMatchRegion to
+// avoid the per-bucket span check and extra register pressure in the inner DP.
+func ultraDPMatchFull(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts, litBest uint32) (uint32, uint32) {
+	_ = ci[maxMatchLength]
+	_ = c.off[31]
+	lenTab := &c.length
+	o, d := uint32(math.MaxUint32), uint32(0)
+	// Literal wins ties over matches; shorter match wins ties over longer.
+	// litBest is at least ultraBit (16), so litBest-1 never underflows.
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k, m := range slices.Backward(ms) {
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		if o > bestMatch {
+			continue
+		}
+		hi := uint(m >> 16 & 0x1ff)
+		// BCE hint; matches never exceed maxMatchLength (continue avoids early-exit state).
+		if hi > maxMatchLength {
+			continue
+		}
+		lo := uint(baseMatchLength)
+		if k > 0 {
+			lo = uint(ms[k-1]>>16&0x1ff) + 1
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		j := lo
+		for ; j < hi; j += 2 {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+			if t := lenTab[j+1] + ci[j+1]; t < mc {
+				mc = t
+				mj = j + 1
+			}
+		}
+		if j <= hi {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			// Reconstruct bestMatch from mc+o-1 so it is not live across the inner loop.
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
+}
+
+// ultraDPMatchRegion evaluates matches at a position with at least maxMatchLength
+// bytes remaining and span == ultraRegionSpan.
+func ultraDPMatchRegion(ms []uint32, ci *[maxMatchLength + 1]uint32, c *ultraCosts, litBest uint32) (uint32, uint32) {
+	_ = ci[maxMatchLength]
+	_ = c.off[31]
+	lenTab := &c.length
+	o, d := uint32(math.MaxUint32), uint32(0)
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k, m := range slices.Backward(ms) {
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		if o > bestMatch {
+			continue
+		}
+		hi := uint(m >> 16 & 0x1ff)
+		// BCE hint; matches never exceed maxMatchLength (continue avoids early-exit state).
+		if hi > maxMatchLength {
+			continue
+		}
+		lo := uint(baseMatchLength)
+		if k > 0 {
+			lo = uint(ms[k-1]>>16&0x1ff) + 1
+		}
+		if hi > ultraRegionSpan && hi-ultraRegionSpan > lo {
+			lo = hi - ultraRegionSpan
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		j := lo
+		for ; j < hi; j += 2 {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+			if t := lenTab[j+1] + ci[j+1]; t < mc {
+				mc = t
+				mj = j + 1
+			}
+		}
+		if j <= hi {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
+}
+
+func ultraDPMatch(ms, ci []uint32, c *ultraCosts, span int32, litBest uint32) (uint32, uint32) {
+	if len(ci) <= baseMatchLength || len(ci) > len(c.length) {
+		return litBest, 0
+	}
+	lenTab := &c.length
+	maxLen := uint(len(ci) - 1)
+	o, d := uint32(math.MaxUint32), uint32(0)
+	// Literal wins ties over matches; shorter match wins ties over longer.
+	// litBest is at least ultraBit (16), so litBest-1 never underflows.
+	bestMatch := litBest - 1
+	bc := uint32(0)
+	for k, m := range slices.Backward(ms) {
+		x := m &^ (0x1ff << 16)
+		if oc := c.off[(x>>25)&31]; oc < o {
+			o, d = oc, x
+		}
+		prevML := uint(baseMatchLength - 1)
+		if k > 0 {
+			prevML = uint(ms[k-1] >> 16 & 0x1ff)
+		}
+		if prevML >= maxLen {
+			continue
+		}
+		hi := min(uint(m>>16&0x1ff), maxLen)
+		lo := prevML + 1
+		if int32(hi)-span > int32(lo) {
+			lo = uint(int32(hi) - span)
+		}
+		if o > bestMatch {
+			continue
+		}
+		mc := bestMatch - o + 1
+		mj := uint(0)
+		for j := lo; j <= hi; j++ {
+			if t := lenTab[j] + ci[j]; t < mc {
+				mc = t
+				mj = j
+			}
+		}
+		if mj != 0 {
+			bestMatch = mc + o
+			bc = uint32(mj)<<16 | d
+		} else {
+			// Reconstruct bestMatch from mc+o-1 so it is not live across the inner loop.
+			bestMatch = mc + o - 1
+		}
+	}
+	if bc != 0 {
+		return bestMatch, bc
+	}
+	return bestMatch + 1, 0
 }
 
 // countFreqs counts the symbols of the parse of src[bs:be].
@@ -561,18 +845,47 @@ func (e *ultraEnc) countFreqs(bs, be int32) {
 
 const ultraSyms = literalCount + offsetCodeCount
 
+// ultraLog2Tab[i] is log2(1+i/256) in 16.16 fixed point, rounded.
+var ultraLog2Tab [257]uint32
+
+// ultraFLog2[i] is i*log2(i) in 16.16 fixed point, rounded.
+var ultraFLog2 [1024]uint32
+
+func init() {
+	for i := range ultraLog2Tab {
+		ultraLog2Tab[i] = uint32(math.Round(math.Log2(1+float64(i)/256) * (1 << 16)))
+	}
+	for i := 1; i < len(ultraFLog2); i++ {
+		ultraFLog2[i] = uint32(math.Round(float64(i) * math.Log2(float64(i)) * (1 << 16)))
+	}
+}
+
+// ultraLog2 returns log2(v) in 16.16 fixed point, for v > 0.
+func ultraLog2(v uint32) uint64 {
+	k := bits.Len32(v) - 9
+	if k <= 0 {
+		return uint64(8+k)<<16 + uint64(ultraLog2Tab[v<<-k-256])
+	}
+	m, frac := v>>k-256, uint64(v&(1<<k-1))
+	lo, hi := uint64(ultraLog2Tab[m]), uint64(ultraLog2Tab[m+1])
+	return uint64(8+k)<<16 + lo + (hi-lo)*frac>>k
+}
+
 // splitBlocks returns the ends of the blocks the region parse in e.choice
 // is written as. Blocks start at units of ultraSplitUnit tokens.
 func (e *ultraEnc) splitBlocks(n int32) []int32 {
 	var cnt [ultraSyms]uint32
 	pre := append(e.pre[:0], cnt[:]...)
 	unitPos := append(e.unitPos[:0], 0)
+	unitExtra := append(e.unitExtra[:0], 0)
 	src := e.src
 	choice := e.choice
 	tokens := 0
+	var extra uint32
 	for i := int32(0); i < n; {
 		if tokens == ultraSplitUnit {
 			unitPos = append(unitPos, i)
+			unitExtra = append(unitExtra, extra)
 			pre = append(pre, cnt[:]...)
 			tokens = 0
 		}
@@ -584,13 +897,17 @@ func (e *ultraEnc) splitBlocks(n int32) []int32 {
 			continue
 		}
 		l := int32(ch >> 16 & 0x1ff)
-		cnt[lengthCodesStart+int(lengthCodes[l-baseMatchLength])]++
-		cnt[literalCount+int(ch>>25)]++
+		lc := lengthCodes[l-baseMatchLength]
+		oc := ch >> 25
+		cnt[lengthCodesStart+int(lc)]++
+		cnt[literalCount+int(oc)]++
+		extra += uint32(lengthExtraBits[lc]) + uint32(offsetExtraBits[oc])
 		i += l
 	}
 	unitPos = append(unitPos, n)
+	unitExtra = append(unitExtra, extra)
 	pre = append(pre, cnt[:]...)
-	e.pre, e.unitPos = pre, unitPos
+	e.pre, e.unitPos, e.unitExtra = pre, unitPos, unitExtra
 	ends := e.ends[:0]
 	e.split(0, len(unitPos)-1, &ends)
 	e.ends = ends
@@ -634,36 +951,57 @@ func (e *ultraEnc) stored(a, b int) int {
 	return 8*n + 40*((n+maxStoreBlockSize-1)/maxStoreBlockSize)
 }
 
-// estimate returns the approximate size in bits of units a to b as one block.
-func (e *ultraEnc) estimate(a, b int) float64 {
+// estimate returns the approximate size in 16.16 fixed-point bits of units a to b as one block.
+func (e *ultraEnc) estimate(a, b int) int64 {
 	pa := e.pre[a*ultraSyms : (a+1)*ultraSyms]
 	pb := e.pre[b*ultraSyms : (b+1)*ultraSyms]
-	var bits float64
+	_ = pa[ultraSyms-1]
+	_ = pb[ultraSyms-1]
+	var bits int64
 	used := 0
-	for _, r := range [2][2]int{{0, literalCount}, {literalCount, ultraSyms}} {
-		var total uint32
-		var sum float64
-		for s := r[0]; s < r[1]; s++ {
-			if f := pb[s] - pa[s]; f > 0 {
-				total += f
-				sum += float64(f) * float64(mFastLog2(float32(f)))
-				used++
+	var total uint32
+	var sum int64
+	for s := range literalCount {
+		if f := pb[s] - pa[s]; f > 0 {
+			total += f
+			if f < uint32(len(ultraFLog2)) {
+				sum += int64(ultraFLog2[f])
+			} else {
+				sum += int64(f) * int64(ultraLog2(f))
 			}
-		}
-		if total > 0 {
-			bits += float64(total)*float64(mFastLog2(float32(total))) - sum
+			used++
 		}
 	}
-	// Extra bits don't depend on the split, but count against storing.
-	var extra uint32
-	for s := lengthCodesStart; s < literalCount; s++ {
-		extra += (pb[s] - pa[s]) * uint32(lengthExtraBits[s-lengthCodesStart])
+	if total > 0 {
+		if total < uint32(len(ultraFLog2)) {
+			bits += int64(ultraFLog2[total]) - sum
+		} else {
+			bits += int64(total)*int64(ultraLog2(total)) - sum
+		}
 	}
-	for s := range offsetCodeCount {
-		extra += (pb[literalCount+s] - pa[literalCount+s]) * uint32(offsetExtraBits[s])
+	total = 0
+	sum = 0
+	for s := literalCount; s < ultraSyms; s++ {
+		if f := pb[s] - pa[s]; f > 0 {
+			total += f
+			if f < uint32(len(ultraFLog2)) {
+				sum += int64(ultraFLog2[f])
+			} else {
+				sum += int64(f) * int64(ultraLog2(f))
+			}
+			used++
+		}
 	}
-	bits += ultraHeaderBase + ultraHeaderPerSym*float64(used) + float64(extra)
-	return min(bits, float64(e.stored(a, b)))
+	if total > 0 {
+		if total < uint32(len(ultraFLog2)) {
+			bits += int64(ultraFLog2[total]) - sum
+		} else {
+			bits += int64(total)*int64(ultraLog2(total)) - sum
+		}
+	}
+	extra := e.unitExtra[b] - e.unitExtra[a]
+	bits += (int64(ultraHeaderBase) + int64(ultraHeaderPerSym*used) + int64(extra)) << 16
+	return min(bits, int64(e.stored(a, b))<<16)
 }
 
 // exact returns the size in bits of units a to b as one dynamic or stored block.
@@ -678,12 +1016,11 @@ func (e *ultraEnc) exact(a, b int) int {
 		f.off[s] = pb[literalCount+s] - pa[literalCount+s]
 	}
 	f.lit[endBlockMarker] = 1
-	var c ultraCosts
-	return min(e.buildCodes(&c), e.stored(a, b))
+	return min(e.buildCodes(nil), e.stored(a, b))
 }
 
-// buildCodes builds Huffman codes for e.freqs, sets c to the costs they give,
-// and returns the size in bits of a dynamic block with them.
+// buildCodes builds Huffman codes for e.freqs, sets c to the costs they give
+// (if c is non-nil), and returns the size in bits of a dynamic block with them.
 func (e *ultraEnc) buildCodes(c *ultraCosts) int {
 	sw := e.sw
 	f := &e.freqs
@@ -694,27 +1031,35 @@ func (e *ultraEnc) buildCodes(c *ultraCosts) int {
 	for _, v := range f.off {
 		mx = max(mx, v)
 	}
-	shift := 0
-	for mx>>shift > math.MaxUint16 {
-		shift++
-	}
-	scale := func(v uint32) uint16 {
-		if v == 0 {
-			return 0
+	if mx <= math.MaxUint16 {
+		for i, v := range f.lit {
+			sw.literalFreq[i] = uint16(v)
 		}
-		return uint16(max(v>>shift, 1))
+		for i, v := range f.off[:offsetCodeCount] {
+			sw.offsetFreq[i] = uint16(v)
+		}
+	} else {
+		shift := bits.Len32(mx) - 16
+		for i, v := range f.lit {
+			if v == 0 {
+				sw.literalFreq[i] = 0
+			} else {
+				sw.literalFreq[i] = uint16(max(v>>shift, 1))
+			}
+		}
+		for i, v := range f.off[:offsetCodeCount] {
+			if v == 0 {
+				sw.offsetFreq[i] = 0
+			} else {
+				sw.offsetFreq[i] = uint16(max(v>>shift, 1))
+			}
+		}
 	}
 	numLit := literalCount
-	for i, v := range f.lit {
-		sw.literalFreq[i] = scale(v)
-	}
 	for numLit > 257 && sw.literalFreq[numLit-1] == 0 {
 		numLit--
 	}
 	numOff := offsetCodeCount
-	for i, v := range f.off[:offsetCodeCount] {
-		sw.offsetFreq[i] = scale(v)
-	}
 	for numOff > 0 && sw.offsetFreq[numOff-1] == 0 {
 		numOff--
 	}
@@ -739,15 +1084,17 @@ func (e *ultraEnc) buildCodes(c *ultraCosts) int {
 		size += int(v) * (int(oc[i].len()) + int(offsetExtraBits[i]))
 	}
 
-	for i := range c.lit {
-		c.lit[i] = ultraCodeCost(lc[i].len(), ultraLitNoStat)
-	}
-	for l := baseMatchLength; l <= maxMatchLength; l++ {
-		code := lengthCodes[l-baseMatchLength]
-		c.length[l] = ultraCodeCost(lc[lengthCodesStart+int(code)].len(), ultraLenNoStat) + uint32(lengthExtraBits[code])*ultraBit
-	}
-	for i := range c.off[:offsetCodeCount] {
-		c.off[i] = ultraCodeCost(oc[i].len(), ultraOffNoStat) + uint32(offsetExtraBits[i])*ultraBit
+	if c != nil {
+		for i := range c.lit {
+			c.lit[i] = ultraCodeCost(lc[i].len(), ultraLitNoStat)
+		}
+		for l := baseMatchLength; l <= maxMatchLength; l++ {
+			code := lengthCodes[l-baseMatchLength]
+			c.length[l] = ultraCodeCost(lc[lengthCodesStart+int(code)].len(), ultraLenNoStat) + uint32(lengthExtraBits[code])*ultraBit
+		}
+		for i := range c.off[:offsetCodeCount] {
+			c.off[i] = ultraCodeCost(oc[i].len(), ultraOffNoStat) + uint32(offsetExtraBits[i])*ultraBit
+		}
 	}
 	return size
 }
