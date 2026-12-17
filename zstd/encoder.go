@@ -137,6 +137,10 @@ func (e *Encoder) Reset(w io.Writer) {
 			s.writing.init()
 		}
 		s.writing.initNewEncode()
+		if e.o.dict != nil {
+			// The first block swaps in these coders.
+			s.writing.coders.seedPrevFromDict(e.o.dict)
+		}
 	}
 	if s.encoder == nil {
 		s.encoder = e.o.encoder()
@@ -361,7 +365,11 @@ func (e *Encoder) nextBlock(final bool) error {
 		}
 		enc := s.encoder
 		blk := enc.Block()
+		// Until a block uses it, the dictionary's literal table is the
+		// decoder's previous one.
+		dictLitEnc := blk.dictLitEnc
 		blk.reset(nil)
+		blk.dictLitEnc = dictLitEnc
 		enc.Encode(blk, src)
 		blk.last = final
 		if final {
@@ -408,6 +416,11 @@ func (e *Encoder) nextBlock(final bool) error {
 		}
 		// Transfer encoders from previous write block.
 		blk.swapEncoders(s.writing)
+		// Until a block uses it, the dictionary's literal table is the
+		// decoder's previous one.
+		if s.writing.dictLitEnc != nil {
+			blk.dictLitEnc = s.writing.dictLitEnc
+		}
 		// Transfer recent offsets to next.
 		enc.UseBlock(s.writing)
 		s.writing = blk

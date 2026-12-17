@@ -1696,6 +1696,108 @@ func TestEncoderDictMargin(t *testing.T) {
 	}
 }
 
+// The streaming Writer's first block starts from the dictionary's tables,
+// so it encodes like the block of EncodeAll.
+func TestEncoderDictWriterFirstBlock(t *testing.T) {
+	dicts := readDicts(t, testCreateZipReader("testdata/dict-tests-small.zip", t))
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := text[:2048]
+	d, err := loadDict(dicts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// fit has literals as the dictionary's Huffman table expects, and repeats.
+	var bits [256]uint8
+	d.litEnc.TableBits(&bits)
+	var syms []byte
+	maxBits := slices.Max(bits[:])
+	for s, n := range bits {
+		if n > 0 {
+			syms = append(syms, bytes.Repeat([]byte{byte(s)}, 1<<(maxBits-n))...)
+		}
+	}
+	rng := rand.New(rand.NewSource(1))
+	var fit []byte
+	for len(fit) < 3000 {
+		if len(fit) > 64 && rng.Intn(32) == 0 {
+			o := rng.Intn(len(fit) - 16)
+			fit = append(fit, fit[o:o+16]...)
+			continue
+		}
+		fit = append(fit, syms[rng.Intn(len(syms))])
+	}
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDicts(dicts[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	// blocks returns the blocks of frame f, without their last flag.
+	blocks := func(f []byte) [][]byte {
+		var h Header
+		if err := h.Decode(f); err != nil {
+			t.Fatal(err)
+		}
+		var bs [][]byte
+		for b := f[h.HeaderSize:]; len(b) >= 3; {
+			hdr := uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16
+			n := int(hdr >> 3)
+			if blockType(hdr>>1&3) == blockTypeRLE {
+				n = 1
+			}
+			blk := slices.Clone(b[:3+n])
+			blk[0] &^= 1
+			bs = append(bs, blk)
+			if hdr&1 != 0 {
+				break
+			}
+			b = b[3+n:]
+		}
+		return bs
+	}
+	for level := SpeedFastest; level < speedLast; level++ {
+		for _, conc := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s/conc%d", level, conc), func(t *testing.T) {
+				enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderDict(dicts[0]), WithEncoderConcurrency(conc))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer enc.Close()
+				// Flush writes each piece as a block, where Close alone would use EncodeAll.
+				stream := func(pieces ...[]byte) []byte {
+					var buf bytes.Buffer
+					enc.Reset(&buf)
+					for _, p := range pieces {
+						if _, err := enc.Write(p); err != nil {
+							t.Fatal(err)
+						}
+						if err := enc.Flush(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := enc.Close(); err != nil {
+						t.Fatal(err)
+					}
+					roundTrip(t, dec, buf.Bytes(), bytes.Join(pieces, nil))
+					return buf.Bytes()
+				}
+				want := blocks(enc.EncodeAll(src, nil))[0]
+				if got := blocks(stream(src))[0]; !bytes.Equal(got, want) {
+					t.Errorf("first block is %d bytes, EncodeAll gives %d", len(got), len(want))
+				}
+				// A tiny first block is stored raw, so the next one can still
+				// use the dictionary's literal table.
+				bs := blocks(stream(fit[:5], fit))
+				if len(bs) < 2 || blockType(bs[0][0]>>1&3) != blockTypeRaw || literalsBlockType(bs[1][3]&3) != literalsBlockTreeless {
+					t.Errorf("want a raw block, then one with the dictionary's literal table; got %d blocks", len(bs))
+				}
+			})
+		}
+	}
+}
+
 // testNewTables returns how many Huffman and FSE tables block b defines.
 func testNewTables(b []byte) int {
 	if blockType(b[0]>>1&3) != blockTypeCompressed {
