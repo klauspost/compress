@@ -115,9 +115,10 @@ func compress(in []byte, s *Scratch, compressor func(src []byte) ([]byte, error)
 	var oldSize, margin int
 	if s.Reuse == ReusePolicyAllow && canReuse {
 		oldSize = s.prevTable.estimateSize(s.count[:s.symbolLen])
-		// Only apply the margin if reuse stays clear of wantSize,
-		// which actual 4X output can exceed the estimate by up to 10 bytes.
-		if m := s.ReuseMargin; m > 0 && max(m, 10) < wantSize-oldSize {
+		// Only apply the margin if reuse stays clear of wantSize, which actual
+		// 4X output can exceed the estimate by up to 10 bytes. Below 128 KiB,
+		// no 4X stream with codes of at most 11 bits outgrows its 16-bit size.
+		if m := s.ReuseMargin; m > 0 && len(in) < 128<<10 && max(m, 10) < wantSize-oldSize {
 			margin = m
 		}
 		// Skip the new table if it can't be smaller.

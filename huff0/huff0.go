@@ -113,8 +113,8 @@ type Scratch struct {
 
 	// ReuseMargin makes ReusePolicyAllow keep the previous table unless a new
 	// table, with its header, is estimated to be more than this many bytes
-	// smaller. It does not apply when reusing would come close to the largest
-	// output accepted (see WantLogLess).
+	// smaller. It does not apply to inputs of 128 KiB or more, or when reusing
+	// would come close to the largest output accepted (see WantLogLess).
 	ReuseMargin int
 
 	symbolLen      uint16 // Length of active part of the symbol table.

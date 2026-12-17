@@ -633,6 +633,24 @@ func TestCompressReuseMargin(t *testing.T) {
 		}
 	})
 
+	// From 128 KiB, a 4X stream reusing a poor table could outgrow its 16-bit
+	// size, so the margin doesn't apply.
+	t.Run("4X/large", func(t *testing.T) {
+		prev := make([]byte, 131071)
+		for v := 1; v <= 128; v++ {
+			prev = append(prev, bytes.Repeat([]byte{byte(v)}, 1024)...)
+		}
+		in := append(bytes.Repeat([]byte{1}, 65536), make([]byte, 196607)...)
+		var s Scratch
+		if _, _, err := Compress1X(prev, &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Reuse, s.ReuseMargin = ReusePolicyAllow, 60000
+		if _, reused, err := Compress4X(in, &s); err != nil || reused {
+			t.Fatalf("reused %v, err %v", reused, err)
+		}
+	})
+
 	// Here reuse is estimated just under the limit, but the 4X jump table
 	// and stream ends take it over, while a new table stays under.
 	t.Run("4X/limit", func(t *testing.T) {
