@@ -449,6 +449,93 @@ func TestEncoderPrefixRestart(t *testing.T) {
 	}
 }
 
+func TestDoubleFastResetPrefixShortMatches(t *testing.T) {
+	initPredefined()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const window = 64 << 10
+	var o encoderOptions
+	o.setDefault()
+	o.level, o.windowSize = SpeedDefault, window
+	enc := o.encoder()
+
+	for _, tokenLen := range []int{5, 6, 7} {
+		prefix, src := makeShortMatchCorpus(tokenLen, 48)
+		buf := append(append([]byte(nil), prefix...), src...)
+		enc.ResetPrefix(buf[:len(prefix):len(buf)])
+		blk := enc.Block()
+		blk.pushOffsets()
+		enc.Encode(blk, buf[len(prefix):])
+		if len(blk.sequences) < 12 {
+			t.Fatalf("match%d: got %d sequences, want >= 12", tokenLen, len(blk.sequences))
+		}
+		enc.inPlace(nil)
+	}
+
+	dec, err := NewReader(nil, WithDecoderConcurrency(1))
+	must(err)
+	defer dec.Close()
+
+	// Input must exceed jobSize so job 1 invokes ResetPrefix with job 0's overlap.
+	prefix, src := makeShortMatchCorpus(5, 64)
+	w, err := NewWriter(nil, WithEncoderLevel(SpeedDefault), WithEncoderConcurrency(2), WithConcurrentBlocks(true), WithWindowSize(16<<10))
+	must(err)
+	defer w.Close()
+	pad := appendRandom(nil, rand.New(rand.NewSource(99)), w.o.jobSize()-len(prefix))
+	compress := func(in []byte) []byte {
+		var out bytes.Buffer
+		w.Reset(&out)
+		_, err := w.Write(in)
+		must(err)
+		must(w.Close())
+		return out.Bytes()
+	}
+	inMatch := append(append(append([]byte(nil), pad...), prefix...), src...)
+	inNoMatch := append(append(append([]byte(nil), prefix...), pad...), src...)
+	outMatch, outNoMatch := compress(inMatch), compress(inNoMatch)
+	roundTrip(t, dec, outMatch, inMatch)
+	if len(outMatch) >= len(outNoMatch)-64 {
+		t.Fatalf("concurrent-blocks did not match prefix across jobs: match=%d noMatch=%d", len(outMatch), len(outNoMatch))
+	}
+
+	hdr := (frameHeader{WindowSize: window}).appendTo(nil)
+	for _, prefixLen := range []int{0, 4, 7, 8, 9, 10, 11, 16, 64 << 10} {
+		buf := appendRandom(nil, rand.New(rand.NewSource(int64(prefixLen+7))), prefixLen+64)
+		if prefixLen == 10 {
+			copy(buf[prefixLen+4:], buf[2:10])
+			clear(buf[prefixLen+22:]) // ensure block compresses so roundTrip catches wrong offset
+		} else if prefixLen >= 8 {
+			off := (prefixLen - 8) &^ 3
+			copy(buf[prefixLen+4:], buf[off:off+5])
+		}
+		prefix, src := buf[:prefixLen:len(buf)], buf[prefixLen:]
+		enc.ResetPrefix(prefix)
+		blk := enc.Block()
+		blk.pushOffsets()
+		enc.Encode(blk, src)
+		if prefixLen == 10 && (len(blk.sequences) == 0 || blk.sequences[0].litLen != 4 || blk.sequences[0].matchLen+zstdMinMatch < 8) {
+			t.Fatalf("prefixLen=10: missed 8-byte match at prefix[2:10]: %+v", blk.sequences)
+		} else if prefixLen >= 8 && len(blk.sequences) == 0 {
+			t.Fatalf("prefixLen=%d: expected prefix match, got 0 sequences", prefixLen)
+		}
+		blk.last = true
+		must(blk.encode(src, false, true))
+		base, pos := encoderBase(enc)
+		for _, p := range pos {
+			if (p > base.cur-base.maxMatchOff && p < base.cur) || p >= base.cur+int32(len(buf)) {
+				t.Fatalf("prefixLen=%d: invalid table offset %d", prefixLen, p)
+			}
+		}
+		must(dec.ResetWithOptions(nil, WithDecoderDictRaw(0, prefix)))
+		roundTrip(t, dec, append(bytes.Clone(hdr), blk.output...), src)
+		enc.inPlace(nil)
+	}
+}
+
 // TestEncoderUltraBlockReps checks that ultra starts blocks after the first
 // without repeat offsets: the decoder only learns the offsets of a block if
 // the block is written with its sequences, which is decided after parsing.

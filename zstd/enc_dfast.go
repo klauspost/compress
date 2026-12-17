@@ -1016,16 +1016,34 @@ func (e *doubleFastEncoder) Reset(d *dict, singleBlock bool) {
 }
 
 func (e *doubleFastEncoder) ResetPrefix(prefix []byte) {
-	if e.fastEncoder.resetPrefix(prefix) {
+	if e.resetBasePrefix(prefix) {
+		e.table = [dFastShortTableSize]tableEntry{}
 		e.longTable = [dFastLongTableSize]tableEntry{}
 	}
 	if len(prefix) < 8 {
 		return
 	}
-	end := e.cur + int32(len(prefix)) - 8
-	for i := e.cur + 1; i < end; i += 2 {
-		cv := load6432(prefix, i-e.cur)
-		e.longTable[hashLen(cv, dFastLongTableBits, dFastLongLen)] = tableEntry{val: uint32(cv), offset: i}
+	primeL, primeS := hashPrimes8and5()
+	cur := e.cur
+	table := &e.table
+	longTable := &e.longTable
+	end := int32(len(prefix)) - 8
+	// Unroll step-4 short / step-2 long to avoid a branch in the loop.
+	i := int32(0)
+	for ; i <= end-2; i += 4 {
+		cv := load6432(prefix, i)
+		te := tableEntry{val: uint32(cv), offset: cur + i}
+		longTable[dFastHashL(cv, primeL)] = te
+		table[dFastHashS(cv, primeS)] = te
+
+		cv2 := load6432(prefix, i+2)
+		longTable[dFastHashL(cv2, primeL)] = tableEntry{val: uint32(cv2), offset: cur + i + 2}
+	}
+	if i <= end {
+		cv := load6432(prefix, i)
+		te := tableEntry{val: uint32(cv), offset: cur + i}
+		longTable[dFastHashL(cv, primeL)] = te
+		table[dFastHashS(cv, primeS)] = te
 	}
 }
 
@@ -1039,31 +1057,37 @@ func (e *doubleFastEncoderDict) Reset(d *dict, singleBlock bool) {
 		return
 	}
 	dictChanged := d != e.lastDict
-	if len(e.dictTable) != len(e.table) || dictChanged {
-		e.dictTable = initFastDictTable(e.dictTable, e.maxMatchOff, d)
-		e.allDirty = true
-	}
-
-	// Init or copy dict table
-	if len(e.dictLongTable) != len(e.longTable) || dictChanged {
+	if len(e.dictTable) != len(e.table) || len(e.dictLongTable) != len(e.longTable) || dictChanged {
+		if len(e.dictTable) != len(e.table) {
+			e.dictTable = make([]tableEntry, len(e.table))
+		} else {
+			clear(e.dictTable)
+		}
 		if len(e.dictLongTable) != len(e.longTable) {
 			e.dictLongTable = make([]tableEntry, len(e.longTable))
 		} else {
 			clear(e.dictLongTable)
 		}
 		if len(d.content) >= 8 {
+			primeL, primeS := hashPrimes8and5()
+			dictTable := (*[dFastShortTableSize]tableEntry)(e.dictTable)
+			dictLong := (*[dFastLongTableSize]tableEntry)(e.dictLongTable)
 			cv := load6432(d.content, 0)
-			e.dictLongTable[hashLen(cv, dFastLongTableBits, dFastLongLen)] = tableEntry{
-				val:    uint32(cv),
-				offset: e.maxMatchOff,
+			te := tableEntry{val: uint32(cv), offset: e.maxMatchOff}
+			dictLong[dFastHashL(cv, primeL)] = te
+			dictTable[dFastHashS(cv, primeS)] = te
+			off := e.maxMatchOff + 1
+			for _, b := range d.content[8:] {
+				cv = cv>>8 | uint64(b)<<56
+				te = tableEntry{val: uint32(cv), offset: off}
+				dictLong[dFastHashL(cv, primeL)] = te
+				dictTable[dFastHashS(cv, primeS)] = te
+				off++
 			}
-			end := int32(len(d.content)) - 8 + e.maxMatchOff
-			for i := e.maxMatchOff + 1; i < end; i++ {
-				cv = cv>>8 | (uint64(d.content[i-e.maxMatchOff+7]) << 56)
-				e.dictLongTable[hashLen(cv, dFastLongTableBits, dFastLongLen)] = tableEntry{
-					val:    uint32(cv),
-					offset: i,
-				}
+			for range dFastLongLen - dFastShortLen {
+				cv >>= 8
+				dictTable[dFastHashS(cv, primeS)] = tableEntry{val: uint32(cv), offset: off}
+				off++
 			}
 		}
 		e.allDirty = true
@@ -1073,11 +1097,11 @@ func (e *doubleFastEncoderDict) Reset(d *dict, singleBlock bool) {
 	e.cur = e.maxMatchOff
 
 	if e.allDirty || e.dirtyEntryCount == len(e.dirtyEntries) {
-		e.table = *(*[tableSize]tableEntry)(e.dictTable)
+		e.table = *(*[dFastShortTableSize]tableEntry)(e.dictTable)
 	} else if e.dirtyEntryCount > 0 {
-		dictTable := (*[tableSize]tableEntry)(e.dictTable)
+		dictTable := (*[dFastShortTableSize]tableEntry)(e.dictTable)
 		for _, idx := range e.dirtyEntries[:e.dirtyEntryCount] {
-			e.table[idx&tableMask] = dictTable[idx&tableMask]
+			e.table[idx&dFastShortTableMask] = dictTable[idx&dFastShortTableMask]
 		}
 	}
 	e.dirtyEntryCount = 0
