@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"sort"
 
 	"github.com/klauspost/compress/huff0"
@@ -189,6 +188,17 @@ type BuildDictOptions struct {
 
 	// DebugOut will write stats and other details here if set.
 	DebugOut io.Writer
+
+	// Workspace optionally reuses the encoder across BuildDict calls.
+	// It is not safe for concurrent use.
+	Workspace *BuildDictWorkspace
+}
+
+// BuildDictWorkspace reuses the encoder across BuildDict calls.
+// It is not safe for concurrent use.
+type BuildDictWorkspace struct {
+	enc   encoder
+	level EncoderLevel
 }
 
 func BuildDict(o BuildDictOptions) ([]byte, error) {
@@ -235,19 +245,24 @@ func BuildDict(o BuildDictOptions) ([]byte, error) {
 	}
 	block := blockEnc{lowMem: false}
 	block.init()
-	var enc encoder
-	if o.Level != 0 {
-		eOpts := encoderOptions{
-			level:      o.Level,
-			blockSize:  maxMatchLen,
-			windowSize: maxMatchLen,
-			dict:       &d,
-			lowMem:     false,
-		}
-		enc = eOpts.encoder()
-	} else {
+	if o.Level == 0 {
 		o.Level = SpeedBestCompression
-		enc = encoder(&bestFastEncoder{fastBase: fastBase{maxMatchOff: int32(maxMatchLen), bufferReset: math.MaxInt32 - int32(maxMatchLen*2), lowMem: false}})
+	}
+	eOpts := encoderOptions{
+		level:      o.Level,
+		blockSize:  maxMatchLen,
+		windowSize: maxMatchLen,
+		dict:       &d,
+		lowMem:     false,
+	}
+	var enc encoder
+	if ws := o.Workspace; ws != nil {
+		if ws.enc == nil || ws.level != o.Level {
+			ws.enc, ws.level = eOpts.encoder(), o.Level
+		}
+		enc = ws.enc
+	} else {
+		enc = eOpts.encoder()
 	}
 	var (
 		remain [256]int
