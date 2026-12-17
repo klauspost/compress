@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -99,5 +100,52 @@ func TestCompressArchDependent(t *testing.T) {
 	got := sha256.Sum256(buf.Bytes())
 	if gotSHA256 := hex.EncodeToString(got[:]); gotSHA256 != wantSHA256 {
 		t.Fatalf("compressed sha256 = %s, want %s (compressed output is architecture-dependent)", gotSHA256, wantSHA256)
+	}
+}
+
+func TestEmitLiteral(t *testing.T) {
+	tests := []struct {
+		name   string
+		startN uint16
+		litLen int
+	}{
+		{"empty-at-0", 0, 0},
+		{"empty-at-100", 100, 0},
+		{"small", 7, 257},
+		{"max-store-from-0", 0, maxStoreBlockSize},
+		{"max-store-from-offset", 1000, maxStoreBlockSize - 1000},
+	}
+
+	var got, want tokens
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got.Reset()
+			want.Reset()
+			clear(got.tokens[:tc.startN])
+			clear(want.tokens[:tc.startN])
+			got.n, want.n = tc.startN, tc.startN
+			const sentinel = token(0xdeadbeef)
+			if tc.startN > 0 {
+				got.tokens[tc.startN-1], want.tokens[tc.startN-1] = token(0xaa), token(0xaa)
+			}
+			got.tokens[int(tc.startN)+tc.litLen] = sentinel
+
+			lit := make([]byte, tc.litLen)
+			for i := range lit {
+				lit[i] = byte(i*31 + 7)
+			}
+			emitLiteral(&got, lit)
+			for _, v := range lit {
+				want.tokens[want.n] = token(v)
+				want.litHist[v]++
+				want.n++
+			}
+			if got.n != want.n || got.litHist != want.litHist || !slices.Equal(got.Slice(), want.Slice()) {
+				t.Fatalf("emitLiteral mismatch: n=%d want %d", got.n, want.n)
+			}
+			if got.tokens[got.n] != sentinel {
+				t.Fatalf("sentinel overwritten at %d: got 0x%x", got.n, got.tokens[got.n])
+			}
+		})
 	}
 }

@@ -193,12 +193,14 @@ func (t *tokens) indexTokens(in []token) {
 	}
 }
 
-// emitLiteral writes a literal chunk and returns the number of bytes written.
+// emitLiteral writes a literal chunk to dst.
 func emitLiteral(dst *tokens, lit []byte) {
-	for _, v := range lit {
-		dst.tokens[dst.n] = token(v)
+	ol := dst.tokens[dst.n:]
+	ol = ol[:len(lit)]
+	dst.n += uint16(len(lit))
+	for i, v := range lit {
+		ol[i] = token(v)
 		dst.litHist[v]++
-		dst.n++
 	}
 }
 
