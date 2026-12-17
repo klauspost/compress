@@ -249,15 +249,7 @@ func (e *fastEncL6) Encode(dst *tokens, src []byte) {
 			l++
 		}
 		if nextEmit < s {
-			if false {
-				emitLiteral(dst, src[nextEmit:s])
-			} else {
-				for _, v := range src[nextEmit:s] {
-					dst.tokens[dst.n] = token(v)
-					dst.litHist[v]++
-					dst.n++
-				}
-			}
+			emitLiteral(dst, src[nextEmit:s])
 		}
 		if false {
 			if t >= s {
@@ -271,6 +263,7 @@ func (e *fastEncL6) Encode(dst *tokens, src []byte) {
 			}
 		}
 
+		// Keep out-of-line: inlining AddMatch here increases register pressure in the main loop.
 		dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
 		repeat = s - t
 		s += l

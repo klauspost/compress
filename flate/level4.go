@@ -132,15 +132,7 @@ func (e *fastEncL4) Encode(dst *tokens, src []byte) {
 			l++
 		}
 		if nextEmit < s {
-			if false {
-				emitLiteral(dst, src[nextEmit:s])
-			} else {
-				for _, v := range src[nextEmit:s] {
-					dst.tokens[dst.n] = token(v)
-					dst.litHist[v]++
-					dst.n++
-				}
-			}
+			emitLiteral(dst, src[nextEmit:s])
 		}
 		if debugDeflate {
 			if t >= s {
@@ -154,7 +146,11 @@ func (e *fastEncL4) Encode(dst *tokens, src []byte) {
 			}
 		}
 
-		dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		if l <= maxMatchLength {
+			dst.AddMatch(uint32(l-baseMatchLength), uint32(s-t-baseMatchOffset))
+		} else {
+			dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		}
 		s += l
 		nextEmit = s
 		if nextS >= s {
