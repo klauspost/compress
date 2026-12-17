@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/klauspost/compress/gzip"
@@ -79,6 +80,48 @@ func TestTransportReuseRequest(t *testing.T) {
 					t.Errorf("attempt %d: request X-Custom changed to %q", attempt, got)
 				}
 			}
+		})
+	}
+}
+
+func TestTransportStackedContentEncoding(t *testing.T) {
+	gz := gzipStrLevel([]byte("stacked response"), gzip.BestSpeed)
+	gzZstd := zstdEncode(t, gz)
+	for _, tt := range []struct {
+		name    string
+		codings []string
+		wire    []byte
+	}{
+		{"combined", []string{"gzip, zstd"}, gzZstd},
+		{"split", []string{"gzip", "zstd"}, gzZstd},
+		{"repeated", []string{"gzip", "gzip"}, gzipStrLevel(gz, gzip.BestSpeed)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			length := strconv.Itoa(len(tt.wire))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for _, coding := range tt.codings {
+					w.Header().Add("Content-Encoding", coding)
+				}
+				w.Header().Set("Content-Length", length)
+				w.Write(tt.wire)
+			}))
+			defer server.Close()
+
+			client := http.Client{Transport: Transport(http.DefaultTransport)}
+			resp, err := client.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEqual(t, tt.wire, body)
+			assertEqual(t, tt.codings, resp.Header.Values("Content-Encoding"))
+			assertEqual(t, length, resp.Header.Get("Content-Length"))
+			assertEqual(t, int64(len(tt.wire)), resp.ContentLength)
+			assertEqual(t, false, resp.Uncompressed)
 		})
 	}
 }

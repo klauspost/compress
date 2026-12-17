@@ -165,29 +165,26 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := resp.Body.(io.Writer); ok {
 		return resp, nil
 	}
-	// Decompress
-	if (decompress || g.withGzip) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
+	// Multiple Content-Encoding lines are one list, just like "gzip, zstd".
+	// We only decode a single coding.
+	codings := resp.Header.Values(contentEncoding)
+	if len(codings) != 1 {
+		return resp, nil
+	}
+	switch {
+	case (decompress || g.withGzip) && asciiEqualFold(codings[0], "gzip"):
 		resp.Body = &gzipReader{body: resp.Body}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
-	}
-	if (decompress || g.withZstd) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "zstd") {
+	case (decompress || g.withZstd) && asciiEqualFold(codings[0], "zstd"):
 		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
-	}
-	if g.brotliDecoder != nil && asciiEqualFold(resp.Header.Get("Content-Encoding"), "br") {
+	case g.brotliDecoder != nil && asciiEqualFold(codings[0], "br"):
 		resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
+	default:
+		return resp, nil
 	}
-
+	resp.Header.Del(contentEncoding)
+	resp.Header.Del(contentLength)
+	resp.ContentLength = -1
+	resp.Uncompressed = true
 	return resp, nil
 }
 
