@@ -1561,23 +1561,34 @@ func TestEncoderChooseCompWithDictTables(t *testing.T) {
 		name   string
 		table  tableIndex
 		counts map[uint8]uint32
+		margin uint32 // bytes
 		want   seqCompMode
 	}{
 		// Final state flush makes the dictionary's larger table cost more.
-		{"ml-flush", tableMatchLengths, map[uint8]uint32{9: 1, 10: 1}, compModePredefined},
-		{"of-flush", tableOffsets, map[uint8]uint32{8: 1, 15: 1}, compModePredefined},
+		{"ml-flush", tableMatchLengths, map[uint8]uint32{9: 1, 10: 1}, 0, compModePredefined},
+		{"of-flush", tableOffsets, map[uint8]uint32{8: 1, 15: 1}, 0, compModePredefined},
 		// A new table beats a poorly fitting dictionary table on its exact header size.
-		{"ll-new", tableLiteralLengths, map[uint8]uint32{3: 1, 4: 5}, compModeFSE},
-		{"of-new", tableOffsets, map[uint8]uint32{0: 5, 3: 1}, compModeFSE},
+		{"ll-new", tableLiteralLengths, map[uint8]uint32{3: 1, 4: 5}, 0, compModeFSE},
+		{"of-new", tableOffsets, map[uint8]uint32{0: 5, 3: 1}, 0, compModeFSE},
+		// Unless it saves less than the margin.
+		{"ll-margin", tableLiteralLengths, map[uint8]uint32{3: 1, 4: 5}, 16, compModeRepeat},
+		{"of-margin", tableOffsets, map[uint8]uint32{0: 5, 3: 1}, 16, compModeRepeat},
+		// Here a new table saves 13 bytes, too many for a lower bound to decide.
+		{"ll-above-margin", tableLiteralLengths, map[uint8]uint32{0: 40, 1: 30, 2: 20, 3: 10, 4: 50, 5: 5}, 8, compModeFSE},
+		{"ll-below-margin", tableLiteralLengths, map[uint8]uint32{0: 40, 1: 30, 2: 20, 3: 10, 4: 50, 5: 5}, 16, compModeRepeat},
+		// Within the margin, a predefined table smaller than the dictionary's wins.
+		{"of-new-not-predef", tableOffsets, map[uint8]uint32{1: 2, 2: 17, 5: 17, 6: 51, 10: 10}, 0, compModeFSE},
+		{"of-margin-predef", tableOffsets, map[uint8]uint32{1: 2, 2: 17, 5: 17, 6: 51, 10: 10}, 32, compModePredefined},
 		// A fitting dictionary table is reused.
-		{"ml-repeat", tableMatchLengths, map[uint8]uint32{3: 1, 6: 1}, compModeRepeat},
-		{"of-repeat", tableOffsets, map[uint8]uint32{10: 1, 11: 1}, compModeRepeat},
+		{"ml-repeat", tableMatchLengths, map[uint8]uint32{3: 1, 6: 1}, 0, compModeRepeat},
+		{"of-repeat", tableOffsets, map[uint8]uint32{10: 1, 11: 1}, 0, compModeRepeat},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var blk blockEnc
 			blk.init()
 			blk.initNewEncode()
 			blk.coders.seedPrevFromDict(d)
+			blk.seqMargin = tc.margin * 8
 			prev := map[tableIndex]*fseEncoder{
 				tableLiteralLengths: blk.coders.llPrev,
 				tableOffsets:        blk.coders.ofPrev,
@@ -1604,6 +1615,134 @@ func TestEncoderChooseCompWithDictTables(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The first block of a dictionary frame keeps the dictionary's literal and
+// sequence tables unless a new one saves the level's margin.
+func TestEncoderDictMargin(t *testing.T) {
+	dicts := readDicts(t, testCreateZipReader("testdata/dict-tests-small.zip", t))
+	d, err := loadDict(dicts[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile("../testdata/Mark.Twain-Tom.Sawyer.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := text[:2048]
+	noise := make([]byte, 512)
+	rand.New(rand.NewSource(1)).Read(noise)
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDicts(dicts[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	for _, level := range []EncoderLevel{SpeedFastest, SpeedDefault, SpeedBetterCompression} {
+		t.Run(level.String(), func(t *testing.T) {
+			var o encoderOptions
+			o.setDefault()
+			o.level, o.dict = level, d
+			e := o.encoder()
+			encode := func(src []byte, noMargin bool) *blockEnc {
+				e.Reset(d, false)
+				blk := e.Block()
+				if noMargin {
+					blk.dictMargin = 0
+				}
+				e.Encode(blk, src)
+				blk.last = true
+				if err := blk.encode(src, false, false); err != nil {
+					t.Fatal(err)
+				}
+				return blk
+			}
+			base := slices.Clone(encode(src, true).output)
+			blk := encode(src, false)
+			out, margin := blk.output, blk.dictMargin
+			nBase, n := testNewTables(base), testNewTables(out)
+			if nBase == 0 {
+				t.Fatal("no new tables without a margin; the test needs other input")
+			}
+			if n >= nBase || len(out)-len(base) >= margin*(nBase-n) {
+				t.Fatalf("margin %d: %d new tables, %d bytes; without margin %d tables, %d bytes", margin, n, len(out), nBase, len(base))
+			}
+			// The literal table doesn't flip for this input, so check that
+			// the margin reaches it, with and without sequences. Without, the
+			// literals are compressed as with WithAllLitEntropyCompression.
+			if blk.litEnc.ReuseMargin != margin {
+				t.Fatalf("literal margin %d, want %d", blk.litEnc.ReuseMargin, margin)
+			}
+			// The next block of the frame has no dictionary tables to keep.
+			blk.reset(nil)
+			blk.pushOffsets()
+			e.Encode(blk, src)
+			if err := blk.encode(src, false, false); err != nil {
+				t.Fatal(err)
+			}
+			if blk.litEnc.ReuseMargin != 0 || blk.seqMargin != 0 {
+				t.Fatalf("second block: margins %d and %d bits, want 0", blk.litEnc.ReuseMargin, blk.seqMargin)
+			}
+			if blk = encode(noise, false); len(blk.sequences) != 0 || blk.litEnc.ReuseMargin != margin {
+				t.Fatalf("%d sequences, literal margin %d, want 0 and %d", len(blk.sequences), blk.litEnc.ReuseMargin, margin)
+			}
+			enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderDict(dicts[0]), WithEncoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+			roundTrip(t, dec, enc.EncodeAll(src, nil), src)
+			roundTrip(t, dec, enc.EncodeAll(noise, nil), noise)
+		})
+	}
+}
+
+// testNewTables returns how many Huffman and FSE tables block b defines.
+func testNewTables(b []byte) int {
+	if blockType(b[0]>>1&3) != blockTypeCompressed {
+		return 0
+	}
+	b = b[3:]
+	v := uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 | uint64(b[4])<<32
+	lt, sf := literalsBlockType(v&3), v>>2&3
+	var hdr, size int
+	switch {
+	case lt <= literalsBlockRLE && sf == 1:
+		hdr, size = 2, int(v>>4&0xfff)
+	case lt <= literalsBlockRLE && sf == 3:
+		hdr, size = 3, int(v>>4&0xfffff)
+	case lt <= literalsBlockRLE:
+		hdr, size = 1, int(v>>3&0x1f)
+	case sf <= 1:
+		hdr, size = 3, int(v>>14&0x3ff)
+	case sf == 2:
+		hdr, size = 4, int(v>>18&0x3fff)
+	default:
+		hdr, size = 5, int(v>>22&0x3ffff)
+	}
+	if lt == literalsBlockRLE {
+		size = 1
+	}
+	n := 0
+	if lt == literalsBlockCompressed {
+		n++
+	}
+	b = b[hdr+size:]
+	switch {
+	case b[0] == 0:
+		return n
+	case b[0] < 128:
+		b = b[1:]
+	case b[0] < 255:
+		b = b[2:]
+	default:
+		b = b[3:]
+	}
+	for _, shift := range []uint{6, 4, 2} {
+		if seqCompMode(b[0]>>shift&3) == compModeFSE {
+			n++
+		}
+	}
+	return n
 }
 
 // testEncodeFrame encodes src as a frame with e and d, sizing tables for hint.

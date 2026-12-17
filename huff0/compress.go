@@ -112,11 +112,16 @@ func compress(in []byte, s *Scratch, compressor func(src []byte) ([]byte, error)
 		s.Out = s.Out[:0]
 	}
 
-	var oldSize int
+	var oldSize, margin int
 	if s.Reuse == ReusePolicyAllow && canReuse {
 		oldSize = s.prevTable.estimateSize(s.count[:s.symbolLen])
+		// Only apply the margin if reuse stays clear of wantSize,
+		// which actual 4X output can exceed the estimate by up to 10 bytes.
+		if oldSize+max(s.ReuseMargin, 10) < wantSize {
+			margin = s.ReuseMargin
+		}
 		// Skip the new table if it can't be smaller.
-		if oldSize <= s.minNewSize(len(in)) {
+		if oldSize <= s.minNewSize(len(in))+margin {
 			return s.compressReused(in, compressor, wantSize)
 		}
 	}
@@ -136,7 +141,7 @@ func compress(in []byte, s *Scratch, compressor func(src []byte) ([]byte, error)
 	if s.Reuse == ReusePolicyAllow && canReuse {
 		hSize := len(s.Out)
 		newSize := s.cTable.estimateSize(s.count[:s.symbolLen])
-		if err != nil || oldSize <= hSize+newSize || hSize+12 >= wantSize {
+		if err != nil || oldSize <= hSize+newSize+margin || hSize+12 >= wantSize {
 			return s.compressReused(in, compressor, wantSize)
 		}
 	}

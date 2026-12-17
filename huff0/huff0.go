@@ -111,6 +111,12 @@ type Scratch struct {
 	// from the input size. This is slower.
 	OptimalDepth bool
 
+	// ReuseMargin makes ReusePolicyAllow keep the previous table unless a new
+	// table, with its header, is estimated to be more than this many bytes
+	// smaller. It does not apply when reusing would come close to the largest
+	// output accepted (see WantLogLess).
+	ReuseMargin int
+
 	symbolLen      uint16 // Length of active part of the symbol table.
 	maxCount       int    // count of the most probable symbol
 	clearCount     bool   // clear count
