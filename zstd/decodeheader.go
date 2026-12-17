@@ -5,7 +5,6 @@ package zstd
 
 import (
 	"encoding/binary"
-	"errors"
 	"io"
 )
 
@@ -137,7 +136,7 @@ func (h *Header) DecodeAndStrip(in []byte) (remain []byte, err error) {
 	h.SingleSegment = fhd&(1<<5) != 0
 	h.HasCheckSum = fhd&(1<<2) != 0
 	if fhd&(1<<3) != 0 {
-		return nil, errors.New("reserved bit set on frame header")
+		return nil, ErrReservedFrameHeaderBit
 	}
 
 	if !h.SingleSegment {
