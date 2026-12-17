@@ -263,6 +263,7 @@ func (e *fastEncL6) Encode(dst *tokens, src []byte) {
 			}
 		}
 
+		// Keep out-of-line: inlining AddMatch here increases register pressure in the main loop.
 		dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
 		repeat = s - t
 		s += l

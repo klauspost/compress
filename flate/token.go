@@ -86,7 +86,7 @@ var lengthCodes1 = [256]uint8{
 	28, 28, 28, 28, 28, 29,
 }
 
-var offsetCodes = [256]uint32{
+var offsetCodes = [256]uint8{
 	0, 1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7,
 	8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9,
 	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
@@ -106,7 +106,7 @@ var offsetCodes = [256]uint32{
 }
 
 // offsetCodes14 are offsetCodes, but with 14 added.
-var offsetCodes14 = [256]uint32{
+var offsetCodes14 = [256]uint8{
 	14, 15, 16, 17, 18, 18, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21,
 	22, 22, 22, 22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 23, 23, 23,
 	24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24,
@@ -282,10 +282,11 @@ func (t *tokens) AddMatch(xlength uint32, xoffset uint32) {
 	oCode := offsetCode(xoffset)
 	xoffset |= oCode << 16
 
-	t.extraHist[lengthCodes1[uint8(xlength)]]++
+	t.extraHist[lengthCodes1[uint8(xlength)]&31]++
 	t.offHist[oCode&31]++
-	t.tokens[t.n] = token(matchType | xlength<<lengthShift | xoffset)
-	t.n++
+	n := t.n
+	t.tokens[n] = token(matchType | xlength<<lengthShift | xoffset)
+	t.n = n + 1
 }
 
 // AddMatchLong adds a match to the tokens, potentially longer than max match length.
@@ -298,6 +299,7 @@ func (t *tokens) AddMatchLong(xlength int32, xoffset uint32) {
 	}
 	oc := offsetCode(xoffset)
 	xoffset |= oc << 16
+	n := t.n
 	for xlength > 0 {
 		xl := xlength
 		if xl > 258 {
@@ -310,11 +312,12 @@ func (t *tokens) AddMatchLong(xlength int32, xoffset uint32) {
 		}
 		xlength -= xl
 		xl -= baseMatchLength
-		t.extraHist[lengthCodes1[uint8(xl)]]++
+		t.extraHist[lengthCodes1[uint8(xl)]&31]++
 		t.offHist[oc&31]++
-		t.tokens[t.n] = token(matchType | uint32(xl)<<lengthShift | xoffset)
-		t.n++
+		t.tokens[n] = token(matchType | uint32(xl)<<lengthShift | xoffset)
+		n++
 	}
+	t.n = n
 }
 
 func (t *tokens) AddEOB() {
@@ -369,17 +372,8 @@ func (t token) length() uint8 { return uint8(t >> lengthShift) }
 
 // Returns the offset code corresponding to a specific offset
 func offsetCode(off uint32) uint32 {
-	if false {
-		if off < uint32(len(offsetCodes)) {
-			return offsetCodes[off&255]
-		} else if off>>7 < uint32(len(offsetCodes)) {
-			return offsetCodes[(off>>7)&255] + 14
-		} else {
-			return offsetCodes[(off>>14)&255] + 28
-		}
-	}
 	if off < uint32(len(offsetCodes)) {
-		return offsetCodes[uint8(off)]
+		return uint32(offsetCodes[uint8(off)])
 	}
-	return offsetCodes14[uint8(off>>7)]
+	return uint32(offsetCodes14[uint8(off>>7)])
 }

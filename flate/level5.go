@@ -228,7 +228,11 @@ func (e *fastEncL5) Encode(dst *tokens, src []byte) {
 			}
 		}
 
-		dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		if l <= maxMatchLength {
+			dst.AddMatch(uint32(l-baseMatchLength), uint32(s-t-baseMatchOffset))
+		} else {
+			dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		}
 		s += l
 		nextEmit = s
 		if nextS >= s {
@@ -528,7 +532,11 @@ func (e *fastEncL5Window) Encode(dst *tokens, src []byte) {
 			}
 		}
 
-		dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		if l <= maxMatchLength {
+			dst.AddMatch(uint32(l-baseMatchLength), uint32(s-t-baseMatchOffset))
+		} else {
+			dst.AddMatchLong(l, uint32(s-t-baseMatchOffset))
+		}
 		s += l
 		nextEmit = s
 		if nextS >= s {

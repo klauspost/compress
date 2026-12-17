@@ -268,7 +268,11 @@ func statelessEnc(dst *tokens, src []byte, startAt int16) {
 			}
 
 			// Save the match found
-			dst.AddMatchLong(int32(l), uint32(s-t-baseMatchOffset))
+			if l <= maxMatchLength {
+				dst.AddMatch(uint32(l-baseMatchLength), uint32(s-t-baseMatchOffset))
+			} else {
+				dst.AddMatchLong(int32(l), uint32(s-t-baseMatchOffset))
+			}
 			s += l
 			nextEmit = s
 			if nextS >= s {
