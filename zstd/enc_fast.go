@@ -801,16 +801,11 @@ func (e *fastEncoder) Reset(d *dict, singleBlock bool) {
 }
 
 func (e *fastEncoder) ResetPrefix(prefix []byte) {
-	e.resetPrefix(prefix)
-}
-
-// resetPrefix is ResetPrefix, reporting whether positions restarted.
-func (e *fastEncoder) resetPrefix(prefix []byte) (restart bool) {
-	if restart = e.resetBasePrefix(prefix); restart {
+	if e.resetBasePrefix(prefix) {
 		e.table = [tableSize]tableEntry{}
 	}
 	if len(prefix) < 8 {
-		return restart
+		return
 	}
 	end := e.cur + int32(len(prefix)) - 8
 	// Index every 4th
@@ -818,32 +813,6 @@ func (e *fastEncoder) resetPrefix(prefix []byte) (restart bool) {
 		cv := load6432(prefix, i-e.cur)
 		e.table[hashLen(cv, tableBits, tableFastHashLen)] = tableEntry{val: uint32(cv), offset: i}
 	}
-	return restart
-}
-
-func initFastDictTable(dictTable []tableEntry, maxMatchOff int32, d *dict) []tableEntry {
-	if len(dictTable) != tableSize {
-		dictTable = make([]tableEntry, tableSize)
-	} else {
-		clear(dictTable)
-	}
-	end := maxMatchOff + int32(len(d.content)) - 8
-	for i := maxMatchOff; i < end; i += 2 {
-		const hashLog = tableBits
-
-		cv := load6432(d.content, i-maxMatchOff)
-		nextHash := hashLen(cv, hashLog, tableFastHashLen)     // 0 -> 6
-		nextHash1 := hashLen(cv>>8, hashLog, tableFastHashLen) // 1 -> 7
-		dictTable[nextHash] = tableEntry{
-			val:    uint32(cv),
-			offset: i,
-		}
-		dictTable[nextHash1] = tableEntry{
-			val:    uint32(cv >> 8),
-			offset: i + 1,
-		}
-	}
-	return dictTable
 }
 
 // ResetDict will reset and set a dictionary if not nil
@@ -857,7 +826,29 @@ func (e *fastEncoderDict) Reset(d *dict, singleBlock bool) {
 
 	// Init or copy dict table
 	if len(e.dictTable) != len(e.table) || d != e.lastDict {
-		e.dictTable = initFastDictTable(e.dictTable, e.maxMatchOff, d)
+		if len(e.dictTable) != len(e.table) {
+			e.dictTable = make([]tableEntry, len(e.table))
+		} else {
+			clear(e.dictTable)
+		}
+		dictTable := (*[tableSize]tableEntry)(e.dictTable)
+		maxMatchOff := e.maxMatchOff
+		end := maxMatchOff + int32(len(d.content)) - 8
+		for i := maxMatchOff; i < end; i += 2 {
+			const hashLog = tableBits
+
+			cv := load6432(d.content, i-maxMatchOff)
+			nextHash := hashLen(cv, hashLog, tableFastHashLen)     // 0 -> 6
+			nextHash1 := hashLen(cv>>8, hashLog, tableFastHashLen) // 1 -> 7
+			dictTable[nextHash] = tableEntry{
+				val:    uint32(cv),
+				offset: i,
+			}
+			dictTable[nextHash1] = tableEntry{
+				val:    uint32(cv >> 8),
+				offset: i + 1,
+			}
+		}
 		e.lastDict = d
 		e.allDirty = true
 	}

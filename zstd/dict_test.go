@@ -1926,17 +1926,6 @@ func TestEncoder_DictSmallAndLargeBlocks(t *testing.T) {
 	}
 	defer decRaw.Close()
 
-	roundTrip := func(t *testing.T, d *Decoder, encoded, want []byte) {
-		t.Helper()
-		got, err := d.DecodeAll(encoded, nil)
-		if err != nil {
-			t.Fatalf("DecodeAll(len=%d): %v", len(want), err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Fatalf("roundtrip mismatch for len=%d", len(want))
-		}
-	}
-
 	sizes := []int{0, 1, 15, 16, 64, 1 << 10, 5872, 16 << 10, (64 << 10) - 1, 64 << 10, (64 << 10) + 1, 128 << 10, 256 << 10}
 	streamSizes := []int{0, 15, 1 << 10, (64 << 10) - 1, 64 << 10, (64 << 10) + 1, 128 << 10, 256 << 10}
 
@@ -2027,5 +2016,132 @@ func TestEncoder_DictSmallAndLargeBlocks(t *testing.T) {
 				e.Close()
 			}
 		})
+	}
+}
+
+func roundTrip(t *testing.T, d *Decoder, encoded, want []byte) {
+	t.Helper()
+	got, err := d.DecodeAll(encoded, nil)
+	if err != nil {
+		t.Fatalf("DecodeAll(len=%d): %v", len(want), err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("roundtrip mismatch for len=%d", len(want))
+	}
+}
+
+func makeShortMatchCorpus(tokenLen, count int) (hist, src []byte) {
+	rng := rand.New(rand.NewSource(int64(tokenLen*100 + count)))
+	tok := make([]byte, tokenLen)
+	for i := range count {
+		for j := range tok {
+			tok[j] = byte(0x21 + rng.Intn(0x5e))
+		}
+		hist = append(hist, byte(0x80+rng.Intn(0x40)))
+		if i&1 == 1 {
+			hist = append(hist, byte(0x80+rng.Intn(0x40)))
+		}
+		hist = append(append(hist, tok...), byte(0x80+rng.Intn(0x40)))
+		src = append(append(append(src, byte(0xc0+rng.Intn(0x40))), tok...), byte(0xc0+rng.Intn(0x40)))
+	}
+	return hist, append(src, make([]byte, 16)...)
+}
+
+func TestDoubleFastEncoderDictShortMatches(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	d5, src5 := makeShortMatchCorpus(5, 48)
+	d6, src6 := makeShortMatchCorpus(6, 48)
+	d7, src7 := makeShortMatchCorpus(7, 48)
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDictRaw(5, d5), WithDecoderDictRaw(6, d6), WithDecoderDictRaw(7, d7))
+	must(err)
+	defer dec.Close()
+	enc, err := NewWriter(nil, WithEncoderLevel(SpeedDefault), WithEncoderConcurrency(1), WithEncoderDictRaw(5, d5))
+	must(err)
+	defer enc.Close()
+
+	// Exercise 5/6/7-byte dict matches and lifecycle (d5 -> nil -> d5 -> d6 -> d7 -> d5).
+	for i, tc := range []struct {
+		opt       EOption
+		src       []byte
+		wantMatch bool
+	}{
+		{nil, src5, true},
+		{WithEncoderDictDelete(), src5, false},
+		{WithEncoderDictRaw(5, d5), src5, true},
+		{WithEncoderDictRaw(6, d6), src6, true},
+		{WithEncoderDictRaw(7, d7), src7, true},
+		{WithEncoderDictRaw(5, d5), src5, true},
+	} {
+		if tc.opt != nil {
+			must(enc.ResetWithOptions(nil, tc.opt))
+		}
+		out := enc.EncodeAll(tc.src, nil)
+		roundTrip(t, dec, out, tc.src)
+		if tc.wantMatch && len(out) >= len(tc.src)-64 {
+			t.Fatalf("step %d: short dict match missed (%d >= %d-64)", i, len(out), len(tc.src))
+		}
+	}
+
+	// Edge dictionary lengths, direct Reset(nil)->Reset(d) reuse, and len==8 5-byte windows.
+	var o encoderOptions
+	o.setDefault()
+	o.level = SpeedDefault
+	for _, dictLen := range []int{0, 4, 7, 8, 9, 16, 64 << 10} {
+		rng := rand.New(rand.NewSource(int64(dictLen + 1)))
+		dictContent, src := make([]byte, dictLen), make([]byte, 64)
+		for i := range dictContent {
+			dictContent[i] = byte(0x21 + rng.Intn(0x5e))
+		}
+		for i := range src {
+			src[i] = byte(0xc0 + rng.Intn(0x40))
+		}
+		if dictLen >= 5 {
+			copy(src[8:], dictContent[dictLen-5:])
+		}
+		must(enc.ResetWithOptions(nil, WithEncoderDictRaw(1, dictContent)))
+		must(dec.ResetWithOptions(nil, WithDecoderDictRaw(1, dictContent)))
+		roundTrip(t, dec, enc.EncodeAll(src, nil), src)
+		roundTrip(t, dec, enc.EncodeAll(src, nil), src)
+		if dictLen < 8 {
+			roundTrip(t, dec, enc.EncodeAll(src5, nil), src5)
+			roundTrip(t, dec, enc.EncodeAll(d5, nil), d5)
+		}
+		if dictLen == 8 {
+			raw := &dict{id: 1, content: dictContent, offsets: [3]int{1, 4, 8}}
+			o.dict = raw
+			de := o.encoder()
+			de.Reset(raw, true)
+			de.Reset(nil, true) // dictChanged == false && allDirty == true on next Reset(raw)
+			for off := 0; off <= 3; off++ {
+				copy(src[8:], dictContent[off:off+5])
+				de.Reset(raw, true)
+				blk := de.Block()
+				de.Encode(blk, src)
+				if len(blk.sequences) == 0 {
+					t.Fatalf("dictLen=8: window [%d:%d] produced 0 sequences", off, off+5)
+				}
+			}
+		}
+	}
+
+	// Verify dictLongTable indexes offset 0 and the main loop when dictTable is overwritten.
+	longDict := []byte("ABCDE111_FGHIJ222_ABCDE999_FGHIJ999_")
+	longSrc := []byte("\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7ABCDE111\xc8\xc9\xca\xcb\xcc\xcd\xce\xcfFGHIJ222\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf")
+	must(enc.ResetWithOptions(nil, WithEncoderDictRaw(1, longDict)))
+	must(dec.ResetWithOptions(nil, WithDecoderDictRaw(1, longDict)))
+	roundTrip(t, dec, enc.EncodeAll(longSrc, nil), longSrc)
+	rawLong := &dict{id: 1, content: longDict, offsets: [3]int{1, 4, 8}}
+	o.dict = rawLong
+	de := o.encoder()
+	de.Reset(rawLong, true)
+	blk := de.Block()
+	de.Encode(blk, longSrc)
+	if len(blk.sequences) != 2 || blk.sequences[0].matchLen+zstdMinMatch < 8 || blk.sequences[1].matchLen+zstdMinMatch < 8 {
+		t.Fatalf("dictLongTable missed 8-byte match: %+v", blk.sequences)
 	}
 }
