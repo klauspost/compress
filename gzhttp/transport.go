@@ -18,6 +18,7 @@ import (
 
 // Transport will wrap an HTTP transport with a custom handler
 // that will request gzip and automatically decompress it.
+// For stacked content codings, each Transport decodes only the outermost layer.
 // Using this is significantly faster than using the default transport.
 func Transport(parent http.RoundTripper, opts ...transportOption) http.RoundTripper {
 	g := gzRoundtripper{parent: parent, withZstd: true, withGzip: true}
@@ -165,26 +166,27 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := resp.Body.(io.Writer); ok {
 		return resp, nil
 	}
-	// Multiple Content-Encoding lines are one list, just like "gzip, zstd".
-	// We only decode a single coding.
-	codings := resp.Header.Values(contentEncoding)
-	if len(codings) != 1 {
-		return resp, nil
-	}
+	// Content codings are listed in the order they were applied (RFC 9110, 8.4).
+	rest, outer := splitOuterCoding(strings.Join(resp.Header.Values(contentEncoding), ", "))
+	outer = strings.TrimSpace(outer)
 	switch {
-	case (decompress || g.withGzip) && asciiEqualFold(codings[0], "gzip"):
+	case (decompress || g.withGzip) && asciiEqualFold(outer, "gzip"):
 		resp.Body = &gzipReader{body: resp.Body}
-	case (decompress || g.withZstd) && asciiEqualFold(codings[0], "zstd"):
+	case (decompress || g.withZstd) && asciiEqualFold(outer, "zstd"):
 		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
-	case g.brotliDecoder != nil && asciiEqualFold(codings[0], "br"):
+	case g.brotliDecoder != nil && asciiEqualFold(outer, "br"):
 		resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
 	default:
 		return resp, nil
 	}
-	resp.Header.Del(contentEncoding)
+	if rest == "" {
+		resp.Header.Del(contentEncoding)
+	} else {
+		resp.Header.Set(contentEncoding, rest)
+	}
 	resp.Header.Del(contentLength)
 	resp.ContentLength = -1
-	resp.Uncompressed = true
+	resp.Uncompressed = rest == ""
 	return resp, nil
 }
 

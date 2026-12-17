@@ -85,16 +85,29 @@ func TestTransportReuseRequest(t *testing.T) {
 }
 
 func TestTransportStackedContentEncoding(t *testing.T) {
-	gz := gzipStrLevel([]byte("stacked response"), gzip.BestSpeed)
+	plain := []byte("stacked response")
+	gz := gzipStrLevel(plain, gzip.BestSpeed)
 	gzZstd := zstdEncode(t, gz)
+	gzGz := gzipStrLevel(gz, gzip.BestSpeed)
+
+	tr := Transport(http.DefaultTransport)
+	noZstd := Transport(http.DefaultTransport, TransportEnableZstd(false))
+	// The outer transport has already set Accept-Encoding on the request.
+	chain := Transport(Transport(http.DefaultTransport, TransportAlwaysDecompress(true)))
 	for _, tt := range []struct {
-		name    string
-		codings []string
-		wire    []byte
+		name        string
+		transport   http.RoundTripper
+		codings     []string
+		wire        []byte
+		wantBody    []byte
+		wantCodings []string
 	}{
-		{"combined", []string{"gzip, zstd"}, gzZstd},
-		{"split", []string{"gzip", "zstd"}, gzZstd},
-		{"repeated", []string{"gzip", "gzip"}, gzipStrLevel(gz, gzip.BestSpeed)},
+		{"combined", tr, []string{"gzip, zstd"}, gzZstd, gz, []string{"gzip"}},
+		{"split", tr, []string{"gzip", "zstd"}, gzZstd, gz, []string{"gzip"}},
+		{"repeated", tr, []string{"gzip", "gzip"}, gzGz, gz, []string{"gzip"}},
+		{"mixed", tr, []string{"gzip", "gzip, Zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
+		{"disabled", noZstd, []string{"gzip", "zstd"}, gzZstd, gzZstd, []string{"gzip", "zstd"}},
+		{"chained", chain, []string{"gzip", "zstd"}, gzZstd, plain, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			length := strconv.Itoa(len(tt.wire))
@@ -107,7 +120,7 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 			}))
 			defer server.Close()
 
-			client := http.Client{Transport: Transport(http.DefaultTransport)}
+			client := http.Client{Transport: tt.transport}
 			resp, err := client.Get(server.URL)
 			if err != nil {
 				t.Fatal(err)
@@ -117,11 +130,16 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertEqual(t, tt.wire, body)
-			assertEqual(t, tt.codings, resp.Header.Values("Content-Encoding"))
-			assertEqual(t, length, resp.Header.Get("Content-Length"))
-			assertEqual(t, int64(len(tt.wire)), resp.ContentLength)
-			assertEqual(t, false, resp.Uncompressed)
+			assertEqual(t, tt.wantBody, body)
+			assertEqual(t, tt.wantCodings, resp.Header.Values("Content-Encoding"))
+			if tt.transport == noZstd {
+				assertEqual(t, length, resp.Header.Get("Content-Length"))
+				assertEqual(t, int64(len(tt.wire)), resp.ContentLength)
+			} else {
+				assertEqual(t, "", resp.Header.Get("Content-Length"))
+				assertEqual(t, int64(-1), resp.ContentLength)
+			}
+			assertEqual(t, len(tt.wantCodings) == 0, resp.Uncompressed)
 		})
 	}
 }
