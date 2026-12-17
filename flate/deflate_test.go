@@ -139,6 +139,47 @@ func TestBulkHash4(t *testing.T) {
 	}
 }
 
+func TestMatchLen(t *testing.T) {
+	baseA, baseB := make([]byte, 300), make([]byte, 300)
+	for i := range baseA {
+		baseA[i] = byte(i*131 + 17)
+		baseB[i] = baseA[i]
+	}
+	if matchLen(nil, nil) != 0 || matchLen(nil, baseB) != 0 {
+		t.Fatal("matchLen on nil slice != 0")
+	}
+	check := func(a, b []byte) {
+		t.Helper()
+		// Keep matching bytes past len(a) in both backing arrays so an
+		// unsafe over-read returns > len(a); also check len(b) == len(a).
+		if got := matchLen(a, b); got != len(a) {
+			t.Fatalf("matchLen full len=%d: got %d, want %d", len(a), got, len(a))
+		}
+		if got := matchLen(a, b[:len(a)]); got != len(a) {
+			t.Fatalf("matchLen equal-len=%d: got %d, want %d", len(a), got, len(a))
+		}
+		for pos := range len(a) {
+			for _, mask := range []byte{0x01, 0x80} {
+				b[pos] ^= mask
+				got := matchLen(a, b)
+				b[pos] ^= mask
+				if got != pos {
+					t.Fatalf("matchLen len=%d pos=%d mask=0x%02x: got %d", len(a), pos, mask, got)
+				}
+			}
+		}
+	}
+	for l := range 34 {
+		check(baseA[:l], baseB[:l+1])
+	}
+	for _, tc := range [][3]int{{3, 5, 31}, {7, 1, 260}} {
+		a := baseA[tc[0] : tc[0]+tc[2]]
+		b := make([]byte, tc[1]+tc[2]+8)
+		copy(b[tc[1]:], baseA[tc[0]:])
+		check(a, b[tc[1]:])
+	}
+}
+
 func TestDeflate(t *testing.T) {
 	for i, h := range deflateTests {
 		var buf bytes.Buffer
