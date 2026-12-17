@@ -27,9 +27,25 @@ const use8BitTables = true
 // If no Scratch is provided a new one is allocated.
 // The returned Scratch can be used for encoding or decoding input using this table.
 func ReadTable(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error) {
-	s, err = s.prepare(nil)
-	if err != nil {
-		return s, nil, err
+	return readTable(in, s, false)
+}
+
+// ReadTableDecode reads a Huffman table for decoding only, skipping encoder
+// table (cTable) construction and encoder scratch initialization.
+// The returned Scratch must only be used for decoding, not for encoding or
+// TransferCTable.
+func ReadTableDecode(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error) {
+	return readTable(in, s, true)
+}
+
+func readTable(in []byte, s *Scratch, decodeOnly bool) (s2 *Scratch, remain []byte, err error) {
+	if decodeOnly {
+		s = s.prepareDecode()
+	} else {
+		s, err = s.prepare(nil)
+		if err != nil {
+			return s, nil, err
+		}
 	}
 	if len(in) <= 1 {
 		return s, nil, errors.New("input too small for table")
@@ -145,11 +161,43 @@ func ReadTable(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error) {
 		}
 	}
 
-	// fill DTable (always full size)
+	// Allocate full-sized backing table once so decoders can slice [:2048]
+	// without bounds checks; the fill loop only writes the 1<<actualTableLog
+	// active entries.
 	tSize := 1 << tableLogMax
 	if len(s.dt.single) != tSize {
 		s.dt.single = make([]dEntrySingle, tSize)
 	}
+	if decodeOnly {
+		dt := s.dt.single[:1<<s.actualTableLog]
+		tlPlus1 := uint16(s.actualTableLog + 1)
+		for n, w := range s.huffWeight[:s.symbolLen] {
+			if w == 0 {
+				continue
+			}
+			length := (uint32(1) << w) >> 1
+			d := dEntrySingle{
+				entry: (tlPlus1 - uint16(w)) | (uint16(n) << 8),
+			}
+			r := rankStats[w]
+			rankStats[w] = r + length
+
+			// length is a power of two; runs of 4 or more are filled 4 at a time.
+			single := dt[r : r+length]
+			if length >= 4 {
+				for i := 0; i < len(single); i += 4 {
+					s4 := single[i : i+4 : i+4]
+					s4[0], s4[1], s4[2], s4[3] = d, d, d, d
+				}
+			} else {
+				for i := range single {
+					single[i] = d
+				}
+			}
+		}
+		return s, in, nil
+	}
+
 	cTable := s.prevTable
 	if cap(cTable) < maxSymbolValue+1 {
 		cTable = make([]cTableEntry, 0, maxSymbolValue+1)

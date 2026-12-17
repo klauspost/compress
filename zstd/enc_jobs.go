@@ -136,6 +136,7 @@ func (e *Encoder) compressJob(enc encoder, job *encJob) {
 		enc.Encode(blk, todo)
 		blk.last = len(data) == 0 && job.last
 
+		blk.dictFastDecode = e.o.dictFastDecode && e.o.dict != nil
 		err := blk.encode(todo, e.o.noEntropy, !e.o.allLitEntropy)
 		if err != nil {
 			job.err = err

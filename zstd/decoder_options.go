@@ -16,17 +16,30 @@ type DOption func(*decoderOptions) error
 
 // options retains accumulated state of multiple options.
 type decoderOptions struct {
-	lowMem          bool
-	concurrent      int
-	maxDecodedSize  uint64
-	maxWindowSize   uint64
-	dicts           map[uint32]*dict
-	ignoreChecksum  bool
-	limitToCap      bool
-	resetOpt        bool // with the bools above, keeps the struct 64 bytes
-	decodeBufsBelow int
-
+	lowMem             bool
+	ignoreChecksum     bool
+	limitToCap         bool
+	resetOpt           bool // grouped with the bools above to keep the struct 64 bytes
+	concurrent         int
+	maxDecodedSize     uint64
+	maxWindowSize      uint64
+	dicts              map[uint32]*dict
+	singleDict         *dict
+	decodeBufsBelow    int
 	frameConcurrentMax uint64
+}
+
+func (o *decoderOptions) finalize() {
+	o.singleDict = nil
+	if len(o.dicts) == 1 {
+		for _, v := range o.dicts {
+			o.singleDict = v
+		}
+	}
+}
+
+func (o *decoderOptions) effectiveMaxWindowSize() uint64 {
+	return min(o.maxWindowSize, o.maxDecodedSize)
 }
 
 func (o *decoderOptions) setDefault() {

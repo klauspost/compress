@@ -28,8 +28,9 @@ type blockEnc struct {
 	recentOffsets     [3]uint32
 	prevRecentOffsets [3]uint32
 
-	last   bool
-	lowMem bool
+	last           bool
+	lowMem         bool
+	dictFastDecode bool
 	// highRatio spends more time on the entropy stage, and ultra more still.
 	// postSplit splits blocks after parsing (see splitParts).
 	// The encoder sets them on every block, so they are not swapped.
@@ -379,12 +380,7 @@ func (b *blockEnc) encodeLits(lits []byte, raw bool) error {
 		reUsed, single bool
 		err            error
 	)
-	if b.dictLitEnc != nil {
-		b.litEnc.TransferCTable(b.dictLitEnc)
-		b.litEnc.Reuse = huff0.ReusePolicyAllow
-		b.dictLitEnc = nil
-	}
-	if len(lits) >= 1024 {
+	if len(lits) >= b.prepareDictLitEnc() {
 		// Use 4 Streams.
 		out, reUsed, err = huff0.Compress4X(lits, b.litEnc)
 	} else if len(lits) >= b.minHuffLits() {
@@ -427,7 +423,9 @@ func (b *blockEnc) encodeLits(lits []byte, raw bool) error {
 	}
 	// Compressed...
 	// Now, allow reuse
-	b.litEnc.Reuse = huff0.ReusePolicyAllow
+	if !b.keepDictLitReuse() {
+		b.litEnc.Reuse = huff0.ReusePolicyAllow
+	}
 	bh.setType(blockTypeCompressed)
 	var lh literalsHeader
 	if reUsed {
@@ -484,6 +482,27 @@ func (b *blockEnc) minHuffLits() int {
 		return 6
 	}
 	return 17
+}
+
+func (b *blockEnc) keepDictLitReuse() bool {
+	return b.dictFastDecode && b.litEnc.Reuse == huff0.ReusePolicyMust
+}
+
+// prepareDictLitEnc transfers any dictionary literal table into b.litEnc
+// and returns the minimum literal length for 4-stream Huffman coding.
+func (b *blockEnc) prepareDictLitEnc() int {
+	if b.dictLitEnc != nil {
+		b.litEnc.TransferCTable(b.dictLitEnc)
+		b.litEnc.Reuse = huff0.ReusePolicyAllow
+		if b.dictFastDecode {
+			b.litEnc.Reuse = huff0.ReusePolicyMust
+		}
+		b.dictLitEnc = nil
+	}
+	if b.keepDictLitReuse() {
+		return 192
+	}
+	return 1024
 }
 
 // encodeRLE will encode an RLE block.
@@ -626,12 +645,7 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 		err            error
 	)
 	b.setLitOptions()
-	if b.dictLitEnc != nil {
-		b.litEnc.TransferCTable(b.dictLitEnc)
-		b.litEnc.Reuse = huff0.ReusePolicyAllow
-		b.dictLitEnc = nil
-	}
-	if len(b.literals) >= 1024 && !raw {
+	if min4X := b.prepareDictLitEnc(); len(b.literals) >= min4X && !raw {
 		// Use 4 Streams.
 		out, reUsed, err = huff0.Compress4X(b.literals, b.litEnc)
 	} else if len(b.literals) >= b.minHuffLits() && !raw {
@@ -698,7 +712,9 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 		}
 		b.output = lh.appendTo(b.output)
 		b.output = append(b.output, out...)
-		b.litEnc.Reuse = huff0.ReusePolicyAllow
+		if !b.keepDictLitReuse() {
+			b.litEnc.Reuse = huff0.ReusePolicyAllow
+		}
 		if debugEncoder {
 			println("Adding literals compressed")
 		}
@@ -854,6 +870,7 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 		b.output = b.encodeRawTo(b.output[:bhOffset], org)
 		b.popOffsets()
 		switch {
+		case b.keepDictLitReuse():
 		case !b.highRatio:
 			b.litEnc.Reuse = huff0.ReusePolicyNone
 		case newTable:
@@ -945,6 +962,18 @@ func (b *blockEnc) chooseComp(nSeq int, hdr []byte, cur, prev, preDef *fseEncode
 	}
 	if prevSize != math.MaxUint32 {
 		prevSize += uint32(prev.actualTableLog)
+	}
+	if b.dictFastDecode && nSeq < 96 && (prevSize != math.MaxUint32 || predefSize != math.MaxUint32) {
+		if prevSize <= predefSize {
+			if debugEncoder {
+				println("Using previous (dictFastDecode)", prevSize>>3)
+			}
+			return prev, compModeRepeat, prevSize, nil
+		}
+		if debugEncoder {
+			println("Using predefined (dictFastDecode)", predefSize>>3)
+		}
+		return preDef, compModePredefined, predefSize, nil
 	}
 	if min(predefSize, prevSize) <= minNewSize(hist, nSeq) || forcePreDef {
 		if predefSize <= prevSize || forcePreDef {

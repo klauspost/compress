@@ -168,6 +168,19 @@ func (s *Scratch) RestorePrevTable() bool {
 	return s.Reuse != ReusePolicyNone && len(s.prevTable) > 0
 }
 
+func (s *Scratch) prepareDecode() *Scratch {
+	if s == nil {
+		s = &Scratch{}
+	}
+	if s.MaxDecodedSize <= 0 || s.MaxDecodedSize > BlockSizeMax {
+		s.MaxDecodedSize = BlockSizeMax
+	}
+	if s.fse == nil {
+		s.fse = &fse.Scratch{}
+	}
+	return s
+}
+
 func (s *Scratch) prepare(in []byte) (*Scratch, error) {
 	if len(in) > BlockSizeMax {
 		return nil, ErrTooBig

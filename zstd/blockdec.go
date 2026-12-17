@@ -57,10 +57,6 @@ const (
 )
 
 var (
-	huffDecoderPool = sync.Pool{New: func() any {
-		return &huff0.Scratch{}
-	}}
-
 	fseDecoderPool = sync.Pool{New: func() any {
 		return &fseDecoder{}
 	}}
@@ -441,16 +437,16 @@ func (b *blockDec) decodeLiterals(in []byte, hist *history) (remain []byte, err 
 		}
 		huff := hist.huffTree
 		if huff == nil || (hist.dict != nil && huff == hist.dict.litEnc) {
-			huff = huffDecoderPool.Get().(*huff0.Scratch)
-			if huff == nil {
-				huff = &huff0.Scratch{}
+			if hist.huffScratch == nil {
+				hist.huffScratch = &huff0.Scratch{}
 			}
+			huff = hist.huffScratch
 		}
 		var err error
 		if debugDecoder {
 			println("huff table input:", len(literals), "CRC:", crc32.ChecksumIEEE(literals))
 		}
-		huff, literals, err = huff0.ReadTable(literals, huff)
+		huff, literals, err = huff0.ReadTableDecode(literals, huff)
 		if err != nil {
 			println("reading huffman table:", err)
 			return in, err

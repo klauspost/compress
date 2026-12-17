@@ -3053,6 +3053,121 @@ func TestDecoderResetWithOptionsAppliesToReusedAsyncStream(t *testing.T) {
 	}
 }
 
+func TestDecoderResetWithOptionsMaxMemoryAndMaxWindow(t *testing.T) {
+	want := []byte("window limit payload")
+	var compressed bytes.Buffer
+	enc, err := NewWriter(&compressed,
+		WithEncoderConcurrency(1),
+		WithEncoderCRC(false),
+		WithWindowSize(64<<10),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := enc.Write(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatal(err)
+	}
+	frame2M := bytes.Clone(compressed.Bytes())
+	if len(frame2M) < 6 || frame2M[4]&(1<<5) != 0 {
+		t.Fatalf("encoder produced unexpected frame header: %x", frame2M[:min(len(frame2M), 8)])
+	}
+	frame2M[5] = 0x58 // 2 MiB window
+	var header Header
+	if err := header.Decode(frame2M); err != nil {
+		t.Fatal(err)
+	}
+	if header.SingleSegment || header.WindowSize != 2<<20 {
+		t.Fatalf("got single-segment=%v, window=%d; want false, %d", header.SingleSegment, header.WindowSize, 2<<20)
+	}
+
+	for _, conc := range []int{1, 2} {
+		t.Run(fmt.Sprintf("raise_max_memory/conc_%d", conc), func(t *testing.T) {
+			dec, err := NewReader(nil,
+				WithDecoderConcurrency(conc),
+				WithDecodeBuffersBelow(0),
+				WithDecoderMaxMemory(1<<20),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+
+			if _, err := dec.DecodeAll(frame2M, nil); !errors.Is(err, ErrWindowSizeExceeded) {
+				t.Fatalf("DecodeAll with 1 MiB max memory: err=%v, want %v", err, ErrWindowSizeExceeded)
+			}
+			if err := dec.Reset(bytes.NewReader(frame2M)); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := io.ReadAll(dec); len(got) != 0 || !errors.Is(err, ErrWindowSizeExceeded) {
+				t.Fatalf("stream with 1 MiB max memory: output=%q, err=%v; want empty and %v", got, err, ErrWindowSizeExceeded)
+			}
+
+			// Raising MaxMemory via ResetWithOptions must lift the effective window
+			// clamp without retaining the previous 1 MiB cap.
+			if err := dec.ResetWithOptions(nil, WithDecoderMaxMemory(1<<30)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := dec.DecodeAll(frame2M, nil)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("DecodeAll after raising MaxMemory: got %q, err=%v; want %q", got, err, want)
+			}
+			if err := dec.Reset(bytes.NewReader(frame2M)); err != nil {
+				t.Fatal(err)
+			}
+			gotStream, err := io.ReadAll(dec)
+			if err != nil || !bytes.Equal(gotStream, want) {
+				t.Fatalf("stream after raising MaxMemory: got %q, err=%v; want %q", gotStream, err, want)
+			}
+		})
+
+		t.Run(fmt.Sprintf("preserve_max_window/conc_%d", conc), func(t *testing.T) {
+			dec, err := NewReader(nil,
+				WithDecoderConcurrency(conc),
+				WithDecodeBuffersBelow(0),
+				WithDecoderMaxWindow(1<<20),
+				WithDecoderMaxMemory(1<<20),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+
+			// Raising MaxMemory alone must keep the explicit 1 MiB MaxWindow enforced.
+			if err := dec.ResetWithOptions(nil, WithDecoderMaxMemory(1<<30)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dec.DecodeAll(frame2M, nil); !errors.Is(err, ErrWindowSizeExceeded) {
+				t.Fatalf("DecodeAll with 1 MiB MaxWindow: err=%v, want %v", err, ErrWindowSizeExceeded)
+			}
+			if err := dec.Reset(bytes.NewReader(frame2M)); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := io.ReadAll(dec); len(got) != 0 || !errors.Is(err, ErrWindowSizeExceeded) {
+				t.Fatalf("stream with 1 MiB MaxWindow: output=%q, err=%v; want empty and %v", got, err, ErrWindowSizeExceeded)
+			}
+
+			// Explicitly raising MaxWindow must allow the 2 MiB window frame.
+			if err := dec.ResetWithOptions(nil, WithDecoderMaxWindow(4<<20)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := dec.DecodeAll(frame2M, nil)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("DecodeAll after raising MaxWindow: got %q, err=%v; want %q", got, err, want)
+			}
+			if err := dec.Reset(bytes.NewReader(frame2M)); err != nil {
+				t.Fatal(err)
+			}
+			gotStream, err := io.ReadAll(dec)
+			if err != nil || !bytes.Equal(gotStream, want) {
+				t.Fatalf("stream after raising MaxWindow: got %q, err=%v; want %q", gotStream, err, want)
+			}
+		})
+	}
+}
+
 func TestDecoderResetWithOptionsConcurrentDecodeAll(t *testing.T) {
 	want := []byte("concurrent reset and decode")
 	enc, err := NewWriter(nil)

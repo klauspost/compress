@@ -30,6 +30,7 @@ type encoderOptions struct {
 	customBlockSize  bool
 	lowMem           bool
 	dict             *dict
+	dictFastDecode   bool
 	concurrentBlocks bool
 }
 
@@ -79,6 +80,25 @@ func (o encoderOptions) encoder() encoder {
 // Can be changed with ResetWithOptions.
 func WithEncoderCRC(b bool) EOption {
 	return func(o *encoderOptions) error { o.crc = b; return nil }
+}
+
+// WithDictFastDecode optimizes dictionary-compressed frames for decode
+// throughput while remaining 100% standard Zstandard wire-compatible.
+// When enabled with a dictionary:
+//   - Literal Huffman encoding keeps ReusePolicyMust (treeless dictionary
+//     Huffman, avoiding per-block table decode; falls back to raw literals if
+//     a byte is absent from the dictionary table or incompressible).
+//   - 4-stream Huffman encoding activates down to 192 bytes when reusing a
+//     treeless dictionary table, unlocking 4X ASM decoding on small frames.
+//   - Small sequence blocks (< 96 sequences) prefer Repeat (dictionary FSE
+//     table) or Predefined/RLE over emitting per-block FSE tables.
+//
+// Can be changed with ResetWithOptions.
+func WithDictFastDecode(b bool) EOption {
+	return func(o *encoderOptions) error {
+		o.dictFastDecode = b
+		return nil
+	}
 }
 
 // WithEncoderConcurrency will set the concurrency,

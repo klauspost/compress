@@ -11,7 +11,8 @@ import (
 // history contains the information transferred between blocks.
 type history struct {
 	// Literal decompression
-	huffTree *huff0.Scratch
+	huffTree    *huff0.Scratch
+	huffScratch *huff0.Scratch
 
 	// Sequence decompression
 	decoders      sequenceDecs
@@ -49,19 +50,9 @@ func (h *history) reset() {
 	h.recentOffsets = [3]int{1, 4, 8}
 	h.decoders.freeDecoders()
 	h.decoders = sequenceDecs{br: h.decoders.br}
-	h.freeHuffDecoder()
 	h.huffTree = nil
 	h.dict = nil
 	//printf("history created: %+v (l: %d, c: %d)", *h, len(h.b), cap(h.b))
-}
-
-func (h *history) freeHuffDecoder() {
-	if h.huffTree != nil {
-		if h.dict == nil || h.dict.litEnc != h.huffTree {
-			huffDecoderPool.Put(h.huffTree)
-			h.huffTree = nil
-		}
-	}
 }
 
 func (h *history) setDict(dict *dict) {
@@ -75,6 +66,58 @@ func (h *history) setDict(dict *dict) {
 	h.decoders.dict = dict.content
 	h.recentOffsets = dict.offsets
 	h.huffTree = dict.litEnc
+}
+
+// resetWithDict resets frame history and applies dict. When dict is unchanged
+// from the previous frame, it avoids zeroing sequenceDecs and copying the
+// three sequenceDec structs.
+func (h *history) resetWithDict(dict *dict) {
+	if dict == nil {
+		h.reset()
+		return
+	}
+	if h.dict != dict {
+		h.reset()
+		h.setDict(dict)
+		return
+	}
+	h.b = h.b[:0]
+	h.ext = nil
+	h.extStart, h.extEnd = 0, 0
+	h.ignoreBuffer = 0
+	h.error = false
+	h.recentOffsets = dict.offsets
+	h.huffTree = dict.litEnc
+	h.decoders.dict = dict.content
+	h.decoders.nSeqs = 0
+	h.decoders.seqSize = 0
+	h.decoders.maxBits = 0
+	h.decoders.maxSyncLen = 0
+	h.decoders.limitToCap = false
+	h.decoders.outputLimit = 0
+	h.decoders.out = nil
+	h.decoders.literals = nil
+	if h.decoders.litLengths.fse != dict.llDec.fse {
+		if h.decoders.litLengths.fse != nil && !h.decoders.litLengths.fse.preDefined {
+			fseDecoderPool.Put(h.decoders.litLengths.fse)
+		}
+		h.decoders.litLengths.fse = dict.llDec.fse
+	}
+	h.decoders.litLengths.repeat = false
+	if h.decoders.offsets.fse != dict.ofDec.fse {
+		if h.decoders.offsets.fse != nil && !h.decoders.offsets.fse.preDefined {
+			fseDecoderPool.Put(h.decoders.offsets.fse)
+		}
+		h.decoders.offsets.fse = dict.ofDec.fse
+	}
+	h.decoders.offsets.repeat = false
+	if h.decoders.matchLengths.fse != dict.mlDec.fse {
+		if h.decoders.matchLengths.fse != nil && !h.decoders.matchLengths.fse.preDefined {
+			fseDecoderPool.Put(h.decoders.matchLengths.fse)
+		}
+		h.decoders.matchLengths.fse = dict.mlDec.fse
+	}
+	h.decoders.matchLengths.repeat = false
 }
 
 // expireDict drops the dictionary from the sequence decoder when more than

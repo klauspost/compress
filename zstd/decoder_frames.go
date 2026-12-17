@@ -33,7 +33,7 @@ func (d *Decoder) startFrameDecoder(ctx context.Context, r io.Reader, output cha
 		}
 	}()
 	limit := min(o.frameConcurrentMax, o.maxDecodedSize)
-	maxWindow := d.frame.o.maxWindowSize
+	maxWindow := o.effectiveMaxWindowSize()
 	// Decode with the stream's options; the cap limit is for DecodeAll calls.
 	o.limitToCap = false
 
@@ -85,7 +85,7 @@ func (d *Decoder) startFrameDecoder(ctx context.Context, r io.Reader, output cha
 			if frameDecodeHook != nil {
 				frameDecodeHook()
 			}
-			b, err := d.decodeAll(frame, dst, o)
+			b, err := d.decodeAll(frame, dst, &o)
 			d.frameIn.put(frame)
 			if err != nil {
 				// Partial output may include part of the failing block.
