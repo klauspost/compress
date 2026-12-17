@@ -24,11 +24,15 @@ The final flag group is padded with set bits; a match flag with no
 input left is the end-of-data marker.
 
 LZ77+Huffman:
-The first 256 bytes hold 512 4-bit code lengths (even symbol in the low
-nibble, odd in the high). Canonical codes are assigned in (length,
-symbol) order, most-significant bit first. The bit stream follows as
-LE16 words, MSB first, read through a 32-bit register that is refilled
-while fewer than 15 bits remain. Symbols 0..255 are literals. Symbol
+The stream is a series of blocks that each decode to 64 KiB; the last
+match of a block may run past that, and the next block starts where it
+ends. A block's first 256 bytes hold 512 4-bit code lengths (even
+symbol in the low nibble, odd in the high). Canonical codes are
+assigned in (length, symbol) order, most-significant bit first. The bit
+stream follows as LE16 words, MSB first, read through a 32-bit register
+that loads the next word as soon as fewer than 16 bits remain after a
+symbol or the offset bits; raw length bytes follow the words loaded so
+far. Symbols 0..255 are literals. Symbol
 256 is end-of-data; mid-stream it decodes as a match of length 3 at
 distance 1 (Microsoft behavior). Symbols 257..511 are matches: the low
 nibble is (length-3), a value of 15 selecting a raw extension byte
@@ -195,66 +199,51 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 		return out, errTooLarge
 	}
 
-	if len(in) < 256 {
-		return out, errTruncated
-	}
-
-	// 512 4-bit code lengths, even symbol in the low nibble.
 	lens := make([]uint16, xpressNumSymbols)
-	for l := range 256 {
-		lens[l*2] = uint16(in[l] & 0x0F)
-		lens[l*2+1] = uint16(in[l] >> 4)
-	}
-	i := 256
-
-	// Decode table filled in canonical (length, symbol) order.
 	table := make([]uint16, xpressTableSize)
-	entry := 0
-	for l := 1; l <= xpressTableBits; l++ {
-		for s := range xpressNumSymbols {
-			if lens[s] == uint16(l) {
-				for k := 1 << (xpressTableBits - l); k > 0; k-- {
-					if entry >= xpressTableSize {
-						// Oversubscribed codes: the table cannot hold
-						// this many entries.
-						return out, errInvalidCode
-					}
-					table[entry] = uint16(s)
-					entry++
-				}
-			}
-		}
-	}
-	if entry != xpressTableSize {
-		// The code lengths must form a complete prefix code.
-		return out, errInvalidCode
-	}
-
-	// Preload two LE16 words, most-significant bit first.
+	i := 0
 	bits := uint32(0)
 	nbits := 0
-	for nbits < 32 {
-		if len(in)-i < 2 {
-			return out, errTruncated
-		}
-		bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
-		i += 2
-		nbits += 16
-	}
 
-	for len(out)-base < decompressed_size {
-		for nbits < 15 {
-			if len(in)-i < 2 {
+	// Each block of 64 KiB of output has its own Huffman table. A match
+	// may run past the end of its block; the next block starts there.
+	// The first table is read and checked even for a size of 0.
+	blockEnd := -1
+
+	for len(out)-base < decompressed_size || blockEnd < 0 {
+		if len(out)-base >= blockEnd {
+			if err := xpressHuffTable(lens, table, in[i:]); err != nil {
+				return out[:base], err
+			}
+			i += 256
+
+			// Preload two LE16 words, most-significant bit first.
+			if len(in)-i < 4 {
 				return out[:base], errTruncated
 			}
+			bits = uint32(binary.LittleEndian.Uint16(in[i:]))<<16 | uint32(binary.LittleEndian.Uint16(in[i+2:]))
+			nbits = 32
+			i += 4
+			blockEnd = len(out) - base + 65536
+			if decompressed_size == 0 {
+				break
+			}
+		}
+		sym := int(table[(bits>>17)&0x7FFF])
+		clen := int(lens[sym])
+		if clen > nbits {
+			return out[:base], errTruncated
+		}
+		bits <<= clen
+		nbits -= clen
+		// Like MS-XCA, load the next word as soon as fewer than 16 bits
+		// remain: raw length bytes are read after it. At the end of the
+		// input, missing bits read as zero and using them is an error.
+		if nbits < 16 && len(in)-i >= 2 {
 			bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
 			i += 2
 			nbits += 16
 		}
-		sym := int(table[(bits>>17)&0x7FFF])
-		clen := int(lens[sym])
-		bits <<= clen
-		nbits -= clen
 
 		if sym < 256 {
 			out = append(out, byte(sym))
@@ -310,19 +299,19 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 			mlen += 3
 		}
 
-		for nbits < hb {
-			if len(in)-i < 2 {
-				return out[:base], errTruncated
-			}
-			bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
-			i += 2
-			nbits += 16
+		if hb > nbits {
+			return out[:base], errTruncated
 		}
 		moff := 0
 		if hb > 0 {
 			moff = int((bits >> (32 - hb)) & (uint32(1)<<hb - 1))
 			bits <<= hb
 			nbits -= hb
+			if nbits < 16 && len(in)-i >= 2 {
+				bits |= uint32(binary.LittleEndian.Uint16(in[i:])) << (16 - nbits)
+				i += 2
+				nbits += 16
+			}
 		}
 		moff += 1 << hb
 
@@ -341,4 +330,41 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 		}
 	}
 	return out, nil
+}
+
+// xpressHuffTable reads the 512 4-bit code lengths at the start of in
+// into lens and fills table in canonical (length, symbol) order.
+func xpressHuffTable(lens, table []uint16, in []byte) error {
+	if len(in) < 256 {
+		return errTruncated
+	}
+
+	// 512 4-bit code lengths, even symbol in the low nibble.
+	for l := range 256 {
+		lens[l*2] = uint16(in[l] & 0x0F)
+		lens[l*2+1] = uint16(in[l] >> 4)
+	}
+
+	// Decode table filled in canonical (length, symbol) order.
+	entry := 0
+	for l := 1; l <= xpressTableBits; l++ {
+		for s := range xpressNumSymbols {
+			if lens[s] == uint16(l) {
+				for k := 1 << (xpressTableBits - l); k > 0; k-- {
+					if entry >= xpressTableSize {
+						// Oversubscribed codes: the table cannot hold
+						// this many entries.
+						return errInvalidCode
+					}
+					table[entry] = uint16(s)
+					entry++
+				}
+			}
+		}
+	}
+	if entry != xpressTableSize {
+		// The code lengths must form a complete prefix code.
+		return errInvalidCode
+	}
+	return nil
 }

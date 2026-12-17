@@ -59,9 +59,11 @@ func TestXpressTruncated(t *testing.T) {
 
 	// Huffman: fewer than the mandatory 256 table bytes.
 	huff0 := byName("Huff0")
-	_, err = AppendHDecompressed(nil, huff0.data[:100], 360)
-	if !errors.Is(err, errTruncated) {
-		t.Errorf("huffman: expected truncated stream on short table, got %v", err)
+	for _, size := range []int{0, 360} {
+		_, err = AppendHDecompressed(nil, huff0.data[:100], size)
+		if !errors.Is(err, errTruncated) {
+			t.Errorf("huffman: size %d: expected truncated stream on short table, got %v", size, err)
+		}
 	}
 
 	// Huffman: declare a larger output than the stream contains. The
@@ -114,9 +116,11 @@ func TestXpressExpansionRatio(t *testing.T) {
 func TestXpressCorruptCode(t *testing.T) {
 	// Huffman table of all-zero lengths is an incomplete prefix code.
 	in := make([]byte, 260)
-	_, err := AppendHDecompressed(nil, in, 1)
-	if err == nil {
-		t.Error("huffman: expected error on invalid code lengths")
+	for _, size := range []int{0, 1} {
+		_, err := AppendHDecompressed(nil, in, size)
+		if err == nil {
+			t.Errorf("huffman: size %d: expected error on invalid code lengths", size)
+		}
 	}
 }
 
