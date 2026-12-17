@@ -13,10 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/internal/cpuinfo"
 )
 
 // partialWriter accepts n bytes on its first call and may also return an
@@ -634,7 +638,7 @@ func TestReaderPartialBlock(t *testing.T) {
 }
 
 func TestFastLoopCorruptBitOff(t *testing.T) {
-	// Construct fixed and degenerate 1-symbol dynamic Huffman streams with >= 16
+	// Construct fixed and degenerate 1-symbol dynamic Huffman streams with enough
 	// trailing bytes (forcing decodeFast) hitting invalid codes across all bit
 	// offsets mod 8. Both CorruptInputError offset and f.nb must match stdlib.
 	readers := append(append([]struct {
@@ -715,7 +719,7 @@ func TestFastLoopCorruptBitOff(t *testing.T) {
 				}
 			}
 			putBits(0, 8)
-			bw = append(bw, make([]byte, 16)...)
+			bw = append(bw, make([]byte, max(16, fastInputSlack+8))...)
 
 			_, wantErr := io.ReadAll(stdflate.NewReader(bytes.NewReader(bw)))
 			if _, ok := wantErr.(CorruptInputError); !ok {
@@ -1145,5 +1149,642 @@ func TestStoredBlockTransitions(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+func runDecodeFastVariants(t *testing.T, fn func(*testing.T)) {
+	t.Helper()
+	t.Run("default", fn)
+	if decodeFastAsmEnabled && cpuinfo.HasBMI2() {
+		t.Run("noBMI2", func(t *testing.T) {
+			defer cpuinfo.DisableBMI2()()
+			fn(t)
+		})
+	}
+}
+
+type testBitBuf struct {
+	buf []byte
+	acc uint64
+	nb  uint
+}
+
+func (b *testBitBuf) write(val uint64, n uint) {
+	b.acc |= (val & ((uint64(1) << n) - 1)) << b.nb
+	for b.nb += n; b.nb >= 8; b.nb -= 8 {
+		b.buf = append(b.buf, byte(b.acc))
+		b.acc >>= 8
+	}
+}
+
+func (b *testBitBuf) finish(padBytes int) []byte {
+	if b.nb > 0 {
+		b.buf = append(b.buf, byte(b.acc))
+		b.acc, b.nb = 0, 0
+	}
+	for range padBytes {
+		b.buf = append(b.buf, 0)
+	}
+	return b.buf
+}
+
+func canonicalCodes(lens []uint8) []uint16 {
+	var blCount [maxCodeLen + 1]int
+	for _, l := range lens {
+		if l > 0 {
+			blCount[l]++
+		}
+	}
+	var nextCode [maxCodeLen + 1]uint16
+	var code uint16
+	for l := 1; l <= maxCodeLen; l++ {
+		code = (code + uint16(blCount[l-1])) << 1
+		nextCode[l] = code
+	}
+	rev := make([]uint16, len(lens))
+	for sym, l := range lens {
+		if l > 0 {
+			c := nextCode[l]
+			nextCode[l]++
+			rev[sym] = bits.Reverse16(c) >> (16 - l)
+		}
+	}
+	return rev
+}
+
+func encodeFixedSym(b *testBitBuf, sym int) {
+	switch {
+	case sym < 144:
+		b.write(uint64(bits.Reverse8(uint8(0x30+sym))), 8)
+	case sym < 256:
+		b.write(uint64(bits.Reverse16(uint16(0x190+(sym-144)))>>7), 9)
+	case sym < 280:
+		b.write(uint64(bits.Reverse8(uint8(sym-256))>>1), 7)
+	default:
+		b.write(uint64(bits.Reverse8(uint8(0xc0+(sym-280)))), 8)
+	}
+}
+
+func encodeMatch(b *testBitBuf, emitSym func(int), emitDist func(int), length, dist int) {
+	// Find length symbol 257..285.
+	var lSym int
+	if length == 258 {
+		lSym = 285
+	} else {
+		for s := 257; s < 285; s++ {
+			base := int(inflateLenBase[s-257])
+			extra := uint(lengthExtraBits[s-257])
+			if length >= base && length < base+(1<<extra) {
+				lSym = s
+				break
+			}
+		}
+	}
+	emitSym(lSym)
+	if extra := uint(lengthExtraBits[lSym-257]); extra > 0 {
+		b.write(uint64(length-int(inflateLenBase[lSym-257])), extra)
+	}
+	// Find distance symbol 0..29.
+	var dSym int
+	for s := range 30 {
+		base := int(distBase[s])
+		extra := uint(distExtraBits[s])
+		if dist >= base && dist < base+(1<<extra) {
+			dSym = s
+			break
+		}
+	}
+	emitDist(dSym)
+	if extra := uint(distExtraBits[dSym]); extra > 0 {
+		b.write(uint64(dist-int(distBase[dSym])), extra)
+	}
+}
+
+func encodeFixedDist(b *testBitBuf, dSym int) {
+	b.write(uint64(bits.Reverse8(uint8(dSym))>>3), 5)
+}
+
+// makeSubtableFixture builds a 15-bit litlen table and a 15-bit distance table
+// exercising both root and subtable paths, reserved invalid symbols (286, 30),
+// and missing invalid codes.
+func makeSubtableFixture(t *testing.T) (litTable, distTable, []uint8, []uint16, []uint8, []uint16) {
+	t.Helper()
+	litLens := make([]uint8, 288)
+	litLens['A'] = 2
+	litLens['B'] = 2
+	litLens['C'] = 3
+	litLens[256] = 3 // EOB
+	litLens[257] = 3 // len 3
+	// Symbols 4..13 have lengths 4..13 (so 8, 9, 10 are 8/9/10-bit root literals).
+	for i := 4; i <= 13; i++ {
+		litLens[i] = uint8(i)
+	}
+	litLens['Z'] = 15
+	litLens[284] = 15 // len 227..257 (5 extra bits, worst-case 48-bit match with dist 29)
+	litLens[286] = 15 // reserved invalid litlen symbol
+	litLens[287] = 15
+	var lt litTable
+	if !lt.init(litLens) {
+		t.Fatal("subtable litTable.init failed")
+	}
+
+	distLens := make([]uint8, 32)
+	distLens[0] = 1 // dist 1
+	for i := 2; i <= 13; i++ {
+		distLens[i] = uint8(i)
+	}
+	distLens[28] = 15
+	distLens[29] = 15 // dist 24577..32768 (13 extra bits, worst-case 28-bit dist)
+	distLens[30] = 15 // reserved invalid dist symbol
+	distLens[31] = 15
+	var dt distTable
+	if !dt.init(distLens) {
+		t.Fatal("subtable distTable.init failed")
+	}
+	return lt, dt, litLens, canonicalCodes(litLens), distLens, canonicalCodes(distLens)
+}
+
+func runDecodeFastCanary(
+	t *testing.T,
+	pbuf []byte, pos int, fb uint64, fnb uint,
+	prefix []byte, limit int,
+	litTab *[litTableSize]uint32, distTab *[distTableSize]uint32,
+) (int, uint64, uint, int, fastStatus, []byte) {
+	t.Helper()
+	const canary, pad = 0x5a, 64
+	histLen := limit + dictPad
+	backing := bytes.Repeat([]byte{canary}, pad+histLen+pad)
+	hist := backing[pad : pad+histLen : pad+histLen]
+	copy(hist, prefix)
+
+	aPos, aFb, aFnb, aWr, aSt := decodeFast(pbuf, pos, fb, fnb, hist, len(prefix), limit, litTab, distTab)
+
+	if i := slices.IndexFunc(backing[:pad], func(b byte) bool { return b != canary }); i >= 0 {
+		t.Fatalf("pre-canary corrupted at %d: 0x%02x", i, backing[i])
+	}
+	if i := slices.IndexFunc(backing[pad+histLen:], func(b byte) bool { return b != canary }); i >= 0 {
+		t.Fatalf("post-canary corrupted at +%d: 0x%02x", i, backing[pad+histLen+i])
+	}
+	if aFnb > 7 || (aFb>>aFnb) != 0 || aPos < 0 || aPos > len(pbuf) {
+		t.Fatalf("invalid asm bit/pos invariant: pos=%d/%d fb=0x%x fnb=%d", aPos, len(pbuf), aFb, aFnb)
+	}
+	return aPos, aFb, aFnb, aWr, aSt, hist[:aWr]
+}
+
+func checkDecodeFastExact(
+	t *testing.T,
+	pbuf []byte, pos int, fb uint64, fnb uint,
+	prefix []byte, limit int,
+	litTab *[litTableSize]uint32, distTab *[distTableSize]uint32,
+	wantStatus fastStatus,
+) {
+	t.Helper()
+	goHist := make([]byte, limit+dictPad)
+	copy(goHist, prefix)
+
+	gPos, gFb, gFnb, gWr, gSt := decodeFastGo(pbuf, pos, fb, fnb, goHist, len(prefix), limit, litTab, distTab)
+	aPos, aFb, aFnb, aWr, aSt, aOut := runDecodeFastCanary(t, pbuf, pos, fb, fnb, prefix, limit, litTab, distTab)
+
+	if aSt != wantStatus {
+		t.Fatalf("status=%d, want %d (go=%d)", aSt, wantStatus, gSt)
+	}
+	if aSt != gSt || aPos != gPos || aFb != gFb || aFnb != gFnb || aWr != gWr || !bytes.Equal(aOut, goHist[:gWr]) {
+		t.Fatalf("asm vs go mismatch:\nasm=(pos=%d fb=0x%x fnb=%d wr=%d st=%d)\ngo =(pos=%d fb=0x%x fnb=%d wr=%d st=%d)",
+			aPos, aFb, aFnb, aWr, aSt, gPos, gFb, gFnb, gWr, gSt)
+	}
+}
+
+func TestDecodeFastAsm(t *testing.T) {
+	fixedHuffmanDecoderInit()
+
+	t.Run("dist_len_matrix", func(t *testing.T) {
+		dists := []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 32, 256, 4096, 32768}
+		lens := []int{3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 128, 258}
+		prefix := make([]byte, 32768)
+		for i := range prefix {
+			prefix[i] = byte(i*131 + i/7 + 1)
+		}
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for _, d := range dists {
+				for _, l := range lens {
+					var b testBitBuf
+					// 3 literals before the match exercises literal unroll + match fallthrough
+					// at the exact wrPos = limit-1 boundary on the tightest canary test.
+					for _, c := range []int{'x', 'y', 'z'} {
+						encodeFixedSym(&b, c)
+					}
+					encodeMatch(&b, func(s int) { encodeFixedSym(&b, s) }, func(s int) { encodeFixedDist(&b, s) }, l, d)
+					encodeFixedSym(&b, 256)
+					pbuf := b.finish(32)
+					checkDecodeFastExact(t, pbuf, 0, 0, 0, prefix, len(prefix)+512, &fixedLitTable.table, &fixedDistTable.table, fastEOB)
+				}
+			}
+			// Tightest output boundary: wrPos = limit-1 followed by 3 literals + 258B match.
+			for _, d := range []int{1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 32, 32768} {
+				var b testBitBuf
+				for _, c := range []int{'a', 'b', 'c'} {
+					encodeFixedSym(&b, c)
+				}
+				encodeMatch(&b, func(s int) { encodeFixedSym(&b, s) }, func(s int) { encodeFixedDist(&b, s) }, 258, d)
+				encodeFixedSym(&b, 256)
+				pbuf := b.finish(32)
+				limit := len(prefix) + 1
+				goHist := make([]byte, len(prefix)+300+dictPad)
+				copy(goHist, prefix)
+				_, _, _, gWr, gSt := decodeFastGo(pbuf, 0, 0, 0, goHist, len(prefix), len(prefix)+300, &fixedLitTable.table, &fixedDistTable.table)
+				if gSt != fastEOB {
+					t.Fatalf("ref status=%d, want fastEOB", gSt)
+				}
+				aPos, aFb, aFnb, aWr, aSt, aOut := runDecodeFastCanary(t, pbuf, 0, 0, 0, prefix, limit, &fixedLitTable.table, &fixedDistTable.table)
+				if aSt != fastFlush || aWr < limit || aWr > gWr || !bytes.Equal(aOut, goHist[:aWr]) {
+					t.Fatalf("d=%d tight flush mismatch: st=%d wr=%d/%d", d, aSt, aWr, gWr)
+				}
+				// Continue from returned state to verify exact completion to EOB.
+				contHist := make([]byte, len(prefix)+300+dictPad)
+				copy(contHist, aOut)
+				_, _, _, cWr, cSt := decodeFastGo(pbuf, aPos, aFb, aFnb, contHist, aWr, len(prefix)+300, &fixedLitTable.table, &fixedDistTable.table)
+				if cSt != fastEOB || cWr != gWr || !bytes.Equal(contHist[:cWr], goHist[:gWr]) {
+					t.Fatalf("d=%d continuation mismatch: st=%d wr=%d/%d", d, cSt, cWr, gWr)
+				}
+			}
+		})
+	})
+
+	t.Run("lit_unroll_subtables_corrupt", func(t *testing.T) {
+		lt, dt, lLens, lCodes, dLens, dCodes := makeSubtableFixture(t)
+		emitLit := func(b *testBitBuf, sym int) { b.write(uint64(lCodes[sym]), uint(lLens[sym])) }
+		emitDst := func(b *testBitBuf, sym int) { b.write(uint64(dCodes[sym]), uint(dLens[sym])) }
+		prefix := make([]byte, 32768)
+		for i := range prefix {
+			prefix[i] = byte(i*29 + 7)
+		}
+		shiftInitBits := func(raw []byte, initFnb uint) ([]byte, uint64) {
+			if initFnb == 0 {
+				return raw, 0
+			}
+			fb0 := uint64(raw[0]) & ((uint64(1) << initFnb) - 1)
+			pbuf := make([]byte, len(raw)-1)
+			for i := range pbuf {
+				pbuf[i] = byte((uint16(raw[i]) | uint16(raw[i+1])<<8) >> initFnb)
+			}
+			return pbuf, fb0
+		}
+
+		// Table with EOB (sym 256) in a 15-bit subtable (> litRootBits) to cover
+		// _lit_sub_non_lit EOB dispatch directly.
+		subEOBLens := make([]uint8, 288)
+		subEOBLens['A'] = 1
+		for i := 2; i <= 15; i++ {
+			subEOBLens[i] = uint8(i)
+		}
+		subEOBLens[256] = 15
+		var subEOBLit litTable
+		if !subEOBLit.init(subEOBLens) {
+			t.Fatal("subtable EOB litTable.init failed")
+		}
+		subEOBCodes := canonicalCodes(subEOBLens)
+
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for nLit := 0; nLit <= 5; nLit++ {
+				for _, initFnb := range []uint{0, 1, 3, 7} {
+					cases := []struct {
+						name   string
+						prefix []byte
+						status fastStatus
+						emit   func(*testBitBuf)
+					}{
+						{"eob", prefix[:64], fastEOB, func(b *testBitBuf) { emitLit(b, 256) }},
+						{"root_match_d1", prefix[:64], fastEOB, func(b *testBitBuf) {
+							emitLit(b, 257)
+							emitDst(b, 0)
+							emitLit(b, 256)
+						}},
+						{"subtable_lit_then_eob", prefix[:64], fastEOB, func(b *testBitBuf) {
+							emitLit(b, 'Z')
+							emitLit(b, 'A')
+							emitLit(b, 256)
+						}},
+						{"subtable_len_and_dist_48bit", prefix, fastEOB, func(b *testBitBuf) {
+							emitLit(b, 284)
+							b.write(30, 5) // len = 227 + 30 = 257 (15+5+15+13 = 48-bit match)
+							emitDst(b, 29)
+							b.write(32768-24577, 13)
+							emitLit(b, 256)
+						}},
+						{"invalid_lit_reserved_286", prefix[:64], fastCorrupt, func(b *testBitBuf) { emitLit(b, 286) }},
+						{"invalid_lit_reserved_287", prefix[:64], fastCorrupt, func(b *testBitBuf) { emitLit(b, 287) }},
+						{"invalid_dist_reserved_30", prefix[:64], fastCorrupt, func(b *testBitBuf) {
+							emitLit(b, 257)
+							emitDst(b, 30)
+						}},
+						{"invalid_dist_reserved_31", prefix[:64], fastCorrupt, func(b *testBitBuf) {
+							emitLit(b, 257)
+							emitDst(b, 31)
+						}},
+						{"oob_dist_exact", prefix[:10], fastCorrupt, func(b *testBitBuf) {
+							emitLit(b, 257)
+							emitDst(b, 29)
+							b.write(0, 13)
+						}},
+					}
+					for _, tc := range cases {
+						var b testBitBuf
+						for i := range nLit {
+							if i&1 == 0 {
+								emitLit(&b, 'A')
+							} else {
+								emitLit(&b, 'B')
+							}
+						}
+						tc.emit(&b)
+						pbuf, fb0 := shiftInitBits(b.finish(33), initFnb)
+						checkDecodeFastExact(t, pbuf, 0, fb0, initFnb, tc.prefix, len(tc.prefix)+512, &lt.table, &dt.table, tc.status)
+					}
+					// Subtable EOB across all literal unroll slots and initial bit offsets.
+					var bSubEOB testBitBuf
+					for range nLit {
+						bSubEOB.write(uint64(subEOBCodes['A']), uint(subEOBLens['A']))
+					}
+					bSubEOB.write(uint64(subEOBCodes[256]), uint(subEOBLens[256]))
+					pbuf, fb0 := shiftInitBits(bSubEOB.finish(33), initFnb)
+					checkDecodeFastExact(t, pbuf, 0, fb0, initFnb, prefix[:64], 512, &subEOBLit.table, &dt.table, fastEOB)
+				}
+			}
+			// Slot-0 8/9/10-bit root literal followed by true 48-bit subtable match:
+			//   - 8-bit lit (initFnb=0): fnb=48 -> subtable shift fnb==38 (skips refill) -> fnb==0 before post-match refill
+			//   - 9/10-bit lit (initFnb=0): fnb=47/46 -> subtable shift fnb=37/36 < 38 (takes subtable refill)
+			for _, leadLit := range []int{8, 9, 10} {
+				for _, initFnb := range []uint{0, 1, 3, 7} {
+					var b testBitBuf
+					emitLit(&b, leadLit)
+					emitLit(&b, 284)
+					b.write(30, 5)
+					emitDst(&b, 29)
+					b.write(32768-24577, 13)
+					emitLit(&b, 'A')
+					emitLit(&b, 256)
+					pbuf, fb0 := shiftInitBits(b.finish(33), initFnb)
+					checkDecodeFastExact(t, pbuf, 0, fb0, initFnb, prefix, len(prefix)+512, &lt.table, &dt.table, fastEOB)
+				}
+			}
+			// Degenerate 1-symbol lit table (code 1 = invalid) and empty dist table (codeLen 0 = invalid).
+			var oneLit litTable
+			oneLens := make([]uint8, 288)
+			oneLens[256] = 1
+			if !oneLit.init(oneLens) {
+				t.Fatal("1-sym litTable.init failed")
+			}
+			var emptyDist distTable
+			if !emptyDist.init(make([]uint8, 32)) {
+				t.Fatal("empty distTable.init failed")
+			}
+			p1 := append([]byte{1}, make([]byte, 32)...)
+			checkDecodeFastExact(t, p1, 0, 0, 0, prefix[:64], 512, &oneLit.table, &emptyDist.table, fastCorrupt)
+			var bEmpty testBitBuf
+			emitLit(&bEmpty, 257)
+			checkDecodeFastExact(t, bEmpty.finish(32), 0, 0, 0, prefix[:64], 512, &lt.table, &emptyDist.table, fastCorrupt)
+		})
+	})
+
+	t.Run("slack_boundaries", func(t *testing.T) {
+		var b testBitBuf
+		for i := range 200 {
+			encodeFixedSym(&b, 'a'+(i%26))
+		}
+		encodeFixedSym(&b, 256)
+		full := b.finish(32)
+		refHist := make([]byte, 1024+dictPad)
+		_, _, _, refWr, refSt := decodeFastGo(full, 0, 0, 0, refHist, 0, 1024, &fixedLitTable.table, &fixedDistTable.table)
+		if refSt != fastEOB || refWr != 200 {
+			t.Fatalf("ref: st=%d wr=%d", refSt, refWr)
+		}
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for _, inLen := range []int{0, 1, 7, 8, 15, 16, 23, 24, 25, 31, 32, 48, len(full)} {
+				for _, lim := range []int{0, 1, 2, 3, 4, 5, 16, 256} {
+					hist := make([]byte, lim+dictPad)
+					pos, fb, fnb, wr, st := decodeFast(full[:inLen], 0, 0, 0, hist, 0, lim, &fixedLitTable.table, &fixedDistTable.table)
+					if fnb > 7 || (fb>>fnb) != 0 || pos < 0 || pos > inLen {
+						t.Fatalf("inLen=%d lim=%d invalid state: pos=%d fb=0x%x fnb=%d", inLen, lim, pos, fb, fnb)
+					}
+					if wr > refWr || !bytes.Equal(hist[:wr], refHist[:wr]) {
+						t.Fatalf("inLen=%d lim=%d output mismatch at wr=%d", inLen, lim, wr)
+					}
+					if st == fastCorrupt {
+						t.Fatalf("inLen=%d lim=%d unexpected corrupt", inLen, lim)
+					}
+					switch {
+					case lim == 0:
+						if st != fastFlush || wr != 0 || pos != 0 {
+							t.Fatalf("inLen=%d lim=0: st=%d wr=%d pos=%d, want fastFlush/0/0", inLen, st, wr, pos)
+						}
+					case inLen < fastInputSlack:
+						if st != fastMoreInput || wr != 0 || pos != 0 {
+							t.Fatalf("inLen=%d lim=%d: st=%d wr=%d pos=%d, want fastMoreInput/0/0", inLen, lim, st, wr, pos)
+						}
+					default:
+						if wr <= 0 || pos <= 0 {
+							t.Fatalf("inLen=%d lim=%d: expected progress, got wr=%d pos=%d st=%d", inLen, lim, wr, pos, st)
+						}
+					}
+					if st != fastEOB {
+						cont := make([]byte, 1024+dictPad)
+						copy(cont, hist[:wr])
+						_, _, _, cWr, cSt := decodeFastGo(full, pos, fb, fnb, cont, wr, 1024, &fixedLitTable.table, &fixedDistTable.table)
+						if cSt != fastEOB || cWr != refWr || !bytes.Equal(cont[:cWr], refHist[:refWr]) {
+							t.Fatalf("inLen=%d lim=%d continuation failed: st=%d wr=%d/%d", inLen, lim, cSt, cWr, refWr)
+						}
+					}
+				}
+			}
+			// Direct non-zero pos calls at exact fastInputSlack and fastInputSlack-1 boundaries.
+			for _, startPos := range []int{1, 7, 16} {
+				padded := append(bytes.Repeat([]byte{0xff}, startPos), full...)
+				hist := make([]byte, 64+dictPad)
+				// len(pbuf)-pos == fastInputSlack-1 -> fastMoreInput without advancing wr/pos.
+				pos, fb, fnb, wr, st := decodeFast(padded[:startPos+fastInputSlack-1], startPos, 0, 0, hist, 0, 64, &fixedLitTable.table, &fixedDistTable.table)
+				if st != fastMoreInput || wr != 0 || pos != startPos || fb != 0 || fnb != 0 {
+					t.Fatalf("startPos=%d rem=%d: st=%d wr=%d pos=%d fb=0x%x fnb=%d, want fastMoreInput/0/%d",
+						startPos, fastInputSlack-1, st, wr, pos, fb, fnb, startPos)
+				}
+				// len(pbuf)-pos == fastInputSlack -> must enter loop and make progress.
+				pos, fb, fnb, wr, st = decodeFast(padded[:startPos+fastInputSlack], startPos, 0, 0, hist, 0, 64, &fixedLitTable.table, &fixedDistTable.table)
+				if st == fastCorrupt || wr <= 0 || pos <= startPos || pos > startPos+fastInputSlack || fnb > 7 || (fb>>fnb) != 0 || !bytes.Equal(hist[:wr], refHist[:wr]) {
+					t.Fatalf("startPos=%d rem=%d: st=%d wr=%d pos=%d fb=0x%x fnb=%d", startPos, fastInputSlack, st, wr, pos, fb, fnb)
+				}
+				cont := make([]byte, 1024+dictPad)
+				copy(cont, hist[:wr])
+				_, _, _, cWr, cSt := decodeFastGo(full, pos-startPos, fb, fnb, cont, wr, 1024, &fixedLitTable.table, &fixedDistTable.table)
+				if cSt != fastEOB || cWr != refWr || !bytes.Equal(cont[:cWr], refHist[:refWr]) {
+					t.Fatalf("startPos=%d continuation failed: st=%d wr=%d/%d", startPos, cSt, cWr, refWr)
+				}
+			}
+			// Verify precondition guards panic on invalid dictionary or bit-buffer bounds.
+			if decodeFastAsmEnabled {
+				for _, fn := range []func(){
+					func() {
+						decodeFast(full, 0, 0, 0, make([]byte, dictPad), -1, 0, &fixedLitTable.table, &fixedDistTable.table)
+					},
+					func() {
+						decodeFast(full, 0, 0, 0, make([]byte, dictPad), 0, -1, &fixedLitTable.table, &fixedDistTable.table)
+					},
+					func() {
+						decodeFast(full, 0, 0, 0, make([]byte, dictPad), 0, 1, &fixedLitTable.table, &fixedDistTable.table)
+					},
+					func() {
+						decodeFast(full, -1, 0, 0, make([]byte, 16+dictPad), 0, 16, &fixedLitTable.table, &fixedDistTable.table)
+					},
+					func() {
+						decodeFast(full, 0, 0, 8, make([]byte, 16+dictPad), 0, 16, &fixedLitTable.table, &fixedDistTable.table)
+					},
+				} {
+					panicked := false
+					func() {
+						defer func() { panicked = recover() != nil }()
+						fn()
+					}()
+					if !panicked {
+						t.Fatal("expected guard panic on invalid decodeFast preconditions")
+					}
+				}
+			}
+		})
+	})
+
+	t.Run("levels_e2e", func(t *testing.T) {
+		raw := make([]byte, 128<<10)
+		for i := range raw {
+			if i%512 < 64 {
+				raw[i] = byte('A' + (i/64)%26)
+			} else if i%512 < 192 {
+				raw[i] = raw[i-(1+(i%15))]
+			} else {
+				raw[i] = byte((i*37 + i/13) ^ (i >> 5))
+			}
+		}
+		dict := raw[:8192]
+		levels := []int{HuffmanOnly, BestSpeed, 3, 6, BestCompression, UltraCompression}
+		compressed := make([][]byte, len(levels))
+		for i, lvl := range levels {
+			var comp bytes.Buffer
+			w, err := NewWriter(&comp, lvl)
+			if err != nil {
+				t.Fatalf("lvl %d: %v", lvl, err)
+			}
+			if _, err := w.Write(raw); err != nil {
+				t.Fatalf("lvl %d write: %v", lvl, err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatalf("lvl %d close: %v", lvl, err)
+			}
+			compressed[i] = comp.Bytes()
+		}
+		var dictComp bytes.Buffer
+		w, err := NewWriterDict(&dictComp, DefaultCompression, dict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for off := 0; off < len(raw); off += 16384 {
+			if _, err := w.Write(raw[off:min(off+16384, len(raw))]); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for i, lvl := range levels {
+				for _, rt := range inflateTestReaders {
+					got, err := io.ReadAll(NewReader(rt.mk(compressed[i])))
+					if err != nil || !bytes.Equal(got, raw) {
+						t.Fatalf("lvl %d %s: err=%v len=%d/%d", lvl, rt.name, err, len(got), len(raw))
+					}
+				}
+			}
+			for _, rt := range inflateTestReaders {
+				got, err := io.ReadAll(NewReaderDict(rt.mk(dictComp.Bytes()), dict))
+				if err != nil || !bytes.Equal(got, raw) {
+					t.Fatalf("dict %s: err=%v len=%d/%d", rt.name, err, len(got), len(raw))
+				}
+			}
+		})
+	})
+
+	t.Run("non_final_eob_at_limit", func(t *testing.T) {
+		// Non-final Huffman block ending with EOB at wrPos in [limit, limit+2]
+		// (1..3 unrolled literals past limit-1), followed by a Huffman or Stored block.
+		const win = 32768
+		dict := make([]byte, win)
+		for i := range dict {
+			dict[i] = byte(i*53 + i/11 + 3)
+		}
+		preMatchBytes := (2*win - dictPad) - 1 - win // lands wrPos at limit-1
+		tailBytes := make([]byte, 48)
+		for i := range tailBytes {
+			tailBytes[i] = byte(0x80 + i)
+		}
+
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for _, extraLits := range []int{1, 2, 3} {
+				for _, followStored := range []bool{false, true} {
+					var b testBitBuf
+					var want []byte
+					b.write(0, 1) // BFINAL=0
+					b.write(1, 2) // BTYPE=01 (fixed Huffman)
+					for rem := preMatchBytes; rem > 0; {
+						n := min(rem, 258)
+						encodeMatch(&b, func(s int) { encodeFixedSym(&b, s) }, func(s int) { encodeFixedDist(&b, s) }, n, win)
+						for range n {
+							if idx := len(want) - win; idx < 0 {
+								want = append(want, dict[win+idx])
+							} else {
+								want = append(want, want[idx])
+							}
+						}
+						rem -= n
+					}
+					for i := range extraLits {
+						c := byte('X' + i)
+						encodeFixedSym(&b, int(c))
+						want = append(want, c)
+					}
+					encodeFixedSym(&b, 256) // EOB with wrPos == limit + extraLits - 1
+
+					if followStored {
+						b.write(1, 1) // BFINAL=1
+						b.write(0, 2) // BTYPE=00 (stored)
+						if b.nb > 0 {
+							b.write(0, 8-b.nb)
+						}
+						b.write(uint64(len(tailBytes)), 16)
+						b.write(uint64(^uint16(len(tailBytes))), 16)
+						for _, c := range tailBytes {
+							b.write(uint64(c), 8)
+						}
+						want = append(want, tailBytes...)
+					} else {
+						b.write(1, 1) // BFINAL=1
+						b.write(1, 2) // BTYPE=01 (fixed Huffman)
+						encodeMatch(&b, func(s int) { encodeFixedSym(&b, s) }, func(s int) { encodeFixedDist(&b, s) }, 64, 64)
+						want = append(want, want[len(want)-64:]...)
+						for _, c := range tailBytes {
+							encodeFixedSym(&b, int(c))
+						}
+						want = append(want, tailBytes...)
+						encodeFixedSym(&b, 256)
+					}
+					comp := b.finish(0)
+
+					for _, rt := range inflateTestReaders {
+						got, err := io.ReadAll(NewReaderDict(rt.mk(comp), dict))
+						if err != nil || !bytes.Equal(got, want) {
+							t.Fatalf("extraLits=%d stored=%v %s: err=%v len=%d/%d", extraLits, followStored, rt.name, err, len(got), len(want))
+						}
+					}
+				}
+			}
+		})
 	})
 }

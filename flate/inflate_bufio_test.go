@@ -1,6 +1,7 @@
 package flate
 
 import (
+	"bufio"
 	"bytes"
 	stdflate "compress/flate"
 	"errors"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+
+	"github.com/klauspost/compress/internal/cpuinfo"
 )
 
 // roundtripBufio round-trips data through all inflate reader paths
@@ -219,6 +222,13 @@ func diffInflateRaw(t *testing.T, data []byte) {
 	for _, tc := range inflateTestReaders {
 		checkRead(tc.name, NewReader(tc.mk(data)))
 		checkWriteTo(tc.name, NewReader(tc.mk(data)))
+	}
+	if decodeFastAsmEnabled && cpuinfo.HasBMI2() {
+		func() {
+			defer cpuinfo.DisableBMI2()()
+			checkRead("bytes.Buffer/noBMI2", NewReader(bytes.NewBuffer(data)))
+			checkWriteTo("bufio.Reader/noBMI2", NewReader(bufio.NewReader(bytes.NewReader(data))))
+		}()
 	}
 
 	sel := len(data)

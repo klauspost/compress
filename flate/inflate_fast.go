@@ -65,12 +65,12 @@ const (
 	fastCorrupt
 )
 
-// decodeFast runs the hot 64-bit register-buffered Huffman decode loop.
+// decodeFastGo runs the pure-Go 64-bit register-buffered Huffman decode loop.
 // Caller guarantees 0 <= fnb <= 7 with upper bits of fb zeroed,
 // 0 <= wrPos < limit <= len(hist)-dictPad, and pos+8 <= len(pbuf).
 // On return, whole unread bytes are rewound back into pos so 0 <= fnb <= 7
 // and upper bits of fb are zeroed.
-func decodeFast(
+func decodeFastGo(
 	pbuf []byte, pos int, fb uint64, fnb uint,
 	hist []byte, wrPos, limit int,
 	litTab *[litTableSize]uint32, distTab *[distTableSize]uint32,
@@ -174,24 +174,25 @@ func decodeFast(
 		}
 
 		// Match length (bits 28..31 == 0):
+		// entry = baseLen<<16 | codeLen<<8 | totalBits.
 		// Guaranteed >= 56 bits (or >= 46 after 10-bit subtable shift);
 		// worst-case full match uses 48 bits (or 38 after subtable shift).
-		codeLen := uint(entry & 0xF)
-		extra := uint((entry >> 4) & 0xF)
-		length := int(entry>>16) + int((fb>>codeLen)&((uint64(1)<<extra)-1))
-		total := uint((entry >> 8) & 0x1F)
-		fb >>= total
+		total := uint(entry & 0xFF)
+		codeLen := uint((entry >> 8) & 0xF)
+		extraBits := (fb & ((uint64(1) << (total & regmask.Shift64ByUint)) - 1)) >> codeLen
+		fb >>= total & regmask.Shift64ByUint
 		fnb -= total
+		length := int(entry>>16) + int(extraBits)
 
 		// Distance decode:
 		dEntry := distTab[fb&distRootMask]
-		if dEntry >= distEntrySubtable {
-			if dEntry&distEntrySubtable != 0 {
+		if int32(dEntry) < 0 {
+			if dEntry&distEntrySubtableFlag != 0 {
 				fb >>= distRootBits
 				fnb -= distRootBits
-				dEntry = distTab[((dEntry>>15)&0x7FFF)+(uint32(fb)&(dEntry&0xFF))]
+				dEntry = distTab[((dEntry>>16)&0xFFF)+(uint32(fb)&(dEntry&0xFF))]
 			}
-			if dEntry&distEntryInvalid != 0 {
+			if int32(dEntry) < 0 {
 				n := uint(dEntry & 0xF)
 				fb >>= n
 				fnb -= n
@@ -199,12 +200,12 @@ func decodeFast(
 				break
 			}
 		}
-		dCodeLen := uint(dEntry & 0xF)
-		dExtra := uint((dEntry >> 4) & 0xF)
-		dist := int(dEntry>>15) + int((fb>>dCodeLen)&((uint64(1)<<dExtra)-1))
-		dTotal := uint((dEntry >> 8) & 0x1F)
-		fb >>= dTotal
+		dTotal := uint(dEntry & 0xFF)
+		dCodeLen := uint((dEntry >> 8) & 0xF)
+		dExtraBits := (fb & ((uint64(1) << (dTotal & regmask.Shift64ByUint)) - 1)) >> dCodeLen
+		fb >>= dTotal & regmask.Shift64ByUint
 		fnb -= dTotal
+		dist := int(dEntry>>16) + int(dExtraBits)
 
 		if dist > wrPos {
 			status = fastCorrupt
@@ -334,13 +335,17 @@ func (f *decompressor) huffmanFast() {
 
 	for wrPos < limit {
 		// Upgrade to decodeFast once fnb <= 7 (upper bits of fb zeroed) and
-		// >= 8 bytes remain in pbuf[pos:] so decodeFast's 64-bit loads stay
-		// in bounds. If decodeFast returns fastMoreInput without refilling
+		// >= fastInputSlack bytes remain in pbuf[pos:] so decodeFast's 64-bit loads
+		// stay in bounds. If decodeFast returns fastMoreInput without refilling
 		// pbuf, clear canFast until refillBuf supplies a fresh slice.
-		if canFast && fnb <= 7 && pos+8 <= len(pbuf) {
+		if canFast && fnb <= 7 && pos+fastInputSlack <= len(pbuf) {
 			for {
 				var status fastStatus
-				pos, fb, fnb, wrPos, status = decodeFast(pbuf, pos, fb, fnb, hist, wrPos, limit, litTab, distTab)
+				if decodeFastAsmEnabled {
+					pos, fb, fnb, wrPos, status = decodeFast(pbuf, pos, fb, fnb, hist, wrPos, limit, litTab, distTab)
+				} else {
+					pos, fb, fnb, wrPos, status = decodeFastGo(pbuf, pos, fb, fnb, hist, wrPos, limit, litTab, distTab)
+				}
 				switch status {
 				case fastFlush:
 					f.commitInput(pbuf, pos)
@@ -353,6 +358,9 @@ func (f *decompressor) huffmanFast() {
 					f.commitInput(pbuf, pos)
 					f.b, f.nb = fb, fnb
 					dict.wrPos = wrPos
+					if wrPos >= limit && dict.availRead() > 0 {
+						f.toRead = dict.readFlush()
+					}
 					f.finishBlock()
 					return
 				case fastCorrupt:
@@ -366,7 +374,7 @@ func (f *decompressor) huffmanFast() {
 					return
 				}
 
-				// fastMoreInput: approaching end of pbuf (< 8 bytes left).
+				// fastMoreInput: approaching end of pbuf (< fastInputSlack bytes left).
 				// For bytes.Reader / strings.Reader, refill inBuf directly to stay in decodeFast.
 				if seekable && readErr == nil && pos > 0 {
 					if f.inBuf == nil {
@@ -378,7 +386,7 @@ func (f *decompressor) huffmanFast() {
 					n, readErr = f.r.Read(f.inBuf[rem:])
 					pbuf = f.inBuf[:rem+n]
 					pos = 0
-					if len(pbuf) >= 8 {
+					if len(pbuf) >= fastInputSlack {
 						continue
 					}
 				}
@@ -410,7 +418,7 @@ func (f *decompressor) huffmanFast() {
 			entry = litTab[fb&litRootMask]
 			if entry&litEntrySubtable != 0 {
 				sub := litTab[((entry>>16)&0xFFF)+(uint32(fb>>litRootBits)&(entry&0xFF))]
-				totalCodeLen = litRootBits + uint(sub&0xF)
+				totalCodeLen = litRootBits + uint((sub>>8)&0xF)
 				if totalCodeLen <= fnb {
 					entry = sub
 					break
@@ -418,7 +426,7 @@ func (f *decompressor) huffmanFast() {
 				need = totalCodeLen
 				continue
 			}
-			totalCodeLen = uint(entry & 0xF)
+			totalCodeLen = uint((entry >> 8) & 0xF)
 			if totalCodeLen <= fnb {
 				if totalCodeLen == 0 {
 					f.commitInput(pbuf, pos)
@@ -455,7 +463,7 @@ func (f *decompressor) huffmanFast() {
 		}
 
 		// Match length extra bits:
-		extra := uint((entry >> 4) & 0xF)
+		extra := uint(entry&0xFF) - uint((entry>>8)&0xFF)
 		for fnb < extra {
 			if pos >= len(pbuf) {
 				var err error
@@ -496,9 +504,9 @@ func (f *decompressor) huffmanFast() {
 				fnb += 8
 			}
 			dEntry = distTab[fb&distRootMask]
-			if dEntry&distEntrySubtable != 0 {
-				sub := distTab[((dEntry>>15)&0x7FFF)+(uint32(fb>>distRootBits)&(dEntry&0xFF))]
-				dTotalCodeLen = distRootBits + uint(sub&0xF)
+			if dEntry&distEntrySubtable == distEntrySubtable {
+				sub := distTab[((dEntry>>16)&0xFFF)+(uint32(fb>>distRootBits)&(dEntry&0xFF))]
+				dTotalCodeLen = distRootBits + uint((sub>>8)&0xF)
 				if dTotalCodeLen <= fnb {
 					dEntry = sub
 					break
@@ -506,7 +514,7 @@ func (f *decompressor) huffmanFast() {
 				need = dTotalCodeLen
 				continue
 			}
-			dTotalCodeLen = uint(dEntry & 0xF)
+			dTotalCodeLen = uint((dEntry >> 8) & 0xF)
 			if dTotalCodeLen <= fnb {
 				if dTotalCodeLen == 0 {
 					f.commitInput(pbuf, pos)
@@ -522,7 +530,7 @@ func (f *decompressor) huffmanFast() {
 		fb >>= dTotalCodeLen & regmask.Shift64ByUint
 		fnb -= dTotalCodeLen
 
-		if dEntry&distEntryInvalid != 0 {
+		if int32(dEntry) < 0 {
 			f.commitInput(pbuf, pos)
 			f.b, f.nb = fb, fnb
 			dict.wrPos = wrPos
@@ -530,7 +538,7 @@ func (f *decompressor) huffmanFast() {
 			return
 		}
 
-		dExtra := uint((dEntry >> 4) & 0xF)
+		dExtra := uint(dEntry&0xFF) - uint((dEntry>>8)&0xFF)
 		for fnb < dExtra {
 			if pos >= len(pbuf) {
 				var err error
@@ -546,7 +554,7 @@ func (f *decompressor) huffmanFast() {
 			pos++
 			fnb += 8
 		}
-		dist := int(dEntry>>15) + int(fb&((uint64(1)<<dExtra)-1))
+		dist := int(dEntry>>16) + int(fb&((uint64(1)<<dExtra)-1))
 		fb >>= dExtra
 		fnb -= dExtra
 
@@ -602,7 +610,7 @@ func (f *decompressor) huffmanGeneric() {
 			entry = litTab[fb&litRootMask]
 			if entry&litEntrySubtable != 0 {
 				sub := litTab[((entry>>16)&0xFFF)+(uint32(fb>>litRootBits)&(entry&0xFF))]
-				totalCodeLen = litRootBits + uint(sub&0xF)
+				totalCodeLen = litRootBits + uint((sub>>8)&0xF)
 				if totalCodeLen <= fnb {
 					entry = sub
 					break
@@ -610,7 +618,7 @@ func (f *decompressor) huffmanGeneric() {
 				need = totalCodeLen
 				continue
 			}
-			totalCodeLen = uint(entry & 0xF)
+			totalCodeLen = uint((entry >> 8) & 0xF)
 			if totalCodeLen <= fnb {
 				if totalCodeLen == 0 {
 					f.b, f.nb = fb, fnb
@@ -643,7 +651,7 @@ func (f *decompressor) huffmanGeneric() {
 			return
 		}
 
-		extra := uint((entry >> 4) & 0xF)
+		extra := uint(entry&0xFF) - uint((entry>>8)&0xFF)
 		for fnb < extra {
 			c, err := fr.ReadByte()
 			if err != nil {
@@ -677,9 +685,9 @@ func (f *decompressor) huffmanGeneric() {
 				fnb += 8
 			}
 			dEntry = distTab[fb&distRootMask]
-			if dEntry&distEntrySubtable != 0 {
-				sub := distTab[((dEntry>>15)&0x7FFF)+(uint32(fb>>distRootBits)&(dEntry&0xFF))]
-				dTotalCodeLen = distRootBits + uint(sub&0xF)
+			if dEntry&distEntrySubtable == distEntrySubtable {
+				sub := distTab[((dEntry>>16)&0xFFF)+(uint32(fb>>distRootBits)&(dEntry&0xFF))]
+				dTotalCodeLen = distRootBits + uint((sub>>8)&0xF)
 				if dTotalCodeLen <= fnb {
 					dEntry = sub
 					break
@@ -687,7 +695,7 @@ func (f *decompressor) huffmanGeneric() {
 				need = dTotalCodeLen
 				continue
 			}
-			dTotalCodeLen = uint(dEntry & 0xF)
+			dTotalCodeLen = uint((dEntry >> 8) & 0xF)
 			if dTotalCodeLen <= fnb {
 				if dTotalCodeLen == 0 {
 					f.b, f.nb = fb, fnb
@@ -702,14 +710,14 @@ func (f *decompressor) huffmanGeneric() {
 		fb >>= dTotalCodeLen & regmask.Shift64ByUint
 		fnb -= dTotalCodeLen
 
-		if dEntry&distEntryInvalid != 0 {
+		if int32(dEntry) < 0 {
 			f.b, f.nb = fb, fnb
 			dict.wrPos = wrPos
 			f.err = CorruptInputError(f.roffset)
 			return
 		}
 
-		dExtra := uint((dEntry >> 4) & 0xF)
+		dExtra := uint(dEntry&0xFF) - uint((dEntry>>8)&0xFF)
 		for fnb < dExtra {
 			c, err := fr.ReadByte()
 			if err != nil {
@@ -722,7 +730,7 @@ func (f *decompressor) huffmanGeneric() {
 			fb |= uint64(c) << (fnb & regmask.Shift64ByUint)
 			fnb += 8
 		}
-		dist := int(dEntry>>15) + int(fb&((uint64(1)<<dExtra)-1))
+		dist := int(dEntry>>16) + int(fb&((uint64(1)<<dExtra)-1))
 		fb >>= dExtra
 		fnb -= dExtra
 
