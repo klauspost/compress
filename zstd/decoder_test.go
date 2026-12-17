@@ -4605,3 +4605,30 @@ func checkValidationError(t *testing.T, r io.Reader, wantPrefix []byte, wantErr 
 		t.Errorf("WriteTo after error = %d (%d bytes written), %v; want 0, %v", n, out.Len(), err, wantErr)
 	}
 }
+
+// Ultra wrote this frame with d0.dict. Its match length table description
+// starts 3 bytes before the end of the block, which libzstd accepts.
+func TestDecoderShortTableDescription(t *testing.T) {
+	frame := []byte{
+		0x28, 0xb5, 0x2f, 0xfd, 0x07, 0x00, 0x20, 0x84, 0x0b, 0x3f, 0xad, 0x00, 0x00,
+		0x68, 0x59, 0xf2, 0x2e, 0x30, 0x31, 0x30, 0x30, 0x30, 0x30, 0x31, 0x31, 0x32, 0x32,
+		0x05, 0x58, 0x01, 0x00, 0x70, 0x3e, 0x4d, 0x99, 0xbc, 0x0a, 0x00,
+	}
+	want := []byte("YYYYY\xf2\xf2\xf2\xf2\xf2.....00000111100001122")
+	dicts := readDicts(t, testCreateZipReader("testdata/dict-tests-small.zip", t))
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderDicts(dicts...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	got, err := dec.DecodeAll(frame, nil)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("DecodeAll: %v, got %q", err, got)
+	}
+	if err := dec.Reset(bytes.NewReader(frame)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = io.ReadAll(dec); err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("stream: %v, got %q", err, got)
+	}
+}

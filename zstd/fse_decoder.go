@@ -72,14 +72,26 @@ func tableStep(tableSize uint32) uint32 {
 // readNCount will read the symbol distribution for table t and build its
 // decoding table.
 func (s *fseDecoder) readNCount(b *byteReader, t tableIndex) error {
+	if r := b.remain(); r < 4 {
+		// The reads below need 4 bytes. Like libzstd, read a shorter
+		// description from a zero-padded copy, which must not need the padding.
+		var buf [4]byte
+		copy(buf[:], b.b[b.off:])
+		pb := byteReader{b: buf[:]}
+		if err := s.readNCount(&pb, t); err != nil {
+			return err
+		}
+		if pb.off > r {
+			return errors.New("corrupt input: table description longer than input")
+		}
+		b.advance(uint(pb.off))
+		return nil
+	}
 	maxSymbol := uint16(maxTableSymbol[t])
 	var (
 		charnum   uint16
 		previous0 bool
 	)
-	if b.remain() < 4 {
-		return errors.New("input too small")
-	}
 	bitStream := b.Uint32NC()
 	nbBits := uint((bitStream & 0xF) + minTablelog) // extract tableLog
 	// The format allows offset tables up to log 8, the others up to 9.
