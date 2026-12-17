@@ -620,6 +620,19 @@ func TestCompressReuseMargin(t *testing.T) {
 		}
 	}
 
+	// A margin too large to apply is ignored.
+	t.Run("max", func(t *testing.T) {
+		in := bytes.Repeat([]byte("ab"), 2048)
+		var s Scratch
+		if _, _, err := Compress1X(in, &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Reuse, s.ReuseMargin = ReusePolicyAllow, math.MaxInt
+		if _, reused, err := Compress1X(in, &s); err != nil || !reused {
+			t.Fatalf("reused %v, err %v", reused, err)
+		}
+	})
+
 	// Here reuse is estimated just under the limit, but the 4X jump table
 	// and stream ends take it over, while a new table stays under.
 	t.Run("4X/limit", func(t *testing.T) {

@@ -419,7 +419,7 @@ func (e *Encoder) nextBlock(final bool) error {
 		// Until a block uses it, the dictionary's literal table is the
 		// decoder's previous one.
 		if s.writing.dictLitEnc != nil {
-			blk.dictLitEnc = s.writing.dictLitEnc
+			blk.dictLitEnc, blk.dictMargin = s.writing.dictLitEnc, s.writing.dictMargin
 		}
 		// Transfer recent offsets to next.
 		enc.UseBlock(s.writing)

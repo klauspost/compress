@@ -1758,6 +1758,7 @@ func TestEncoderDictWriterFirstBlock(t *testing.T) {
 		return bs
 	}
 	for level := SpeedFastest; level < speedLast; level++ {
+		var tiny [2][]byte
 		for _, conc := range []int{1, 2} {
 			t.Run(fmt.Sprintf("%s/conc%d", level, conc), func(t *testing.T) {
 				enc, err := NewWriter(nil, WithEncoderLevel(level), WithEncoderDict(dicts[0]), WithEncoderConcurrency(conc))
@@ -1783,17 +1784,23 @@ func TestEncoderDictWriterFirstBlock(t *testing.T) {
 					roundTrip(t, dec, buf.Bytes(), bytes.Join(pieces, nil))
 					return buf.Bytes()
 				}
-				want := blocks(enc.EncodeAll(src, nil))[0]
-				if got := blocks(stream(src))[0]; !bytes.Equal(got, want) {
-					t.Errorf("first block is %d bytes, EncodeAll gives %d", len(got), len(want))
-				}
-				// A tiny first block is stored raw, so the next one can still
-				// use the dictionary's literal table.
+				// A tiny first block is stored raw, so the next block still
+				// starts from the dictionary's tables. This must be the
+				// writer's first frame, before its blocks have swapped roles.
+				tiny[conc-1] = stream(src[:5], src)
 				bs := blocks(stream(fit[:5], fit))
 				if len(bs) < 2 || blockType(bs[0][0]>>1&3) != blockTypeRaw || literalsBlockType(bs[1][3]&3) != literalsBlockTreeless {
 					t.Errorf("want a raw block, then one with the dictionary's literal table; got %d blocks", len(bs))
 				}
+				want := blocks(enc.EncodeAll(src, nil))[0]
+				if got := blocks(stream(src))[0]; !bytes.Equal(got, want) {
+					t.Errorf("first block is %d bytes, EncodeAll gives %d", len(got), len(want))
+				}
 			})
+		}
+		// With the same margin, as at concurrency 1.
+		if !bytes.Equal(tiny[0], tiny[1]) {
+			t.Errorf("%s: after a tiny first block, concurrency 1 and 2 encode differently", level)
 		}
 	}
 }

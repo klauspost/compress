@@ -117,8 +117,8 @@ func compress(in []byte, s *Scratch, compressor func(src []byte) ([]byte, error)
 		oldSize = s.prevTable.estimateSize(s.count[:s.symbolLen])
 		// Only apply the margin if reuse stays clear of wantSize,
 		// which actual 4X output can exceed the estimate by up to 10 bytes.
-		if oldSize+max(s.ReuseMargin, 10) < wantSize {
-			margin = s.ReuseMargin
+		if m := s.ReuseMargin; m > 0 && max(m, 10) < wantSize-oldSize {
+			margin = m
 		}
 		// Skip the new table if it can't be smaller.
 		if oldSize <= s.minNewSize(len(in))+margin {
