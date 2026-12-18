@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"testing"
 
 	"github.com/klauspost/compress/internal/fuzz"
+	"github.com/klauspost/compress/internal/guard"
 	"github.com/klauspost/compress/internal/snapref"
 )
 
@@ -20,23 +22,19 @@ func FuzzEncodingBlocks(f *testing.F) {
 		// Max input size:
 		maxSize = 8 << 20
 	)
+	// The input (read-only) and outputs end at guard pages, mapped once and
+	// reused across execs, so out-of-bounds accesses fault.
+	gIn, gComp, gDec := guard.ForTest(f, maxSize), guard.ForTest(f, MaxEncodedLen(maxSize)), guard.ForTest(f, maxSize)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > maxSize {
 			return
 		}
-
-		writeDst := make([]byte, MaxEncodedLen(len(data)), MaxEncodedLen(len(data))+4)
-		writeDst = append(writeDst, 1, 2, 3, 4)
-		defer func() {
-			got := writeDst[MaxEncodedLen(len(data)):]
-			want := []byte{1, 2, 3, 4}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("want %v, got %v - dest modified outside cap", want, got)
-			}
-		}()
-		compDst := writeDst[:MaxEncodedLen(len(data)):MaxEncodedLen(len(data))] // Hard cap
-		decDst := make([]byte, len(data))
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		data = gIn.ReadOnlyCopy(data, true)
+		// Filled, so bytes left unwritten don't keep the last exec's output.
+		compDst := gComp.Filled(MaxEncodedLen(len(data)), 0xaa) // Hard cap
+		decDst := gDec.Filled(len(data), 0x55)
 		comp := Encode(compDst, data)
 		decoded, err := Decode(decDst, comp)
 		if err != nil {
@@ -131,7 +129,7 @@ func FuzzEncodingBlocks(f *testing.F) {
 		}
 
 		EstimateBlockSize(data)
-		encoded := make([]byte, MaxEncodedLen(len(data)))
+		encoded := gComp.Slice(MaxEncodedLen(len(data)), true)
 		if len(encoded) < MaxEncodedLen(len(data)) || minNonLiteralBlockSize > len(data) || len(data) > maxBlockSize {
 			return
 		}
@@ -197,10 +195,16 @@ func FuzzDecodeBlock(f *testing.F) {
 	fuzz.ReturnFromZip(f, "testdata/fuzz/block-corpus-enc.zip", fuzz.TypeGoFuzz, addCompressed)
 	fuzz.AddFromZip(f, "testdata/dec-block-regressions.zip", fuzz.TypeRaw, false)
 
+	// The capped decode reads a read-only copy of the input and writes an
+	// output, both against guard pages, so out-of-bounds accesses fault.
+	maxIn := MaxEncodedLen(8 << 20)
+	gIn, gDst := guard.ForTest(f, maxIn), guard.ForTest(f, 8<<20)
+
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if t.Failed() {
 			return
 		}
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 
 		dCopy := append([]byte{}, data...)
 		dlen, err := DecodedLen(data)
@@ -212,26 +216,19 @@ func FuzzDecodeBlock(f *testing.F) {
 			t.Fatal("data was changed")
 		}
 		hasErr := baseErr != nil
-		dataCapped := make([]byte, 0, len(data)+1024)
-		dataCapped = append(dataCapped, data...)
-		dataCapped = append(dataCapped, bytes.Repeat([]byte{0xff, 0xff, 0xff, 0xff}, 1024/4)...)
-		dataCapped = dataCapped[:len(data):len(data)]
+		dataCapped := data
+		if len(data) <= maxIn {
+			dataCapped = gIn.ReadOnlyCopy(data, true)
+		}
 		if dlen > MaxBlockSize {
 			dlen = MaxBlockSize
 		}
-		dst2 := bytes.Repeat([]byte{0xfe}, dlen+1024)
-		got, err := Decode(dst2[:dlen:dlen], dataCapped[:len(data)])
-		if !bytes.Equal(dataCapped[:len(data)], dCopy) {
+		got, err := Decode(gDst.Filled(dlen, 0xfe), dataCapped)
+		if !bytes.Equal(dataCapped, dCopy) {
 			t.Fatal("data was changed")
 		}
 		if err != nil && !hasErr {
 			t.Fatalf("base err: %v, capped: %v", baseErr, err)
-		}
-		for i, v := range dst2[dlen:] {
-			if v != 0xfe {
-				t.Errorf("DST overwritten beyond cap! index %d: got 0x%02x, want 0x%02x, err:%v", i, v, 0xfe, err)
-				break
-			}
 		}
 		if baseErr == nil {
 			if !bytes.Equal(got, base) {

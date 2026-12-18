@@ -741,7 +741,7 @@ func TestInflateBoundarySizes(t *testing.T) {
 		for i := range raw {
 			raw[i] = byte('a' + (i*7+i/11)%26)
 		}
-		roundtripBufio(t, raw)
+		roundtripBufio(t, raw, true)
 	}
 }
 

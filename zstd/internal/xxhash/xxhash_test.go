@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/internal/guard"
 )
 
 func TestAll(t *testing.T) {
@@ -101,6 +104,28 @@ func TestWriteAlignment(t *testing.T) {
 					t.Fatalf("Sum64: got %x, want %x", got, want)
 				}
 			})
+		}
+	}
+}
+
+// TestGuardedInput hashes read-only inputs against a guard page at either
+// end, so reads outside them fault, also from assembly.
+func TestGuardedInput(t *testing.T) {
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+	src := make([]byte, 1<<10)
+	for i := range src {
+		src[i] = byte(i*37 + i/7)
+	}
+	g := guard.ForTest(t, len(src))
+	for n := range len(src) + 1 {
+		want := Sum64(src[:n])
+		for _, atEnd := range []bool{false, true} {
+			b := g.ReadOnlyCopy(src[:n], atEnd)
+			d := New()
+			d.Write(b)
+			if got, gotD := Sum64(b), d.Sum64(); got != want || gotD != want {
+				t.Fatalf("n=%d atEnd=%v: Sum64 %x, Digest %x, want %x", n, atEnd, got, gotD, want)
+			}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/klauspost/compress/internal/cpuinfo"
 	"github.com/klauspost/compress/internal/fuzz"
+	"github.com/klauspost/compress/internal/guard"
 )
 
 func FuzzDecodeAll(f *testing.F) {
@@ -21,9 +22,8 @@ func FuzzDecodeAll(f *testing.F) {
 	// Also compare the BMI2 and non-BMI2 assembly variants where available.
 	const compareBMI2 = true
 
-	// Raw ID-0 dictionaries (applied to frames without a dictionary ID). On Linux
-	// each slice sits immediately before a PROT_NONE guard page so out-of-bounds
-	// reads fault even from assembly (which -asan does not instrument).
+	// Raw ID-0 dictionaries (applied to frames without a dictionary ID), read-only
+	// and against a guard page.
 	makeDict := func(n int, mul, add byte) []byte {
 		d := make([]byte, n)
 		for i := range d {
@@ -31,8 +31,8 @@ func FuzzDecodeAll(f *testing.F) {
 		}
 		return d
 	}
-	fuzzDict := guardDict(f, makeDict(253, 31, 17))
-	smallDict := guardDict(f, makeDict(7, 13, 5))
+	fuzzDict := guard.Input(f, makeDict(253, 31, 17))
+	smallDict := guard.Input(f, makeDict(7, 13, 5))
 
 	// Seed with valid frames that reference fuzzDict (even-length so they always
 	// select fuzzDict below; encoders require dictionaries of at least 8 bytes).
@@ -79,6 +79,19 @@ func FuzzDecodeAll(f *testing.F) {
 		}
 	}
 
+	// The input (read-only) and outputs are against guard pages, mapped once
+	// and reused across execs. Outputs compared with each other use separate
+	// buffers, filled with different bytes so unwritten bytes cannot match.
+	const guardSize = 1 << 20
+	gIn := guard.ForTest(f, guardSize)
+	gOut := [3]*guard.Buffer{guard.ForTest(f, guardSize), guard.ForTest(f, guardSize), guard.ForTest(f, guardSize)}
+	out := func(i, n int) []byte {
+		if n > guardSize {
+			return make([]byte, n)
+		}
+		return gOut[i].Filled(n, 0x55*byte(i+1))
+	}
+
 	f.Fuzz(func(t *testing.T, b []byte) {
 		// Just test if we crash...
 		defer func() {
@@ -87,6 +100,10 @@ func FuzzDecodeAll(f *testing.F) {
 				t.Fatal(r)
 			}
 		}()
+		defer rdebug.SetPanicOnFault(rdebug.SetPanicOnFault(true))
+		if len(b) <= guardSize {
+			b = gIn.ReadOnlyCopy(b, true)
+		}
 
 		decLow, err := NewReader(nil, WithDecoderLowmem(true), WithDecoderConcurrency(2), WithDecoderMaxMemory(20<<20), WithDecoderMaxWindow(1<<20), IgnoreChecksum(true))
 		if err != nil {
@@ -98,8 +115,8 @@ func FuzzDecodeAll(f *testing.F) {
 			t.Fatal(err)
 		}
 		defer decHi.Close()
-		b1, err1 := decLow.DecodeAll(b, make([]byte, 0, len(b)))
-		b2, err2 := decHi.DecodeAll(b, make([]byte, 0, len(b)))
+		b1, err1 := decLow.DecodeAll(b, out(0, len(b))[:0])
+		b2, err2 := decHi.DecodeAll(b, out(1, len(b))[:0])
 		if err1 != err2 {
 			if (err1 == nil) != (err2 == nil) {
 				t.Errorf("err low: %v, hi: %v", err1, err2)
@@ -119,7 +136,7 @@ func FuzzDecodeAll(f *testing.F) {
 		defer decCap.Close()
 		limit, prefixLen := min(len(b), 1024), len(b)&7
 		prefix := bytes.Repeat([]byte{0xa5}, prefixLen)
-		dst := make([]byte, prefixLen, prefixLen+limit)
+		dst := out(1, prefixLen+limit)[:prefixLen]
 		copy(dst, prefix)
 		got, capErr := decCap.DecodeAll(b, dst)
 		if len(got) > cap(dst) || cap(got) > cap(dst) {
@@ -149,7 +166,11 @@ func FuzzDecodeAll(f *testing.F) {
 			defer dec.Close()
 			// Unknown-size frames need a full block of spare capacity to select
 			// the assembly sequence decoder rather than its Go fallback.
-			return dec.DecodeAll(b, make([]byte, 0, max(len(b), maxCompressedBlockSize)))
+			i := 1
+			if goOnly {
+				i = 2
+			}
+			return dec.DecodeAll(b, out(i, max(len(b), maxCompressedBlockSize))[:0])
 		}
 		asmOut, asmErr := decodeSync(false)
 		goOut, goErr := decodeSync(true)
@@ -176,9 +197,9 @@ func FuzzDecodeAll(f *testing.F) {
 		oldGoOnly := decodeSyncGoOnly
 		defer func() { decodeSyncGoOnly = oldGoOnly }()
 		decodeSyncGoOnly = false
-		dictAsmOut, dictAsmErr := decDict.DecodeAll(b, make([]byte, 0, blockCap))
+		dictAsmOut, dictAsmErr := decDict.DecodeAll(b, out(1, blockCap)[:0])
 		decodeSyncGoOnly = true
-		dictGoOut, dictGoErr := decDict.DecodeAll(b, make([]byte, 0, blockCap))
+		dictGoOut, dictGoErr := decDict.DecodeAll(b, out(2, blockCap)[:0])
 		decodeSyncGoOnly = oldGoOnly
 		if (dictAsmErr == nil) != (dictGoErr == nil) {
 			t.Fatalf("dict sequence decoder acceptance mismatch: asm=%v Go=%v", dictAsmErr, dictGoErr)
@@ -212,7 +233,7 @@ func FuzzDecodeAll(f *testing.F) {
 				t.Fatal(errRef)
 			}
 			defer decRef.Close()
-			bRef, errRef := decRef.DecodeAll(b, make([]byte, 0, len(b)))
+			bRef, errRef := decRef.DecodeAll(b, out(1, len(b))[:0])
 			if (err1 == nil) != (errRef == nil) {
 				t.Errorf("err BMI2: %v, non-BMI2: %v", err1, errRef)
 			}

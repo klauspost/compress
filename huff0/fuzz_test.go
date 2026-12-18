@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/internal/cpuinfo"
 	"github.com/klauspost/compress/internal/fuzz"
+	"github.com/klauspost/compress/internal/guard"
 )
+
+// maxGuardedInput bounds the fuzz inputs copied to guarded memory.
+const maxGuardedInput = 1 << 20
 
 func FuzzCompress(f *testing.F) {
 	fuzz.AddFromZip(f, "testdata/fse_compress.zip", fuzz.TypeRaw, false)
@@ -27,7 +32,14 @@ func FuzzCompress(f *testing.F) {
 	// pool keeps it alive until the second GC after use, so one per input
 	// grows the worker's heap until it is OOM-killed.
 	var s, decS, newDecS Scratch
+	// A read-only input, so writes to it fault.
+	gIn := guard.ForTest(f, maxGuardedInput)
 	f.Fuzz(func(t *testing.T, buf0 []byte) {
+		if len(buf0) > maxGuardedInput {
+			return
+		}
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		buf0 = gIn.ReadOnlyCopy(buf0, true)
 		s.OptimalDepth = len(buf0) > 0 && buf0[0]&8 != 0
 		fuzzReuse(t, buf0, &s, &decS, &newDecS)
 
@@ -249,12 +261,27 @@ func FuzzDecompress1x(f *testing.F) {
 	f.Add([]byte{0x07, 0xe0, 0x0f, 0x20, 0x50, 0x4a, 0x4a, 0x29, 0xff, 0xff, 0x01})
 
 	var s Scratch // Reused across inputs; see FuzzCompress.
+	// Read-only inputs and capped outputs against guard pages, mapped once and
+	// reused across execs. The bitstreams are read backwards, so which end of
+	// the input meets a guard page alternates.
+	gTab, gIn, gOut := guard.ForTest(f, maxGuardedInput), guard.ForTest(f, maxGuardedInput), guard.ForTest(f, BlockSizeMax)
 	f.Fuzz(func(t *testing.T, buf0 []byte) {
+		if len(buf0) > maxGuardedInput {
+			return
+		}
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		atEnd := len(buf0)&1 == 0
+		buf0 = gTab.ReadOnlyCopy(buf0, atEnd)
 		_, remain, err := ReadTable(buf0, &s)
 		if err != nil {
 			return
 		}
-		s.Decompress1X(remain)
-		s.Decompress4X(remain, len(buf0))
+		remain = gIn.ReadOnlyCopy(remain, atEnd)
+		// As s.Decompress1X and s.Decompress4X, into guarded outputs.
+		d := s.Decoder()
+		d.Decompress1X(gOut.Slice(s.MaxDecodedSize, true)[:0], remain)
+		if len(buf0) <= s.MaxDecodedSize {
+			d.Decompress4X(gOut.Slice(len(buf0), true)[:0], remain)
+		}
 	})
 }
