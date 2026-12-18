@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math/bits"
 	"math/rand"
 	"net/http"
 	"os"
@@ -164,6 +165,9 @@ func TestInvalidVarint(t *testing.T) {
 		}
 		if _, err := Decode(nil, input); err != ErrCorrupt {
 			t.Errorf("%s: Decode: got %v, want ErrCorrupt", tc.desc, err)
+		}
+		if _, err := DecodeStrict(nil, input); err != ErrCorrupt {
+			t.Errorf("%s: DecodeStrict: got %v, want ErrCorrupt", tc.desc, err)
 		}
 	}
 }
@@ -366,23 +370,31 @@ loop:
 			continue
 		}
 
-		for j := range dBuf {
-			dBuf[j] = byte(notPresentBase + j%notPresentLen)
-		}
-		g, gotErr := Decode(dBuf[:], input)
-		if got := string(g); got != tc.want || gotErr != tc.wantErr {
-			t.Errorf("#%d (%s):\ngot  %q, %v\nwant %q, %v",
-				i, tc.desc, got, gotErr, tc.want, tc.wantErr)
-			continue
-		}
-		for j, x := range dBuf {
-			if uint64(j) < dLen {
-				continue
+		for _, fn := range []struct {
+			name string
+			dec  func([]byte, []byte) ([]byte, error)
+		}{
+			{"Decode", Decode},
+			{"DecodeStrict", DecodeStrict},
+		} {
+			for j := range dBuf {
+				dBuf[j] = byte(notPresentBase + j%notPresentLen)
 			}
-			if w := byte(notPresentBase + j%notPresentLen); x != w {
-				t.Errorf("#%d (%s): Decode overrun: dBuf[%d] was modified: got %#02x, want %#02x\ndBuf: % x",
-					i, tc.desc, j, x, w, dBuf)
+			g, gotErr := fn.dec(dBuf[:], input)
+			if got := string(g); got != tc.want || gotErr != tc.wantErr {
+				t.Errorf("#%d (%s) %s:\ngot  %q, %v\nwant %q, %v",
+					i, tc.desc, fn.name, got, gotErr, tc.want, tc.wantErr)
 				continue loop
+			}
+			for j, x := range dBuf {
+				if uint64(j) < dLen {
+					continue
+				}
+				if w := byte(notPresentBase + j%notPresentLen); x != w {
+					t.Errorf("#%d (%s): %s overrun: dBuf[%d] was modified: got %#02x, want %#02x\ndBuf: % x",
+						i, tc.desc, fn.name, j, x, w, dBuf)
+					continue loop
+				}
 			}
 		}
 	}
@@ -398,22 +410,91 @@ func TestDecodeCopy4(t *testing.T) {
 		"\x13\x04\x00\x01\x00", // tagCopy4; length=5 offset=65540.
 	}, "")
 
-	gotBytes, err := Decode(nil, []byte(input))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(gotBytes)
 	want := "pqrs" + dots + "pqrs."
-	if len(got) != len(want) {
-		t.Fatalf("got %d bytes, want %d", len(got), len(want))
-	}
-	if got != want {
-		for i := 0; i < len(got); i++ {
-			if g, w := got[i], want[i]; g != w {
-				t.Fatalf("byte #%d: got %#02x, want %#02x", i, g, w)
+	for _, fn := range []struct {
+		name string
+		dec  func([]byte, []byte) ([]byte, error)
+	}{
+		{"Decode", Decode},
+		{"DecodeStrict", DecodeStrict},
+	} {
+		gotBytes, err := fn.dec(nil, []byte(input))
+		if err != nil {
+			t.Fatalf("%s: %v", fn.name, err)
+		}
+		got := string(gotBytes)
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %d bytes, want %d", fn.name, len(got), len(want))
+		}
+		if got != want {
+			for i := 0; i < len(got); i++ {
+				if g, w := got[i], want[i]; g != w {
+					t.Fatalf("%s: byte #%d: got %#02x, want %#02x", fn.name, i, g, w)
+				}
 			}
 		}
 	}
+}
+
+func TestDecodeStrict(t *testing.T) {
+	t.Run("rejects s2 repeat offset zero", func(t *testing.T) {
+		// Uncompressed length 12: literal "abcd" (4 bytes), copy1 len=4 offset=4,
+		// then copy1 len=4 offset=0 (s2 repeat-last-offset extension).
+		repeatZero := []byte{0x0c, 0x0c, 'a', 'b', 'c', 'd', 0x01, 0x04, 0x01, 0x00}
+		if got, err := Decode(nil, repeatZero); err != nil || string(got) != "abcdabcdabcd" {
+			t.Fatalf("Decode(repeatZero) = (%q, %v), want (%q, nil)", got, err, "abcdabcdabcd")
+		}
+		if got, err := DecodeStrict(nil, repeatZero); got != nil || err != ErrCorrupt {
+			t.Fatalf("DecodeStrict(repeatZero) = (%v, %v), want (nil, %v)", got, err, ErrCorrupt)
+		}
+
+		// Positive control: explicit non-zero offset 4 on the second copy succeeds.
+		explicitOffset := []byte{0x0c, 0x0c, 'a', 'b', 'c', 'd', 0x01, 0x04, 0x01, 0x04}
+		if got, err := DecodeStrict(nil, explicitOffset); err != nil || string(got) != "abcdabcdabcd" {
+			t.Fatalf("DecodeStrict(explicitOffset) = (%q, %v), want (%q, nil)", got, err, "abcdabcdabcd")
+		}
+	})
+
+	t.Run("5-byte uvarint copy2 offset >= 256 and dst reuse", func(t *testing.T) {
+		if got, err := DecodeStrict(nil, []byte("\x80\x80\x80\x80\x00")); err != nil || len(got) != 0 {
+			t.Fatalf("DecodeStrict(5-byte uvarint empty) = (%v, %v), want ([], nil)", got, err)
+		}
+
+		src := []byte(strings.Join([]string{
+			"\x88\x02", // decodedLen = 264
+			"\x0cabcd", // 4-byte literal "abcd"
+			"\xf4\xff\x00" + strings.Repeat("x", 256), // 256-byte literal
+			"\x0e\x04\x01", // copy2; length=4 offset=260 (0x0104)
+		}, ""))
+		want := []byte("abcd" + strings.Repeat("x", 256) + "abcd")
+
+		for _, extraCap := range []int{0, 8} {
+			dst := make([]byte, len(want)+extraCap)
+			got, err := DecodeStrict(dst[:0], src)
+			if err != nil {
+				t.Fatalf("DecodeStrict(extraCap=%d) error = %v", extraCap, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("DecodeStrict(extraCap=%d) mismatch: got %q, want %q", extraCap, got, want)
+			}
+			if &got[0] != &dst[0] {
+				t.Fatalf("DecodeStrict(extraCap=%d) reallocated despite dLen <= cap(dst)", extraCap)
+			}
+		}
+	})
+
+	t.Run("32-bit length guards", func(t *testing.T) {
+		// On 32-bit platforms, literal length 0xffffffff + 1 wraps to 0; the length <= 0 guard
+		// must still reject it even when the declared uncompressed length matches the trailing literal.
+		if _, err := DecodeStrict(nil, []byte("\x01\xfc\xff\xff\xff\xff\x00a")); err != ErrCorrupt {
+			t.Fatalf("DecodeStrict(4-byte len overflow) error = %v, want %v", err, ErrCorrupt)
+		}
+		if bits.UintSize == 32 {
+			if _, err := DecodeStrict(nil, []byte("\xff\xff\xff\xff\x0f")); err != ErrTooLarge {
+				t.Fatalf("DecodeStrict(v > math.MaxInt32) error = %v, want %v", err, ErrTooLarge)
+			}
+		}
+	})
 }
 
 // TestDecodeLengthOffset tests decoding an encoding of the form literal +
