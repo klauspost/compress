@@ -191,7 +191,8 @@ func (e *Encoder) jobFlusher() {
 			_, _ = e.state.encoder.CRC().Write(job.input)
 		}
 		if len(job.output) > 0 {
-			_, err := e.state.w.Write(job.output)
+			n, err := e.writeOutput(job.output)
+			e.state.nWritten += int64(n)
 			if err != nil {
 				js.mu.Lock()
 				js.flusherErr = err
@@ -201,7 +202,6 @@ func (e *Encoder) jobFlusher() {
 				}
 				return
 			}
-			e.state.nWritten += int64(len(job.output))
 		}
 		js.putOutputBuf(job.output)
 		job.prefix, job.input, job.output = nil, nil, nil
@@ -349,7 +349,7 @@ func (e *Encoder) dispatchJob(final bool) error {
 		if final && len(filling) > 0 && len(filling) <= e.o.blockSize {
 			s.current = e.encodeAll(s.encoder, filling, s.current[:0])
 			var n2 int
-			n2, s.err = s.w.Write(s.current)
+			n2, s.err = e.writeOutput(s.current)
 			if s.err != nil {
 				return s.err
 			}
@@ -379,7 +379,7 @@ func (e *Encoder) dispatchJob(final bool) error {
 		}
 		dst := fh.appendTo(tmp[:0])
 		var n2 int
-		n2, s.err = s.w.Write(dst)
+		n2, s.err = e.writeOutput(dst)
 		if s.err != nil {
 			return s.err
 		}
