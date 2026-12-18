@@ -330,18 +330,26 @@ func (f *decompressor) huffmanFast() {
 		}
 	}
 
+	const (
+		fastGoInputSlack = 8
+		// Minimum unread bytes to enter assembly; below fastInputSlack+16, asm runs
+		// too few iterations to amortize ctx setup before returning fastMoreInput.
+		fastAsmMinInput = fastInputSlack + 16
+	)
 	fb, fnb := f.b, f.nb
 	canFast := true
 
 	for wrPos < limit {
-		// Upgrade to decodeFast once fnb <= 7 (upper bits of fb zeroed) and
-		// >= fastInputSlack bytes remain in pbuf[pos:] so decodeFast's 64-bit loads
-		// stay in bounds. If decodeFast returns fastMoreInput without refilling
-		// pbuf, clear canFast until refillBuf supplies a fresh slice.
-		if canFast && fnb <= 7 && pos+fastInputSlack <= len(pbuf) {
+		// Upgrade to the register-buffered fast loop once fnb <= 7 (upper bits of fb
+		// zeroed) and >= fastGoInputSlack bytes remain in pbuf[pos:]. When asm returns
+		// fastMoreInput with [fastGoInputSlack, fastAsmMinInput) bytes left, run
+		// decodeFastGo once on the remainder before falling back to the byte-wise tail.
+		if canFast && fnb <= 7 && pos+fastGoInputSlack <= len(pbuf) {
 			for {
 				var status fastStatus
-				if decodeFastAsmEnabled {
+				usedAsm := false
+				if decodeFastAsmEnabled && pos+fastAsmMinInput <= len(pbuf) {
+					usedAsm = true
 					pos, fb, fnb, wrPos, status = decodeFast(pbuf, pos, fb, fnb, hist, wrPos, limit, litTab, distTab)
 				} else {
 					pos, fb, fnb, wrPos, status = decodeFastGo(pbuf, pos, fb, fnb, hist, wrPos, limit, litTab, distTab)
@@ -374,8 +382,8 @@ func (f *decompressor) huffmanFast() {
 					return
 				}
 
-				// fastMoreInput: approaching end of pbuf (< fastInputSlack bytes left).
-				// For bytes.Reader / strings.Reader, refill inBuf directly to stay in decodeFast.
+				// fastMoreInput: approaching end of pbuf.
+				// For bytes.Reader / strings.Reader, refill inBuf directly to stay in the fast loop.
 				if seekable && readErr == nil && pos > 0 {
 					if f.inBuf == nil {
 						f.inBuf = new([4096]byte)
@@ -386,9 +394,11 @@ func (f *decompressor) huffmanFast() {
 					n, readErr = f.r.Read(f.inBuf[rem:])
 					pbuf = f.inBuf[:rem+n]
 					pos = 0
-					if len(pbuf) >= fastInputSlack {
+					if len(pbuf) >= fastGoInputSlack {
 						continue
 					}
+				} else if usedAsm && pos+fastGoInputSlack <= len(pbuf) && pos+fastAsmMinInput > len(pbuf) {
+					continue
 				}
 				canFast = false
 				break

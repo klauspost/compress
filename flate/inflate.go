@@ -432,9 +432,9 @@ func buildPrecodeTable(tab *[128]uint16, codebits *[numCodes]uint8) (minLen int,
 	return minLen, true
 }
 
-// Reader is the actual read interface needed by NewReader.
-// If the passed in io.Reader does not also have ReadByte,
-// the NewReader will introduce its own buffering.
+// Reader is the read interface used by NewReader. An io.Reader without
+// ReadByte is wrapped in a bufio.Reader. See NewReader for which readers
+// decode fastest.
 type Reader interface {
 	io.Reader
 	io.ByteReader
@@ -1243,8 +1243,15 @@ func NewReaderOpts(r io.Reader, opts ...ReaderOpt) io.ReadCloser {
 
 // NewReader returns a new ReadCloser that can be used
 // to read the uncompressed version of r.
-// If r does not also implement io.ByteReader,
-// the decompressor may read more data than necessary from r.
+//
+// *bytes.Buffer, *bytes.Reader, *strings.Reader and *bufio.Reader are
+// decoded fastest, and their read position ends right after the
+// compressed data. Other io.ByteReaders are read one byte at a time,
+// which is much slower. Other io.Readers are wrapped in a bufio.Reader,
+// which may read more data than necessary from r. To keep data after
+// the stream readable, wrap r in a bufio.Reader yourself and continue
+// reading from that.
+//
 // It is the caller's responsibility to call Close on the ReadCloser
 // when finished reading.
 //

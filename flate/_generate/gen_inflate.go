@@ -346,7 +346,7 @@ func genDecodeFast(name string, bmi2 bool) {
 	}
 
 	// Refill #3 is observationally invariant under _exit (preserves inPtr - fnb>>3
-	// and low fnb&7 bits) and strictly in-bounds (inPtr <= len(pbuf)-9), so we can
+	// and low fnb&7 bits) and strictly in-bounds (inPtr <= len(pbuf)-12), so we can
 	// start it and the next litTab L1 load before src validation and match copy.
 	emitRefill()
 	emitLoadLit(entry)

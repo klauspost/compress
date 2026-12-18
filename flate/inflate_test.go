@@ -1787,4 +1787,113 @@ func TestDecodeFastAsm(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("small_chunks", func(t *testing.T) {
+		chunks := []int{16, 24, 32, 39, 40, 64}
+		raw := make([]byte, 64<<10)
+		for i := range raw {
+			switch {
+			case i%256 < 8:
+				raw[i] = byte('a' + (i/8)%26)
+			case i%256 < 128 && i >= 64:
+				raw[i] = raw[i-(1+i%63)]
+			default:
+				raw[i] = byte((i*41 + i/17) ^ (i >> 4))
+			}
+		}
+		compress := func(lvl, step int) []byte {
+			var buf bytes.Buffer
+			w, _ := NewWriter(&buf, lvl)
+			for off := 0; off < len(raw); off += step {
+				w.Write(raw[off:min(off+step, len(raw))])
+				if step < len(raw) {
+					w.Flush()
+				}
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			return buf.Bytes()
+		}
+		streams := [][]byte{
+			compress(BestSpeed, len(raw)),
+			compress(DefaultCompression, len(raw)),
+			compress(HuffmanOnly, len(raw)),
+			compress(DefaultCompression, 256),
+		}
+		fixedPrefix := func(n int) (b testBitBuf, want []byte) {
+			b.write(3, 3) // BFINAL=1, BTYPE=01 (fixed)
+			want = make([]byte, n)
+			for i := range want {
+				want[i] = byte('a' + i%26)
+				encodeFixedSym(&b, int(want[i]))
+			}
+			return b, want
+		}
+		// Corrupt streams landing lit286, dist30, and oobdist in direct/remainder decodeFastGo.
+		var corrupt [][]byte
+		var corruptWant []error
+		for _, emit := range []func(*testBitBuf){
+			func(b *testBitBuf) { encodeFixedSym(b, 286) },
+			func(b *testBitBuf) { encodeFixedSym(b, 257); encodeFixedDist(b, 30) },
+			func(b *testBitBuf) { encodeFixedSym(b, 257); encodeFixedDist(b, 29); b.write(0, 13) },
+		} {
+			b, _ := fixedPrefix(36)
+			emit(&b)
+			data := b.finish(12)
+			_, err := io.ReadAll(NewReader(struct{ Reader }{bytes.NewReader(data)}))
+			if _, ok := err.(CorruptInputError); !ok {
+				t.Fatalf("corrupt generic err=%v, want CorruptInputError", err)
+			}
+			corrupt, corruptWant = append(corrupt, data), append(corruptWant, err)
+		}
+
+		runDecodeFastVariants(t, func(t *testing.T) {
+			for i, comp := range streams {
+				for _, ch := range chunks {
+					got, err := io.ReadAll(NewReader(&smallChunkReader{data: comp, chunk: ch}))
+					if err != nil || !bytes.Equal(got, raw) {
+						t.Fatalf("stream[%d] chunk=%d: err=%v len=%d/%d", i, ch, err, len(got), len(raw))
+					}
+				}
+			}
+			// 39/40 lits leave 39B/40B after 2B header+peek (fastAsmMinInput-1 / fastAsmMinInput at EOF).
+			for _, nLit := range []int{39, 40} {
+				b, want := fixedPrefix(nLit)
+				encodeFixedSym(&b, 256)
+				comp := b.finish(0)
+				for _, r := range []io.Reader{bytes.NewReader(comp), strings.NewReader(string(comp))} {
+					if got, err := io.ReadAll(NewReader(r)); err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("fixed %dB %T: err=%v len=%d/%d", len(comp), r, err, len(got), len(want))
+					}
+				}
+			}
+			for i, data := range corrupt {
+				readers := []io.Reader{bytes.NewReader(data), strings.NewReader(string(data))}
+				for _, ch := range append(chunks, len(data)) {
+					readers = append(readers, &smallChunkReader{data: data, chunk: ch})
+				}
+				for _, r := range readers {
+					if _, err := io.ReadAll(NewReader(r)); err != corruptWant[i] {
+						t.Fatalf("corrupt[%d] %T: err=%v, want %v", i, r, err, corruptWant[i])
+					}
+				}
+			}
+		})
+	})
+}
+
+// smallChunkReader caps Read to chunk bytes and omits io.ByteReader, forcing bufio.Reader.
+type smallChunkReader struct {
+	data  []byte
+	chunk int
+}
+
+func (r *smallChunkReader) Read(p []byte) (int, error) {
+	if len(r.data) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p[:min(len(p), r.chunk)], r.data)
+	r.data = r.data[n:]
+	return n, nil
 }

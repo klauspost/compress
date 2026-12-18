@@ -68,7 +68,8 @@ type Resetter interface {
 // NewReader creates a new ReadCloser.
 // Reads from the returned ReadCloser read and decompress data from r.
 // If r does not implement [io.ByteReader], the decompressor may read more
-// data than necessary from r.
+// data than necessary from r. See [flate.NewReader] for which readers
+// decode fastest.
 // It is the caller's responsibility to call Close on the ReadCloser when done.
 //
 // The [io.ReadCloser] returned by NewReader also implements [Resetter].
