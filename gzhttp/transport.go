@@ -172,14 +172,21 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := resp.Body.(io.Writer); ok {
 		return resp, nil
 	}
+	// Preserve the NoBody sentinel so chained transports never decode a bodyless response.
 	rest, outer := splitResponseCodings(resp.Header.Values(contentEncoding))
 	switch {
 	case (decompress || g.withGzip) && asciiEqualFold(outer, "gzip"):
-		resp.Body = &gzipReader{body: resp.Body}
+		if resp.Body != http.NoBody {
+			resp.Body = &gzipReader{body: resp.Body}
+		}
 	case (decompress || g.withZstd) && asciiEqualFold(outer, "zstd"):
-		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
+		if resp.Body != http.NoBody {
+			resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
+		}
 	case g.brotliDecoder != nil && asciiEqualFold(outer, "br"):
-		resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
+		if resp.Body != http.NoBody {
+			resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
+		}
 	default:
 		return resp, nil
 	}

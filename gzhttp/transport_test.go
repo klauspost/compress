@@ -156,6 +156,37 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 	}
 }
 
+func TestTransportStackedNoBody(t *testing.T) {
+	for _, outer := range []string{"gzip", "zstd", "br"} {
+		t.Run(outer, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Encoding", "br, "+outer)
+				w.WriteHeader(http.StatusNotModified)
+			}))
+			defer server.Close()
+
+			br := TransportBrotliDecoder(func(io.Reader) (io.ReadCloser, error) {
+				return nil, errors.New("unexpected brotli decoder for an empty response")
+			})
+			inner := Transport(http.DefaultTransport, TransportAlwaysDecompress(true), br)
+			client := http.Client{Transport: Transport(inner, br)}
+			resp, err := client.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if _, err := resp.Body.Read(make([]byte, 1)); err != io.EOF {
+				t.Fatalf("read body: got %v, want EOF", err)
+			}
+			if resp.Body != http.NoBody {
+				t.Errorf("expected http.NoBody, got %T", resp.Body)
+			}
+			assertEqual(t, "", resp.Header.Get("Content-Encoding"))
+			assertEqual(t, true, resp.Uncompressed)
+		})
+	}
+}
+
 func TestTransportForced(t *testing.T) {
 	raw, err := os.ReadFile("testdata/benchmark.json")
 	if err != nil {
