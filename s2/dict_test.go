@@ -15,10 +15,12 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/internal/fuzz"
+	"github.com/klauspost/compress/internal/guard"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -464,27 +466,25 @@ func FuzzDictBlocks(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	dict := NewDict(dictBytes)
+	// Read-only, with the 16 bytes of slack NewDict needs to keep it rather
+	// than copy it, so reads past that fault.
+	dict := NewDict(guard.Input(f, append(dictBytes, make([]byte, 16)...))[:len(dictBytes)])
 	if dict == nil {
 		f.Fatal("invalid dict")
 	}
+	// The input (read-only) and outputs end at guard pages, mapped once and
+	// reused across execs, so out-of-bounds accesses fault.
+	gIn, gComp, gDec := guard.ForTest(f, maxSize), guard.ForTest(f, MaxEncodedLen(maxSize)), guard.ForTest(f, maxSize)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > maxSize {
 			return
 		}
-
-		writeDst := make([]byte, MaxEncodedLen(len(data)), MaxEncodedLen(len(data))+4)
-		writeDst = append(writeDst, 1, 2, 3, 4)
-		defer func() {
-			got := writeDst[MaxEncodedLen(len(data)):]
-			want := []byte{1, 2, 3, 4}
-			if !bytes.Equal(got, want) {
-				t.Fatalf("want %v, got %v - dest modified outside cap", want, got)
-			}
-		}()
-		compDst := writeDst[:MaxEncodedLen(len(data)):MaxEncodedLen(len(data))] // Hard cap
-		decDst := make([]byte, len(data))
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		data = gIn.ReadOnlyCopy(data, true)
+		// Filled, so bytes left unwritten don't keep the last exec's output.
+		compDst := gComp.Filled(MaxEncodedLen(len(data)), 0xaa) // Hard cap
+		decDst := gDec.Filled(len(data), 0x55)
 		comp := dict.Encode(compDst, data)
 		decoded, err := dict.Decode(decDst, comp)
 		if err != nil {
