@@ -144,7 +144,12 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		// anyway. See https://golang.org/issue/8923
 		requestedComp = len(g.acceptEncoding) > 0
 		req = req.Clone(req.Context())
-		req.Header.Set("Accept-Encoding", g.acceptEncoding)
+		if requestedComp {
+			req.Header.Set("Accept-Encoding", g.acceptEncoding)
+		} else {
+			// An empty value lets net/http request and decode gzip on its own.
+			req.Header.Set("Accept-Encoding", "identity")
+		}
 	}
 
 	resp, err := g.parent.RoundTrip(req)

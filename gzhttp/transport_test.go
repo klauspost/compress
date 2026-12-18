@@ -95,6 +95,7 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 
 	tr := Transport(http.DefaultTransport)
 	noZstd := Transport(http.DefaultTransport, TransportEnableZstd(false))
+	noEncodings := Transport(http.DefaultTransport, TransportEnableZstd(false), TransportEnableGzip(false))
 	// The outer transport has already set Accept-Encoding on the request.
 	chain := Transport(Transport(http.DefaultTransport, TransportAlwaysDecompress(true)))
 	for _, tt := range []struct {
@@ -113,6 +114,8 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 		{"trailing empty", tr, []string{"gzip", "zstd, "}, gzZstd, gz, []string{"gzip"}},
 		{"empty between", tr, []string{"gzip, \t,", "gzip, zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
 		{"disabled", noZstd, []string{"gzip", "zstd"}, gzZstd, gzZstd, []string{"gzip", "zstd"}},
+		{"no encodings", noEncodings, []string{"gzip", "gzip"}, gzGz, gzGz, []string{"gzip", "gzip"}},
+		{"no encodings over limit", noEncodings, []string{"gzip", "gzip, gzip, gzip, gzip, zstd"}, gz5Zstd, gz5Zstd, []string{"gzip", "gzip, gzip, gzip, gzip, zstd"}},
 		{"chained", chain, []string{"gzip", "zstd"}, gzZstd, plain, nil},
 		{"five codings", tr, []string{"gzip, gzip, gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz4, []string{"gzip, gzip, gzip, gzip"}},
 		{"five with empty", chain, []string{"gzip, gzip, , gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz3, []string{"gzip, gzip, gzip"}},
