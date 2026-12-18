@@ -1,4 +1,4 @@
-//go:build !windows && !linux && !darwin
+//go:build !linux && !darwin && (!windows || nounsafe)
 
 package guard
 

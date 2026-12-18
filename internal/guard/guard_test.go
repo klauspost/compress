@@ -1,6 +1,9 @@
+//go:build !nounsafe
+
 package guard
 
 import (
+	"os"
 	"runtime/debug"
 	"testing"
 	"unsafe"
@@ -42,7 +45,8 @@ func TestReadOnly(t *testing.T) {
 		t.Skip("page guards unsupported")
 	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
-	g, err := New(10000)
+	// Whole pages: a copy at one end must leave a writable page at the other.
+	g, err := New(3 * os.Getpagesize())
 	if err != nil {
 		t.Fatal(err)
 	}
