@@ -4353,7 +4353,7 @@ func TestDecodeFramesConcurrently(t *testing.T) {
 	}{
 		{name: "unknown dictionary", sent: dictFrame, want: ErrUnknownDictionary},
 		{name: "unknown dictionary, header only", sent: dictFrame[:dictHeader.HeaderSize], want: ErrUnknownDictionary},
-		{name: "reserved descriptor bit", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 1 << 3}},
+		{name: "reserved descriptor bit", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 1 << 3}, want: ErrReservedFrameHeaderBit},
 		{name: "oversized RLE block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeRLE, 200<<10))},
 		{name: "one-byte compressed block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeCompressed, 1))},
 	} {
@@ -4639,5 +4639,29 @@ func TestDecoderShortTableDescription(t *testing.T) {
 	}
 	if got, err = io.ReadAll(dec); err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("stream: %v, got %q", err, got)
+	}
+}
+
+func TestDecoderReservedFrameHeaderBit(t *testing.T) {
+	frame := append([]byte(frameMagic), 1<<3)
+	var h Header
+	if err := h.Decode(frame); !errors.Is(err, ErrReservedFrameHeaderBit) {
+		t.Errorf("Header.Decode: got %v, want %v", err, ErrReservedFrameHeaderBit)
+	}
+	for _, concurrency := range []int{1, 4} {
+		dec, err := NewReader(nil, WithDecoderConcurrency(concurrency))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dec.DecodeAll(frame, nil); !errors.Is(err, ErrReservedFrameHeaderBit) {
+			t.Errorf("concurrency %d: DecodeAll: got %v, want %v", concurrency, err, ErrReservedFrameHeaderBit)
+		}
+		if err := dec.Reset(bytes.NewReader(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(dec); !errors.Is(err, ErrReservedFrameHeaderBit) {
+			t.Errorf("concurrency %d: Read: got %v, want %v", concurrency, err, ErrReservedFrameHeaderBit)
+		}
+		dec.Close()
 	}
 }

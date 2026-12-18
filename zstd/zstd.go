@@ -44,6 +44,10 @@ var (
 	// Typically this indicates wrong or corrupted input.
 	ErrReservedBlockType = errors.New("invalid input: reserved block type encountered")
 
+	// ErrReservedFrameHeaderBit is returned when a frame header has the reserved bit set.
+	// Typically this indicates wrong or corrupted input.
+	ErrReservedFrameHeaderBit = errors.New("reserved bit set on frame header")
+
 	// ErrCompressedSizeTooBig is returned when a block is bigger than allowed.
 	// Typically this indicates wrong or corrupted input.
 	ErrCompressedSizeTooBig = errors.New("invalid input: compressed size too big")
