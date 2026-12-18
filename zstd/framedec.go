@@ -7,7 +7,6 @@ package zstd
 import (
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"io"
 
 	"github.com/klauspost/compress/zstd/internal/xxhash"
@@ -135,7 +134,7 @@ func (d *frameDec) reset(br byteBuffer) error {
 	d.SingleSegment = fhd&(1<<5) != 0
 
 	if fhd&(1<<3) != 0 {
-		return errors.New("reserved bit set on frame header")
+		return ErrReservedFrameHeaderBit
 	}
 
 	// Read Window_Descriptor
