@@ -89,6 +89,9 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 	gz := gzipStrLevel(plain, gzip.BestSpeed)
 	gzZstd := zstdEncode(t, gz)
 	gzGz := gzipStrLevel(gz, gzip.BestSpeed)
+	gz3 := gzipStrLevel(gzGz, gzip.BestSpeed)
+	gz4 := gzipStrLevel(gz3, gzip.BestSpeed)
+	gz5Zstd := zstdEncode(t, gzipStrLevel(gz4, gzip.BestSpeed))
 
 	tr := Transport(http.DefaultTransport)
 	noZstd := Transport(http.DefaultTransport, TransportEnableZstd(false))
@@ -111,6 +114,9 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 		{"empty between", tr, []string{"gzip, \t,", "gzip, zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
 		{"disabled", noZstd, []string{"gzip", "zstd"}, gzZstd, gzZstd, []string{"gzip", "zstd"}},
 		{"chained", chain, []string{"gzip", "zstd"}, gzZstd, plain, nil},
+		{"five codings", tr, []string{"gzip, gzip, gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz4, []string{"gzip, gzip, gzip, gzip"}},
+		{"five with empty", chain, []string{"gzip, gzip, , gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz3, []string{"gzip, gzip, gzip"}},
+		{"six codings", chain, []string{"gzip, gzip, gzip", "gzip, gzip, zstd"}, gz5Zstd, gz5Zstd, []string{"gzip, gzip, gzip", "gzip, gzip, zstd"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			length := strconv.Itoa(len(tt.wire))
@@ -135,7 +141,7 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 			}
 			assertEqual(t, tt.wantBody, body)
 			assertEqual(t, tt.wantCodings, resp.Header.Values("Content-Encoding"))
-			if tt.transport == noZstd {
+			if bytes.Equal(tt.wire, tt.wantBody) {
 				assertEqual(t, length, resp.Header.Get("Content-Length"))
 				assertEqual(t, int64(len(tt.wire)), resp.ContentLength)
 			} else {

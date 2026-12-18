@@ -19,6 +19,7 @@ import (
 // Transport will wrap an HTTP transport with a custom handler
 // that will request gzip and automatically decompress it.
 // For stacked content codings, each Transport decodes only the outermost layer.
+// Responses with more than five codings are passed through unchanged.
 // Using this is significantly faster than using the default transport.
 func Transport(parent http.RoundTripper, opts ...transportOption) http.RoundTripper {
 	g := gzRoundtripper{parent: parent, withZstd: true, withGzip: true}
@@ -188,17 +189,24 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// maxCodings limits the number of decoders chained Transports can stack.
+const maxCodings = 5
+
 // Codings are listed in application order. Ignore empty list elements across
-// field lines (RFC 9110, sections 8.4 and 5.6.1.2).
+// field lines (RFC 9110, sections 8.4 and 5.6.1.2). Above maxCodings, return
+// no outer coding so every Transport leaves the response untouched.
 func splitResponseCodings(lines []string) (rest, outer string) {
 	var earlier []string
 	for _, line := range lines {
 		for coding := range strings.SplitSeq(line, ",") {
-			coding = strings.Trim(coding, " \t")
+			coding = strings.TrimSpace(coding)
 			if coding == "" {
 				continue
 			}
 			if outer != "" {
+				if len(earlier) == maxCodings-1 {
+					return "", ""
+				}
 				earlier = append(earlier, outer)
 			}
 			outer = coding
