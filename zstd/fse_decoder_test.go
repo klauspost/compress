@@ -21,3 +21,21 @@ func TestReadNCountLongZeroRun(t *testing.T) {
 		}
 	}
 }
+
+// A table description can start with fewer than 4 bytes left in a block.
+// libzstd reads it from a zero-padded copy, which must not need the padding.
+func TestReadNCountShort(t *testing.T) {
+	for _, in := range [][]byte{
+		{0x70, 0x3e, 0x4d}, // From the ultra frame: a match length table, then its bitstream.
+		{0xa0, 0x01, 0x00}, // Cut short, only the padding check rejects it.
+	} {
+		var s fseDecoder
+		br := byteReader{b: in}
+		if err := s.readNCount(&br, tableMatchLengths); err != nil {
+			t.Fatalf("% x: %v", in, err)
+		}
+		if err := s.readNCount(&byteReader{b: in[:br.off-1]}, tableMatchLengths); err == nil {
+			t.Errorf("% x: description of %d bytes read from %d", in, br.off, br.off-1)
+		}
+	}
+}
