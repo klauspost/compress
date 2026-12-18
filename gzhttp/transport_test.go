@@ -106,6 +106,9 @@ func TestTransportStackedContentEncoding(t *testing.T) {
 		{"split", tr, []string{"gzip", "zstd"}, gzZstd, gz, []string{"gzip"}},
 		{"repeated", tr, []string{"gzip", "gzip"}, gzGz, gz, []string{"gzip"}},
 		{"mixed", tr, []string{"gzip", "gzip, Zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
+		{"leading empty", tr, []string{",,gzip"}, gz, plain, nil},
+		{"trailing empty", tr, []string{"gzip", "zstd, "}, gzZstd, gz, []string{"gzip"}},
+		{"empty between", tr, []string{"gzip, \t,", "gzip, zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
 		{"disabled", noZstd, []string{"gzip", "zstd"}, gzZstd, gzZstd, []string{"gzip", "zstd"}},
 		{"chained", chain, []string{"gzip", "zstd"}, gzZstd, plain, nil},
 	} {

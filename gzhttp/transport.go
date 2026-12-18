@@ -166,9 +166,7 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := resp.Body.(io.Writer); ok {
 		return resp, nil
 	}
-	// Content codings are listed in the order they were applied (RFC 9110, 8.4).
-	rest, outer := splitOuterCoding(strings.Join(resp.Header.Values(contentEncoding), ", "))
-	outer = strings.TrimSpace(outer)
+	rest, outer := splitResponseCodings(resp.Header.Values(contentEncoding))
 	switch {
 	case (decompress || g.withGzip) && asciiEqualFold(outer, "gzip"):
 		resp.Body = &gzipReader{body: resp.Body}
@@ -188,6 +186,25 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp.ContentLength = -1
 	resp.Uncompressed = rest == ""
 	return resp, nil
+}
+
+// Codings are listed in application order. Ignore empty list elements across
+// field lines (RFC 9110, sections 8.4 and 5.6.1.2).
+func splitResponseCodings(lines []string) (rest, outer string) {
+	var earlier []string
+	for _, line := range lines {
+		for coding := range strings.SplitSeq(line, ",") {
+			coding = strings.Trim(coding, " \t")
+			if coding == "" {
+				continue
+			}
+			if outer != "" {
+				earlier = append(earlier, outer)
+			}
+			outer = coding
+		}
+	}
+	return strings.Join(earlier, ", "), outer
 }
 
 var errReadOnClosedBody = errors.New("gzhttp: read on closed body")
