@@ -198,7 +198,7 @@ func FuzzDecodeBlock(f *testing.F) {
 	// The capped decode reads a read-only copy of the input and writes an
 	// output, both against guard pages, so out-of-bounds accesses fault.
 	maxIn := MaxEncodedLen(8 << 20)
-	gIn, gDst := guard.ForTest(f, maxIn), guard.ForTest(f, MaxBlockSize)
+	gIn, gDst := guard.ForTest(f, maxIn), guard.ForTest(f, 8<<20)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if t.Failed() {

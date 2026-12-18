@@ -16,7 +16,7 @@ func TestFault(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Free()
-	for _, n := range []int{1, 100, 10000} {
+	for _, n := range []int{0, 1, 100, 10000} {
 		for _, atEnd := range []bool{false, true} {
 			b := g.Slice(n, atEnd)
 			if len(b) != n || cap(b) != n {

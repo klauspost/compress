@@ -4,6 +4,7 @@ package guard
 import (
 	"os"
 	"testing"
+	"unsafe"
 )
 
 // Buffer is memory between two inaccessible pages.
@@ -50,6 +51,10 @@ func Input(tb testing.TB, b []byte) []byte {
 // else against the one before them.
 func (g *Buffer) Slice(n int, atEnd bool) []byte {
 	if atEnd {
+		if n == 0 && supported {
+			// Slicing to zero capacity keeps the body's address; point at the guard page.
+			return unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(g.b)), len(g.b))), 0)
+		}
 		return g.b[len(g.b)-n : len(g.b) : len(g.b)]
 	}
 	return g.b[:n:n]
