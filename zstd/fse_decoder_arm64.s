@@ -103,14 +103,12 @@ build_table_main_table:
 	MOVH  R1, (R3)(R8<<1)
 	CLZ   R9, R10
 	EOR   $63, R10, R10
-	MOVD  R2, R1
-	SUB   R10, R1, R1
+	SUB   R10, R2, R1
 	LSL   R1, R9, R9
 	SUB   R0, R9, R9
 	MOVD  (R6)(R8<<3), R8
 	ORR   R1, R8, R8
-	MOVD  R9, R1
-	AND   $0x0000ffff, R1, R1
+	AND   $0x0000ffff, R9, R1
 	LSL   $0x10, R1, R1
 	ORR   R1, R8, R8
 	MOVD  R8, (R5)(R7<<3)
