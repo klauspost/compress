@@ -12,6 +12,7 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -534,6 +535,26 @@ func (w *Writer) Copy(f *File) error {
 	// Copy the FileHeader so w doesn't store a pointer to the data
 	// of f's entire archive. See golang/go#65499.
 	fh := f.FileHeader
+	if !f.zip64 {
+		// Close may append a Zip64 field. Don't write into the source.
+		fh.Extra = slices.Clip(fh.Extra)
+	} else {
+		// The source Zip64 field may contain the old header offset.
+		// Copy other fields and let the writer rebuild Zip64 as needed.
+		fh.Extra = make([]byte, 0, len(f.Extra))
+		extra := f.Extra
+		for len(extra) >= 4 {
+			n := 4 + int(binary.LittleEndian.Uint16(extra[2:]))
+			if n > len(extra) {
+				break
+			}
+			if binary.LittleEndian.Uint16(extra) != zip64ExtraID {
+				fh.Extra = append(fh.Extra, extra[:n]...)
+			}
+			extra = extra[n:]
+		}
+		fh.Extra = append(fh.Extra, extra...)
+	}
 	fw, err := w.CreateRaw(&fh)
 	if err != nil {
 		return err

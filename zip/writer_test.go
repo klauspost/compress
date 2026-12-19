@@ -463,6 +463,52 @@ func TestWriterCopy(t *testing.T) {
 	}
 }
 
+func TestWriterCopyZip64Offset(t *testing.T) {
+	wt := writeTests[0]
+	write := func(offset int64, src *File) *File {
+		t.Helper()
+		var buf sparseBuffer
+		buf.f.Size = offset
+		w := NewWriter(&buf)
+		w.SetOffset(offset)
+		if src == nil {
+			testCreate(t, w, &wt)
+		} else if err := w.Copy(src); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		r, err := NewReader(&buf.f, buf.f.Size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.File[0]
+	}
+
+	// Both offsets need Zip64, but the destination must use its own.
+	src := write(1<<32, nil)
+	extra := []byte{0xfe, 0xca, 1, 0, 42}
+	src.Extra = append(src.Extra, extra...)
+	dst := write(1<<32+1024, src)
+	testReadFile(t, dst, &wt)
+
+	// Copying into a small archive should leave only unrelated fields.
+	small := write(0, src)
+	if !bytes.Equal(small.Extra, extra) {
+		t.Errorf("copied extra fields = %x, want %x", small.Extra, extra)
+	}
+
+	// Adding Zip64 must not overwrite data after the source's Extra.
+	const comment = "a comment after the extra fields"
+	data := append(small.Extra, comment...)
+	small.Extra = data[:len(small.Extra)]
+	write(1<<32, small)
+	if string(data[len(small.Extra):]) != comment {
+		t.Error("Copy overwrote data after Extra")
+	}
+}
+
 func TestWriterCopySameFileTwice(t *testing.T) {
 	buf := new(bytes.Buffer)
 	w := NewWriter(buf)
