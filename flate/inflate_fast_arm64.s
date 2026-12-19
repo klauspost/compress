@@ -276,8 +276,7 @@ decodeFast_bmi2_match_dist_2to7:
 	AND   $0x000000ff, R14, R14
 	ADD   R11, R1, R11
 	ADD   $8, R1, R1
-	MOVD  R1, R13
-	SUB   R14, R13, R13
+	SUB   R14, R1, R13
 	JMP   decodeFast_bmi2_copy8_loop
 
 decodeFast_bmi2_lit_exceptional:
