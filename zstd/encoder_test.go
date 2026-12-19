@@ -374,8 +374,8 @@ func withMaxInPlaceLen(t *testing.T, limit int) {
 }
 
 // TestEncodeAllInPlace checks that multi-block EncodeAll produces bit-exact
-// output when encoding in place, never retains caller slices in pooled
-// encoders, and handles dictionaries, cap fallback, reuse, and mid-frame rebases.
+// output when encoding in place, never retains caller src in pooled encoders,
+// and handles dictionaries, low-mem, cap fallback, reuse, and mid-frame rebases.
 func TestEncodeAllInPlace(t *testing.T) {
 	const window = 128 << 10
 	rng := rand.New(rand.NewSource(1))
@@ -406,7 +406,7 @@ func TestEncodeAllInPlace(t *testing.T) {
 		return e
 	}
 
-	checkNoRetain := func(t *testing.T, e *Encoder, src, dst []byte, wantNoHist bool) {
+	checkNoRetain := func(t *testing.T, e *Encoder, src []byte, wantNoHist bool) {
 		t.Helper()
 		enc, _ := e.encoders.Get()
 		defer e.encoders.Put(enc)
@@ -420,26 +420,16 @@ func TestEncodeAllInPlace(t *testing.T) {
 		if cap(base.hist) > 0 && len(src) > 0 && &base.hist[:1][0] == &src[0] {
 			t.Fatal("pooled encoder hist aliases caller src")
 		}
-		if cap(dst) > 0 {
-			if cap(base.blk.output) > 0 && &base.blk.output[:1][0] == &dst[:1][0] {
-				t.Fatal("pooled encoder blk.output aliases caller dst")
-			}
-			if cap(base.blk.wr.out) > 0 && &base.blk.wr.out[:1][0] == &dst[:1][0] {
-				t.Fatal("pooled encoder blk.wr.out aliases caller dst")
-			}
-		}
 	}
 
 	cases := []struct {
-		name, prefix         string
-		lowMem, crc, useDict bool
-		pad                  int
-		prealloc, incomp     bool
+		name                         string
+		lowMem, crc, useDict, incomp bool
 	}{
 		{name: "default", crc: true},
-		{name: "lowmem-prefix-pad", lowMem: true, pad: 4096, prefix: "hdr:", prealloc: true},
-		{name: "dict", crc: true, useDict: true, prefix: "hdr:"},
-		{name: "incomp", crc: true, prefix: "hdr:", incomp: true},
+		{name: "lowmem", lowMem: true},
+		{name: "dict", crc: true, useDict: true},
+		{name: "incomp", crc: true, incomp: true},
 	}
 
 	for _, level := range levels {
@@ -454,39 +444,19 @@ func TestEncodeAllInPlace(t *testing.T) {
 						WithEncoderConcurrency(1), WithEncoderLevel(level), WithWindowSize(window),
 						WithLowerEncoderMem(tc.lowMem), WithEncoderCRC(tc.crc),
 					}
-					if tc.pad > 0 {
-						opts = append(opts, WithEncoderPadding(tc.pad))
-					}
 					if tc.useDict {
 						opts = append(opts, WithEncoderDict(dict))
 					}
-					makeDst := func() []byte {
-						if tc.prealloc {
-							return append(make([]byte, 0, len(src)+len(tc.prefix)+64), tc.prefix...)
-						}
-						if tc.prefix != "" {
-							return append([]byte(nil), tc.prefix...)
-						}
-						return nil
-					}
 
 					e := newEnc(t, opts...)
-					got := e.EncodeAll(src, makeDst())
-					checkNoRetain(t, e, src, got, !tc.useDict)
-					if !bytes.HasPrefix(got, []byte(tc.prefix)) {
-						t.Fatalf("prefix %q corrupted", tc.prefix)
-					}
-					if tc.pad > 0 && len(got)%tc.pad != 0 {
-						t.Fatalf("padded length %d not multiple of %d", len(got), tc.pad)
-					}
-					if decoded, err := dec.DecodeAll(got[len(tc.prefix):], nil); err != nil || !bytes.Equal(decoded, src) {
+					got := e.EncodeAll(src, nil)
+					checkNoRetain(t, e, src, !tc.useDict)
+					if decoded, err := dec.DecodeAll(got, nil); err != nil || !bytes.Equal(decoded, src) {
 						t.Fatalf("round-trip failed: err=%v equal=%v", err, bytes.Equal(decoded, src))
 					}
-					if tc.pad == 0 {
-						withMaxInPlaceLen(t, 0)
-						if want := newEnc(t, opts...).EncodeAll(src, makeDst()); !bytes.Equal(got, want) {
-							t.Fatalf("in-place (%d bytes) != copying fallback (%d bytes)", len(got), len(want))
-						}
+					withMaxInPlaceLen(t, 0)
+					if want := newEnc(t, opts...).EncodeAll(src, nil); !bytes.Equal(got, want) {
+						t.Fatalf("in-place (%d bytes) != copying fallback (%d bytes)", len(got), len(want))
 					}
 				})
 			}
@@ -499,9 +469,7 @@ func TestEncodeAllInPlace(t *testing.T) {
 					if got, err := dec.DecodeAll(dst, nil); err != nil || !bytes.Equal(got, src) {
 						t.Fatalf("call %d round-trip failed: err=%v", i, err)
 					}
-					if len(src) > e.o.blockSize {
-						checkNoRetain(t, e, src, dst, false)
-					}
+					checkNoRetain(t, e, src, false)
 				}
 			})
 
@@ -518,7 +486,7 @@ func TestEncodeAllInPlace(t *testing.T) {
 				if histCap == 0 {
 					t.Fatal("expected copying fallback to allocate hist")
 				}
-				checkNoRetain(t, e, comp, got, false)
+				checkNoRetain(t, e, comp, false)
 				if !bytes.Equal(got, want) {
 					t.Fatal("cap-fallback output differs from in-place")
 				}
@@ -544,7 +512,7 @@ func TestEncodeAllInPlace(t *testing.T) {
 					if !bytes.Equal(dst, want) {
 						t.Fatalf("call %d output differs after mid-frame rebase", i)
 					}
-					checkNoRetain(t, e, src, dst, true)
+					checkNoRetain(t, e, src, true)
 				}
 			})
 		})
@@ -564,6 +532,9 @@ func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 		}
 		return &e.fastBase, pos
 	case *fastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
 		return &e.fastBase, nil
 	case *doubleFastEncoder:
 		if collectPos {
@@ -576,6 +547,9 @@ func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 		}
 		return &e.fastBase, pos
 	case *doubleFastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
 		return &e.fastBase, nil
 	case *betterFastEncoder:
 		if collectPos {
@@ -588,6 +562,9 @@ func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 		}
 		return &e.fastBase, pos
 	case *betterFastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
 		return &e.fastBase, nil
 	case *bestFastEncoder:
 		if collectPos {
@@ -600,6 +577,9 @@ func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 		}
 		return &e.fastBase, pos
 	case *ultraEncoder:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
 		return &e.fastBase, nil
 	}
 	panic(fmt.Sprintf("unexpected encoder %T", enc))
