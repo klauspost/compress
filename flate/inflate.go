@@ -93,17 +93,17 @@ type Resetter interface {
 //
 // LitLen table (10-bit root + canonical per-prefix flat subtables;
 // max 1332 entries for 286 symbols, 1334 for 288 symbols):
-//   - Literal:  bit 31 = 1 | (sym << 16) | codeLen
-//   - Length:   bits 28..31 = 0 | (baseLen << 16) | ((codeLen+extra) << 8) | (extra << 4) | codeLen
+//   - Literal:  bit 31 = 1 | (sym << 16) | (codeLen << 8) | codeLen
+//   - Length:   bits 28..31 = 0 | (baseLen << 16) | (codeLen << 8) | (codeLen + extra)
 //   - Subtable: bit 30 = 1 | (subOffset << 16) | subMask
-//   - EOB:      bit 29 = 1 | codeLen
-//   - Invalid:  bit 28 = 1 | codeLen (0 for missing/empty, actual len for reserved syms 286..287)
+//   - EOB:      bit 29 = 1 | (codeLen << 8) | codeLen
+//   - Invalid:  bit 28 = 1 | (codeLen << 8) | codeLen (0 for missing/empty, actual len for reserved syms 286..287)
 //
 // Distance table (9-bit root + canonical per-prefix flat subtables;
 // max 592 entries for 30 symbols, 594 for 32 symbols):
-//   - Valid:    bits 30..31 = 0 | (baseDist << 15) | ((codeLen+extra) << 8) | (extra << 4) | codeLen
-//   - Subtable: bit 30 = 1 | (subOffset << 15) | subMask
-//   - Invalid:  bit 31 = 1 | codeLen (0 for missing/empty, actual len for reserved syms 30..31)
+//   - Valid:    bit 31 = 0 | (baseDist << 16) | (codeLen << 8) | (codeLen + extra)
+//   - Subtable: bits 30..31 = 11 | (subOffset << 16) | subMask
+//   - Invalid:  bits 30..31 = 10 | (codeLen << 8) | codeLen (0 for missing/empty, actual len for reserved syms 30..31)
 const (
 	litRootBits  = 10
 	litRootSize  = 1 << litRootBits
@@ -121,8 +121,9 @@ const (
 	litEntryInvalid     = 1 << 28
 	litEntryExceptional = litEntrySubtable | litEntryEOB | litEntryInvalid
 
-	distEntrySubtable = 1 << 30
-	distEntryInvalid  = 1 << 31
+	distEntrySubtableFlag = 1 << 30
+	distEntryInvalid      = 1 << 31
+	distEntrySubtable     = distEntryInvalid | distEntrySubtableFlag
 )
 
 type litTable struct {
@@ -145,28 +146,27 @@ type huffmanTables struct {
 }
 
 func makeLitEntry(sym, codeLen int) uint32 {
+	cl := uint32(codeLen)<<8 | uint32(codeLen)
 	if sym < 256 {
-		return litEntryLiteral | uint32(sym)<<16 | uint32(codeLen)
+		return litEntryLiteral | uint32(sym)<<16 | cl
 	}
 	if sym == 256 {
-		return litEntryEOB | uint32(codeLen)
+		return litEntryEOB | cl
 	}
 	if sym < maxNumLit {
 		idx := sym - 257
-		base := uint32(inflateLenBase[idx])
-		extra := uint32(lengthExtraBits[idx])
-		return base<<16 | (uint32(codeLen)+extra)<<8 | extra<<4 | uint32(codeLen)
+		return uint32(inflateLenBase[idx])<<16 | (cl + uint32(lengthExtraBits[idx]))
 	}
-	return litEntryInvalid | uint32(codeLen)
+	return litEntryInvalid | cl
 }
 
 func makeDistEntry(sym, codeLen int) uint32 {
 	if sym < maxNumDist {
 		base := uint32(distBase[sym])
 		extra := uint32(distExtraBits[sym])
-		return base<<15 | (uint32(codeLen)+extra)<<8 | extra<<4 | uint32(codeLen)
+		return base<<16 | uint32(codeLen)<<8 | (uint32(codeLen) + extra)
 	}
-	return distEntryInvalid | uint32(codeLen)
+	return distEntryInvalid | uint32(codeLen)<<8 | uint32(codeLen)
 }
 
 // initFlatTable builds a packed flat canonical Huffman decoding table into tab.
@@ -192,11 +192,9 @@ func initFlatTable(tab []uint32, lengths []uint8, rootBits int, isDist bool) (in
 	rootSize := 1 << uint(rootBits)
 	invalidEntry := uint32(litEntryInvalid)
 	subFlag := uint32(litEntrySubtable)
-	subShift := uint(16)
 	if isDist {
 		invalidEntry = distEntryInvalid
 		subFlag = distEntrySubtable
-		subShift = 15
 	}
 
 	if maxLen == 0 {
@@ -234,7 +232,7 @@ func initFlatTable(tab []uint32, lengths []uint8, rootBits int, isDist bool) (in
 		}
 		for i := 0; i < rootSize; i += 2 {
 			tab[i] = entry
-			tab[i+1] = invalidEntry | 1
+			tab[i+1] = invalidEntry | 1<<8 | 1
 		}
 		return minLen, true
 	}
@@ -323,7 +321,7 @@ func initFlatTable(tab []uint32, lengths []uint8, rootBits int, isDist bool) (in
 		nextFree += subSize
 
 		revPrefix := int(bits.Reverse16(uint16(prefix)) >> uint(16-rootBits))
-		tab[revPrefix] = subFlag | uint32(subOff)<<subShift | uint32(subSize-1)
+		tab[revPrefix] = subFlag | uint32(subOff)<<16 | uint32(subSize-1)
 
 		for {
 			sym := int(sorted[idx])
@@ -434,9 +432,9 @@ func buildPrecodeTable(tab *[128]uint16, codebits *[numCodes]uint8) (minLen int,
 	return minLen, true
 }
 
-// Reader is the actual read interface needed by NewReader.
-// If the passed in io.Reader does not also have ReadByte,
-// the NewReader will introduce its own buffering.
+// Reader is the read interface used by NewReader. An io.Reader without
+// ReadByte is wrapped in a bufio.Reader. See NewReader for which readers
+// decode fastest.
 type Reader interface {
 	io.Reader
 	io.ByteReader
@@ -572,7 +570,7 @@ func (f *decompressor) tryEmptyDynamic() bool {
 		entry = litTab[f.b&litRootMask]
 		if entry&litEntrySubtable != 0 {
 			sub := litTab[((entry>>16)&0xFFF)+(uint32(f.b>>litRootBits)&(entry&0xFF))]
-			totalCodeLen = litRootBits + uint(sub&0xF)
+			totalCodeLen = litRootBits + uint((sub>>8)&0xF)
 			if totalCodeLen <= f.nb {
 				entry = sub
 				break
@@ -580,7 +578,7 @@ func (f *decompressor) tryEmptyDynamic() bool {
 			need = totalCodeLen
 			continue
 		}
-		totalCodeLen = uint(entry & 0xF)
+		totalCodeLen = uint((entry >> 8) & 0xF)
 		if totalCodeLen <= f.nb {
 			if totalCodeLen == 0 {
 				f.err = CorruptInputError(f.roffset)
@@ -1245,8 +1243,15 @@ func NewReaderOpts(r io.Reader, opts ...ReaderOpt) io.ReadCloser {
 
 // NewReader returns a new ReadCloser that can be used
 // to read the uncompressed version of r.
-// If r does not also implement io.ByteReader,
-// the decompressor may read more data than necessary from r.
+//
+// *bytes.Buffer, *bytes.Reader, *strings.Reader and *bufio.Reader are
+// decoded fastest, and their read position ends right after the
+// compressed data. Other io.ByteReaders are read one byte at a time,
+// which is much slower. Other io.Readers are wrapped in a bufio.Reader,
+// which may read more data than necessary from r. To keep data after
+// the stream readable, wrap r in a bufio.Reader yourself and continue
+// reading from that.
+//
 // It is the caller's responsibility to call Close on the ReadCloser
 // when finished reading.
 //

@@ -6,12 +6,14 @@ package flate
 
 import "github.com/klauspost/compress/internal/le"
 
-// dictPad is the tail slack past limit so any single DEFLATE match (up to 258
-// bytes) plus wild 8-byte copy overshoot fits linearly without wrap-around:
-// wrPos <= limit-1, end <= limit+257, max store index <= end+6 <= limit+263 < limit+264.
+// dictPad is the tail slack past limit so any single hot-loop iteration
+// (at most 3 unrolled literals before a 258-byte DEFLATE match, since 4
+// literals immediately refill and check wrPos >= limit, plus up to 2x16B
+// wild-copy overshoot) fits linearly without wrap-around:
+// wrPos <= limit+2, match end <= limit+260, max store index <= limit+289 < limit+304.
 // For winSize=32768, fullSize = 2*winSize = 65536 (exact 64 KiB size class) and
-// limit = 65272.
-const dictPad = 264
+// limit = 65232.
+const dictPad = 304
 
 // shortDistStep[dist] is the smallest multiple of dist that is >= 8, used
 // after priming 8 bytes to continue an overlapping short-distance copy with
@@ -24,7 +26,7 @@ var shortDistStep = [8]int{0, 8, 8, 9, 8, 10, 12, 14}
 //   - hist[0:winSize] holds the retained sliding history after a slide.
 //   - hist[winSize:limit] accumulates new output before flushing.
 //   - hist[limit:len(hist)] provides dictPad bytes of slack so any single
-//     DEFLATE match (up to 258 bytes) and wild 8-byte stores complete linearly.
+//     DEFLATE match (up to 258 bytes) and 2x16B wild-copy overshoot complete linearly.
 //
 // For performance reasons, this implementation performs little to no sanity
 // checks about the arguments. As such, the invariants documented for each

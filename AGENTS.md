@@ -89,15 +89,16 @@ README describes the packages themselves.
 
 ## Assembly is generated
 
-- zstd, huff0 and s2 assembly is generated with the
+- zstd, huff0, s2 and flate assembly is generated with the
   [honeycombio/avo](https://github.com/honeycombio/avo) fork of avo from
-  `zstd/_generate`, `huff0/_generate` and `s2/_generate`. Never edit the
-  `.s` files by hand: change the generator, run `go generate -v -x` in the
-  `_generate` directory, and commit the regenerated output. CI's `generate` job
-  fails if the committed files differ from the generator's output.
+  `zstd/_generate`, `huff0/_generate`, `s2/_generate` and `flate/_generate`.
+  Never edit the `.s` files by hand: change the generator, run
+  `go generate -v -x` in the `_generate` directory, and commit the regenerated
+  output. CI's `generate` job fails if the committed files differ from the
+  generator's output.
 - The arm64 files are lowered from the same amd64 program by the fork, which
   the `_generate` modules import as `github.com/honeycombio/avo`; keep all
-  three on the same fork release. A change to the generator changes both
+  four on the same fork release. A change to the generator changes both
   architectures; build and test both.
 - Exception: `zstd/seqdec_arm.s` (GOARCH=arm) is hand-written. The avo fork has
   no 32-bit ARM backend, so there is no generator for it. It is gated on
