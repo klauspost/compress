@@ -867,10 +867,7 @@ func (d *Decoder) startStreamDecoder(ctx context.Context, r io.Reader, output ch
 					}
 				}
 				block.dst = block.dst[:block.RLESize]
-				v := block.data[0]
-				for i := range block.dst {
-					block.dst[i] = v
-				}
+				fillRLE(block.dst, block.data[0])
 				hist.ensureBlockRing()
 				hist.appendKeep(block.dst)
 				do.b = block.dst

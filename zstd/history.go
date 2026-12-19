@@ -5,6 +5,8 @@
 package zstd
 
 import (
+	"slices"
+
 	"github.com/klauspost/compress/huff0"
 )
 
@@ -120,6 +122,25 @@ func (h *history) ensureBlockRing() {
 	if start := max(end, h.extStart); start < h.extEnd {
 		h.ext = h.ring[start:h.extEnd]
 	}
+}
+
+// fillRLE sets every byte of dst to v. v is seeded once and doubled with
+// copy, which is a memmove per step instead of one store per byte.
+func fillRLE(dst []byte, v byte) {
+	if len(dst) == 0 {
+		return
+	}
+	dst[0] = v
+	for n := 1; n < len(dst); n *= 2 {
+		copy(dst[n:], dst[:n])
+	}
+}
+
+// appendRLE appends n copies of v, filled in place in the history buffer.
+func (h *history) appendRLE(v byte, n int) {
+	l := len(h.b)
+	h.b = slices.Grow(h.b, n)[:l+n]
+	fillRLE(h.b[l:], v)
 }
 
 // append bytes to history without ever discarding anything.

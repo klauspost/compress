@@ -4633,6 +4633,154 @@ func TestDecoderShortTableDescription(t *testing.T) {
 	}
 }
 
+// rleTestBlock is a block of a hand-built frame; an RLE payload is its byte.
+type rleTestBlock struct {
+	typ     blockType
+	size    int
+	payload []byte
+}
+
+// rleTestFrame builds a frame with a 1 MiB window and no content size.
+func rleTestFrame(blocks ...rleTestBlock) []byte {
+	frame := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x50}
+	for i, b := range blocks {
+		frame = append(frame, testBlockHeader(b.size, b.typ, i == len(blocks)-1)...)
+		frame = append(frame, b.payload...)
+	}
+	return frame
+}
+
+// rleBlockTypes returns the block types of a single frame.
+func rleBlockTypes(t *testing.T, frame []byte) []blockType {
+	t.Helper()
+	var h Header
+	if err := h.Decode(frame); err != nil {
+		t.Fatal(err)
+	}
+	var types []blockType
+	for p := h.HeaderSize; p+3 <= len(frame); {
+		v := uint32(frame[p]) | uint32(frame[p+1])<<8 | uint32(frame[p+2])<<16
+		bt, size := blockType(v>>1&3), int(v>>3)
+		types = append(types, bt)
+		p += 3
+		if bt == blockTypeRLE {
+			size = 1
+		}
+		p += size
+		if v&1 != 0 {
+			break
+		}
+	}
+	return types
+}
+
+// TestFillRLE checks fillRLE for every length around the doubling steps,
+// over a dirty buffer, and that it writes nothing outside dst.
+func TestFillRLE(t *testing.T) {
+	// An empty dst is a no-op; indexing dst[0] would panic.
+	fillRLE(nil, 1)
+	fillRLE([]byte{}, 1)
+	for _, v := range []byte{0, 1, 0xff} {
+		for n := 1; n <= 600; n++ {
+			buf := bytes.Repeat([]byte{0xaa}, n+16)
+			fillRLE(buf[8:8+n], v)
+			if !bytes.Equal(buf[:8], bytes.Repeat([]byte{0xaa}, 8)) || !bytes.Equal(buf[8+n:], bytes.Repeat([]byte{0xaa}, 8)) {
+				t.Fatalf("v=%d n=%d: wrote outside dst", v, n)
+			}
+			if !bytes.Equal(buf[8:8+n], bytes.Repeat([]byte{v}, n)) {
+				t.Fatalf("v=%d n=%d: dst not filled", v, n)
+			}
+		}
+	}
+}
+
+// TestDecodeRLEBlocks checks RLE blocks of zero and non-zero bytes, of sizes
+// from 0 to the maximum, as the first block or after other data, through
+// DecodeAll and streams, with and without low memory mode. The decoder fills
+// them straight into the history buffer.
+func TestDecodeRLEBlocks(t *testing.T) {
+	const maxBlock = maxCompressedBlockSize
+	rng := rand.New(rand.NewSource(7))
+	raw := make([]byte, 5000)
+	rng.Read(raw)
+	rawBlock := rleTestBlock{blockTypeRaw, len(raw), raw}
+	rle := func(v byte, n int) rleTestBlock { return rleTestBlock{blockTypeRLE, n, []byte{v}} }
+	rep := func(v byte, n int) []byte { return bytes.Repeat([]byte{v}, n) }
+
+	type tc struct {
+		name  string
+		frame []byte
+		want  []byte
+	}
+	var cases []tc
+	for _, v := range []byte{0, 'x', 0xff} {
+		for _, n := range []int{0, 1, 2, 3, 15, 16, 17, 255, 4097, maxBlock - 1, maxBlock} {
+			cases = append(cases,
+				tc{fmt.Sprintf("first/v=%d/n=%d", v, n), rleTestFrame(rle(v, n)), rep(v, n)},
+				tc{fmt.Sprintf("after raw/v=%d/n=%d", v, n), rleTestFrame(rawBlock, rle(v, n)), slices.Concat(raw, rep(v, n))},
+			)
+		}
+	}
+	cases = append(cases, tc{
+		"mixed",
+		rleTestFrame(rle(0, maxBlock), rle('a', 9), rawBlock, rle(0, 100), rle('b', maxBlock)),
+		slices.Concat(rep(0, maxBlock), rep('a', 9), raw, rep(0, 100), rep('b', maxBlock)),
+	})
+
+	// An RLE block followed by compressed blocks whose matches reach into it.
+	enc, err := NewWriter(nil, WithEncoderLevel(SpeedFastest), WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	for _, v := range []byte{0, 'x'} {
+		src := slices.Concat(rep(v, maxBlock), rep(v, 1000), raw, rep(v, 3000), raw[:100])
+		frame := enc.EncodeAll(src, nil)
+		types := rleBlockTypes(t, frame)
+		if len(types) < 2 || types[0] != blockTypeRLE || !slices.Contains(types[1:], blockTypeCompressed) {
+			t.Fatalf("encoder output for v=%d has block types %v; the test input needs adjusting", v, types)
+		}
+		cases = append(cases, tc{fmt.Sprintf("match into RLE/v=%d", v), frame, src})
+	}
+
+	for _, lowmem := range []bool{false, true} {
+		for _, conc := range []int{1, 4} {
+			dec, err := NewReader(nil, WithDecoderLowmem(lowmem), WithDecoderConcurrency(conc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+			for _, c := range cases {
+				t.Run(fmt.Sprintf("lowmem=%v/conc=%d/%s", lowmem, conc, c.name), func(t *testing.T) {
+					got, err := dec.DecodeAll(c.frame, nil)
+					if err != nil || !bytes.Equal(got, c.want) {
+						t.Fatalf("DecodeAll: err %v, got %d bytes, want %d", err, len(got), len(c.want))
+					}
+					// Appending to existing output keeps the prefix.
+					prefix := []byte("prefix")
+					want := append(slices.Clone(prefix), c.want...)
+					got, err = dec.DecodeAll(c.frame, slices.Clone(prefix))
+					if err != nil || !bytes.Equal(got, want) {
+						t.Fatalf("DecodeAll with prefix: err %v, got %d bytes, want %d", err, len(got), len(want))
+					}
+					// Output buffer with room for the whole frame.
+					got, err = dec.DecodeAll(c.frame, make([]byte, 0, len(c.want)))
+					if err != nil || !bytes.Equal(got, c.want) {
+						t.Fatalf("DecodeAll with capacity: err %v, got %d bytes, want %d", err, len(got), len(c.want))
+					}
+					if err := dec.Reset(bytes.NewReader(c.frame)); err != nil {
+						t.Fatal(err)
+					}
+					got, err = io.ReadAll(dec)
+					if err != nil || !bytes.Equal(got, c.want) {
+						t.Fatalf("stream: err %v, got %d bytes, want %d", err, len(got), len(c.want))
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestDecoderReservedFrameHeaderBit(t *testing.T) {
 	frame := append([]byte(frameMagic), 1<<3)
 	var h Header
