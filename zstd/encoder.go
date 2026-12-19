@@ -737,6 +737,17 @@ func (e *Encoder) EncodeAll(src, dst []byte) []byte {
 	return e.encodeAll(enc, src, dst)
 }
 
+// EncodeAllParts encodes the concatenation of src and appends it to dst
+// without requiring contiguous input. It may be called concurrently.
+// Each non-empty part starts at least one block, which can reduce ratio and
+// throughput for many small parts; use MaxEncodedSizeParts to size dst.
+func (e *Encoder) EncodeAllParts(src [][]byte, dst []byte) []byte {
+	e.init.Do(e.initialize)
+	enc, _ := e.encoders.Get()
+	defer e.encoders.Put(enc)
+	return e.encodeAllParts(enc, src, dst)
+}
+
 func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 	if len(src) == 0 {
 		if e.o.fullZero {
@@ -761,24 +772,7 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 		return dst
 	}
 
-	// Use single segments when above minimum window and below window size.
-	single := len(src) <= e.o.windowSize && len(src) > MinWindowSize
-	if e.o.single != nil {
-		single = *e.o.single
-	}
-	fh := frameHeader{
-		ContentSize:   uint64(len(src)),
-		WindowSize:    uint32(enc.WindowSize(int64(len(src)))),
-		SingleSegment: single,
-		Checksum:      e.o.crc,
-		DictID:        e.o.dict.ID(),
-	}
-
-	// If less than 1MB, allocate a buffer up front.
-	if len(dst) == 0 && cap(dst) == 0 && len(src) < 1<<20 && !e.o.lowMem {
-		dst = make([]byte, 0, len(src))
-	}
-	dst = fh.appendTo(dst)
+	dst = e.appendFrameHeader(enc, len(src), dst)
 
 	// If we can do everything in one block, prefer that.
 	if len(src) <= e.o.blockSize {
@@ -809,29 +803,91 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 		blk.output = oldout
 	} else {
 		enc.Reset(e.o.dict, false)
-		blk := enc.Block()
-		for len(src) > 0 {
-			todo := src
-			if len(todo) > e.o.blockSize {
-				todo = todo[:e.o.blockSize]
-			}
-			src = src[len(todo):]
-			if e.o.crc {
-				_, _ = enc.CRC().Write(todo)
-			}
-			blk.pushOffsets()
-			enc.Encode(blk, todo)
-			if len(src) == 0 {
-				blk.last = true
-			}
-			err := blk.encode(todo, e.o.noEntropy, !e.o.allLitEntropy)
-			if err != nil {
-				panic(err)
-			}
-			dst = append(dst, blk.output...)
-			blk.reset(nil)
-		}
+		dst = e.appendBlocks(enc, enc.Block(), src, dst, true)
 	}
+	return e.appendFrameFooter(enc, dst)
+}
+
+func (e *Encoder) encodeAllParts(enc encoder, src [][]byte, dst []byte) []byte {
+	total := 0
+	nonEmpty := 0
+	lastPart := -1
+	for i, part := range src {
+		if len(part) == 0 {
+			continue
+		}
+		if len(part) > math.MaxInt-total {
+			panic("zstd: EncodeAllParts input overflow")
+		}
+		total += len(part)
+		nonEmpty++
+		lastPart = i
+	}
+	if total == 0 {
+		return e.encodeAll(enc, nil, dst)
+	}
+	if nonEmpty == 1 {
+		return e.encodeAll(enc, src[lastPart], dst)
+	}
+
+	dst = e.appendFrameHeader(enc, total, dst)
+
+	enc.Reset(e.o.dict, false)
+	blk := enc.Block()
+	for partIndex, part := range src[:lastPart+1] {
+		dst = e.appendBlocks(enc, blk, part, dst, partIndex == lastPart)
+	}
+
+	return e.appendFrameFooter(enc, dst)
+}
+
+func (e *Encoder) appendFrameHeader(enc encoder, total int, dst []byte) []byte {
+	// Use single segments when above minimum window and below window size.
+	single := total <= e.o.windowSize && total > MinWindowSize
+	if e.o.single != nil {
+		single = *e.o.single
+	}
+	fh := frameHeader{
+		ContentSize:   uint64(total),
+		WindowSize:    uint32(enc.WindowSize(int64(total))),
+		SingleSegment: single,
+		Checksum:      e.o.crc,
+		DictID:        e.o.dict.ID(),
+	}
+
+	// If less than 1MB, allocate a buffer up front.
+	if len(dst) == 0 && cap(dst) == 0 && total < 1<<20 && !e.o.lowMem {
+		dst = make([]byte, 0, total)
+	}
+	return fh.appendTo(dst)
+}
+
+func (e *Encoder) appendBlocks(enc encoder, blk *blockEnc, src, dst []byte, final bool) []byte {
+	for len(src) > 0 {
+		todo := src
+		if len(todo) > e.o.blockSize {
+			todo = todo[:e.o.blockSize]
+		}
+		src = src[len(todo):]
+		if e.o.crc {
+			_, _ = enc.CRC().Write(todo)
+		}
+		blk.pushOffsets()
+		enc.Encode(blk, todo)
+		if final && len(src) == 0 {
+			blk.last = true
+		}
+		err := blk.encode(todo, e.o.noEntropy, !e.o.allLitEntropy)
+		if err != nil {
+			panic(err)
+		}
+		dst = append(dst, blk.output...)
+		blk.reset(nil)
+	}
+	return dst
+}
+
+func (e *Encoder) appendFrameFooter(enc encoder, dst []byte) []byte {
 	if e.o.crc {
 		dst = enc.AppendCRC(dst)
 	}
@@ -849,7 +905,37 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 
 // MaxEncodedSize returns the expected maximum
 // size of an encoded block or stream.
+// For EncodeAllParts, use MaxEncodedSizeParts instead, as each non-empty part
+// starts a new block.
 func (e *Encoder) MaxEncodedSize(size int) int {
+	// Max overhead is 3 bytes/block.
+	// There cannot be 0 blocks.
+	blocks := (size + e.o.blockSize) / e.o.blockSize
+	return e.maxEncodedSize(size, blocks)
+}
+
+// MaxEncodedSizeParts returns the expected maximum size of a frame produced by
+// EncodeAllParts for src.
+func (e *Encoder) MaxEncodedSizeParts(src [][]byte) int {
+	total := 0
+	blocks := 0
+	for _, part := range src {
+		if len(part) == 0 {
+			continue
+		}
+		if len(part) > math.MaxInt-total {
+			panic("zstd: EncodeAllParts input overflow")
+		}
+		total += len(part)
+		blocks += (len(part)-1)/e.o.blockSize + 1
+	}
+	if blocks == 0 {
+		blocks = 1
+	}
+	return e.maxEncodedSize(total, blocks)
+}
+
+func (e *Encoder) maxEncodedSize(size, blocks int) int {
 	frameHeader := 4 + 2 // magic + frame header & window descriptor
 	if e.o.dict != nil {
 		frameHeader += 4
@@ -869,14 +955,13 @@ func (e *Encoder) MaxEncodedSize(size int) int {
 		frameHeader += 4
 	}
 
-	// Max overhead is 3 bytes/block.
-	// There cannot be 0 blocks.
-	blocks := (size + e.o.blockSize) / e.o.blockSize
-
-	// Combine, add padding.
+	// Combine, add worst-case padding.
 	maxSz := frameHeader + 3*blocks + size
 	if e.o.pad > 1 {
-		maxSz += calcSkippableFrame(int64(maxSz), int64(e.o.pad))
+		// appendFrameFooter pads len(dst) (including any caller prefix) up to a
+		// multiple of pad with a skippable frame of at least skippableFrameHeader
+		// bytes, so it adds at most skippableFrameHeader + pad - 1 bytes.
+		maxSz += skippableFrameHeader + e.o.pad - 1
 	}
 	return maxSz
 }
