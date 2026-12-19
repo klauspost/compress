@@ -1050,6 +1050,7 @@ func (e *doubleFastEncoder) ResetPrefix(prefix []byte) {
 // ResetDict will reset and set a dictionary if not nil
 func (e *doubleFastEncoderDict) Reset(d *dict, singleBlock bool) {
 	e.resetBase(d, singleBlock)
+	e.blk.dictMargin = 16
 	if d == nil {
 		e.allDirty = true
 		e.dirtyEntryCount = 0

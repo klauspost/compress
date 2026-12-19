@@ -21,6 +21,10 @@ type blockEnc struct {
 	coders     seqCoders
 	litEnc     *huff0.Scratch
 	dictLitEnc *huff0.Scratch
+	// A new literal or sequence table must save more than dictMargin bytes to
+	// be used instead of the dictionary's, which the decoder already has.
+	dictMargin int
+	seqMargin  uint32 // dictMargin in bits for this block, if its tables are the dictionary's.
 	wr         bitWriter
 
 	extraLits         int
@@ -382,6 +386,7 @@ func (b *blockEnc) encodeLits(lits []byte, raw bool) error {
 	if b.dictLitEnc != nil {
 		b.litEnc.TransferCTable(b.dictLitEnc)
 		b.litEnc.Reuse = huff0.ReusePolicyAllow
+		b.litEnc.ReuseMargin = b.dictMargin
 		b.dictLitEnc = nil
 	}
 	if len(lits) >= 1024 {
@@ -471,6 +476,7 @@ func (b *blockEnc) dropUnwrittenTable(reUsed bool) {
 
 // setLitOptions sets up the literal encoder for the block.
 func (b *blockEnc) setLitOptions() {
+	b.litEnc.ReuseMargin = 0
 	if b.highRatio {
 		// The exact size checks keep raw literals when they are smaller.
 		b.litEnc.WantLogLess = 0
@@ -626,9 +632,12 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 		err            error
 	)
 	b.setLitOptions()
+	b.seqMargin = 0
 	if b.dictLitEnc != nil {
 		b.litEnc.TransferCTable(b.dictLitEnc)
 		b.litEnc.Reuse = huff0.ReusePolicyAllow
+		b.litEnc.ReuseMargin = b.dictMargin
+		b.seqMargin = uint32(b.dictMargin) * 8
 		b.dictLitEnc = nil
 	}
 	if len(b.literals) >= 1024 && !raw {
@@ -990,7 +999,11 @@ func (b *blockEnc) chooseComp(nSeq int, hdr []byte, cur, prev, preDef *fseEncode
 			println("Using predefined", predefSize>>3, "<=", nSize>>3)
 		}
 		return preDef, compModePredefined, predefSize, nil
-	case prevSize <= nSizePrev:
+	case prevSize <= nSizePrev+b.seqMargin:
+		// Within the margin, still prefer a smaller predefined table.
+		if predefSize <= prevSize {
+			return preDef, compModePredefined, predefSize, nil
+		}
 		if debugEncoder {
 			println("Using previous", prevSize>>3, "<=", nSizePrev>>3)
 		}
