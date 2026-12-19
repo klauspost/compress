@@ -18,6 +18,8 @@ import (
 
 // Transport will wrap an HTTP transport with a custom handler
 // that will request gzip and automatically decompress it.
+// For stacked content codings, each Transport decodes only the outermost layer.
+// Responses with more than five codings are passed through unchanged.
 // Using this is significantly faster than using the default transport.
 func Transport(parent http.RoundTripper, opts ...transportOption) http.RoundTripper {
 	g := gzRoundtripper{parent: parent, withZstd: true, withGzip: true}
@@ -142,7 +144,12 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		// anyway. See https://golang.org/issue/8923
 		requestedComp = len(g.acceptEncoding) > 0
 		req = req.Clone(req.Context())
-		req.Header.Set("Accept-Encoding", g.acceptEncoding)
+		if requestedComp {
+			req.Header.Set("Accept-Encoding", g.acceptEncoding)
+		} else {
+			// An empty value lets net/http request and decode gzip on its own.
+			req.Header.Set("Accept-Encoding", "identity")
+		}
 	}
 
 	resp, err := g.parent.RoundTrip(req)
@@ -165,30 +172,59 @@ func (g *gzRoundtripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if _, ok := resp.Body.(io.Writer); ok {
 		return resp, nil
 	}
-	// Decompress
-	if (decompress || g.withGzip) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
-		resp.Body = &gzipReader{body: resp.Body}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
+	// Preserve the NoBody sentinel so chained transports never decode a bodyless response.
+	rest, outer := splitResponseCodings(resp.Header.Values(contentEncoding))
+	switch {
+	case (decompress || g.withGzip) && asciiEqualFold(outer, "gzip"):
+		if resp.Body != http.NoBody {
+			resp.Body = &gzipReader{body: resp.Body}
+		}
+	case (decompress || g.withZstd) && asciiEqualFold(outer, "zstd"):
+		if resp.Body != http.NoBody {
+			resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
+		}
+	case g.brotliDecoder != nil && asciiEqualFold(outer, "br"):
+		if resp.Body != http.NoBody {
+			resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
+		}
+	default:
+		return resp, nil
 	}
-	if (decompress || g.withZstd) && asciiEqualFold(resp.Header.Get("Content-Encoding"), "zstd") {
-		resp.Body = &zstdReader{body: resp.Body, pool: g.zstdPool}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
+	if rest == "" {
+		resp.Header.Del(contentEncoding)
+	} else {
+		resp.Header.Set(contentEncoding, rest)
 	}
-	if g.brotliDecoder != nil && asciiEqualFold(resp.Header.Get("Content-Encoding"), "br") {
-		resp.Body = &brotliReader{body: resp.Body, newReader: g.brotliDecoder}
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("Content-Length")
-		resp.ContentLength = -1
-		resp.Uncompressed = true
-	}
-
+	resp.Header.Del(contentLength)
+	resp.ContentLength = -1
+	resp.Uncompressed = rest == ""
 	return resp, nil
+}
+
+// maxCodings limits the number of decoders chained Transports can stack.
+const maxCodings = 5
+
+// Codings are listed in application order. Ignore empty list elements across
+// field lines (RFC 9110, sections 8.4 and 5.6.1.2). Above maxCodings, return
+// no outer coding so every Transport leaves the response untouched.
+func splitResponseCodings(lines []string) (rest, outer string) {
+	var earlier []string
+	for _, line := range lines {
+		for coding := range strings.SplitSeq(line, ",") {
+			coding = strings.TrimSpace(coding)
+			if coding == "" {
+				continue
+			}
+			if outer != "" {
+				if len(earlier) == maxCodings-1 {
+					return "", ""
+				}
+				earlier = append(earlier, outer)
+			}
+			outer = coding
+		}
+	}
+	return strings.Join(earlier, ", "), outer
 }
 
 var errReadOnClosedBody = errors.New("gzhttp: read on closed body")
