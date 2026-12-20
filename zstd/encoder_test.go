@@ -3586,8 +3586,9 @@ func TestEncoder_EncodeAllParts(t *testing.T) {
 							for i := range pref {
 								pref[i] = byte(i)
 							}
+							wantPref := slices.Clone(pref)
 							gotPref := enc.EncodeAllParts(tc.parts, pref)
-							if !bytes.HasPrefix(gotPref, pref) {
+							if !bytes.HasPrefix(gotPref, wantPref) {
 								t.Fatalf("prefixLen=%d: EncodeAllParts did not preserve dst prefix", prefixLen)
 							}
 							if appended := len(gotPref) - prefixLen; appended > maxSz {
