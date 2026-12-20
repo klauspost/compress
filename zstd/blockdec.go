@@ -230,20 +230,9 @@ func (b *blockDec) Close() {
 func (b *blockDec) decodeBuf(hist *history) error {
 	switch b.Type {
 	case blockTypeRLE:
-		if cap(b.dst) < int(b.RLESize) {
-			if b.lowMem {
-				b.dst = make([]byte, b.RLESize)
-			} else {
-				b.dst = make([]byte, maxCompressedBlockSize)
-			}
-		}
-		b.dst = b.dst[:b.RLESize]
-		v := b.data[0]
-		for i := range b.dst {
-			b.dst[i] = v
-		}
-		hist.appendKeep(b.dst)
-		hist.decoders.consumeSyncLen(len(b.dst))
+		// Fill straight into the history; no intermediate block buffer.
+		hist.appendRLE(b.data[0], int(b.RLESize))
+		hist.decoders.consumeSyncLen(int(b.RLESize))
 		return nil
 	case blockTypeRaw:
 		hist.appendKeep(b.data)
