@@ -3541,3 +3541,176 @@ func TestWriteHeaderAfterFinalStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyFirstWriteCompressesSubsequentWrites(t *testing.T) {
+	payload := strings.Repeat("hello world, compress me! ", 100)
+
+	cases := []struct {
+		name              string
+		opts              []option
+		setContentLength  bool
+		emptyWritesBefore int
+		flushAfterEmpty   bool
+		checkJitter       bool
+		skipBrotli        bool
+	}{
+		{
+			name:              "content_length",
+			setContentLength:  true,
+			emptyWritesBefore: 1,
+		},
+		{
+			name:              "content_length_repeated_empty",
+			setContentLength:  true,
+			emptyWritesBefore: 2,
+		},
+		{
+			name:              "min_size_zero",
+			opts:              []option{MinSize(0)},
+			emptyWritesBefore: 1,
+		},
+		{
+			name:              "content_length_flush_after_empty",
+			setContentLength:  true,
+			emptyWritesBefore: 1,
+			flushAfterEmpty:   true,
+		},
+		{
+			name:              "content_length_random_jitter",
+			opts:              []option{RandomJitter(32, -1, false)},
+			setContentLength:  true,
+			emptyWritesBefore: 1,
+			checkJitter:       true,
+			skipBrotli:        true,
+		},
+	}
+
+	for _, enc := range []string{"gzip", "zstd", "br"} {
+		for _, tc := range cases {
+			if enc == "br" && tc.skipBrotli {
+				continue
+			}
+			t.Run(enc+"/"+tc.name, func(t *testing.T) {
+				opts := append([]option(nil), tc.opts...)
+				if enc == "br" {
+					opts = append(opts, BrotliImplementation(testBrotli))
+				}
+				wrapper, err := NewWrapper(opts...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/plain")
+					if tc.setContentLength {
+						w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+					}
+					for range tc.emptyWritesBefore {
+						n, err := w.Write(nil)
+						if err != nil {
+							t.Fatalf("empty Write failed: %v", err)
+						}
+						assertEqual(t, 0, n)
+					}
+					if tc.flushAfterEmpty {
+						if err := http.NewResponseController(w).Flush(); err != nil {
+							t.Fatalf("Flush after empty Write failed: %v", err)
+						}
+					}
+					n, err := io.WriteString(w, payload)
+					if err != nil {
+						t.Fatalf("payload Write failed: %v", err)
+					}
+					assertEqual(t, len(payload), n)
+				}))
+
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req.Header.Set(acceptEncoding, enc)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+
+				res := rec.Result()
+				defer res.Body.Close()
+				assertEqual(t, http.StatusOK, res.StatusCode)
+				assertEqual(t, enc, res.Header.Get(contentEncoding))
+				assertEqual(t, "", res.Header.Get(contentLength))
+
+				raw, err := io.ReadAll(res.Body)
+				if err != nil {
+					t.Fatalf("reading raw body failed: %v", err)
+				}
+				var got []byte
+				switch enc {
+				case "gzip":
+					gr, err := gzip.NewReader(bytes.NewReader(raw))
+					if err != nil {
+						t.Fatalf("gzip.NewReader failed: %v", err)
+					}
+					defer gr.Close()
+					if tc.checkJitter && len(gr.Comment) == 0 {
+						t.Fatal("expected non-empty gzip jitter comment")
+					}
+					got, err = io.ReadAll(gr)
+					if err != nil {
+						t.Fatalf("gzip ReadAll failed: %v", err)
+					}
+				case "zstd":
+					if tc.checkJitter && !bytes.Contains(raw, []byte{0x50, 0x2a, 0x4d, 0x18}) {
+						t.Fatal("expected zstd skippable jitter frame")
+					}
+					zr, err := zstd.NewReader(bytes.NewReader(raw))
+					if err != nil {
+						t.Fatalf("zstd.NewReader failed: %v", err)
+					}
+					defer zr.Close()
+					got, err = io.ReadAll(zr)
+					if err != nil {
+						t.Fatalf("zstd ReadAll failed: %v", err)
+					}
+				case "br":
+					got = testBrotliDecode(t, raw)
+				}
+				assertEqual(t, payload, string(got))
+			})
+		}
+	}
+
+	// Verify FlushError after an empty Write remains a no-op before any body bytes are written.
+	flushErr := errors.New("flush failed")
+	for _, enc := range []string{"gzip", "zstd", "br"} {
+		for _, tc := range []struct {
+			name string
+			rw   func() http.ResponseWriter
+		}{
+			{name: "no_flusher", rw: func() http.ResponseWriter { return &noFlushWriter{header: http.Header{}} }},
+			{name: "flush_error", rw: func() http.ResponseWriter {
+				return &flushErrorWriter{noFlushWriter: noFlushWriter{header: http.Header{}}, flushErr: flushErr}
+			}},
+		} {
+			t.Run("empty_flush/"+enc+"/"+tc.name, func(t *testing.T) {
+				var opts []option
+				opts = append(opts, MinSize(0))
+				if enc == "br" {
+					opts = append(opts, BrotliImplementation(testBrotli))
+				}
+				wrapper, err := NewWrapper(opts...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var gotFlushErr error
+				handler := wrapper(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/plain")
+					if _, err := w.Write(nil); err != nil {
+						t.Fatalf("empty Write failed: %v", err)
+					}
+					gotFlushErr = http.NewResponseController(w).Flush()
+				}))
+				req := httptest.NewRequest(http.MethodGet, "/", nil)
+				req.Header.Set(acceptEncoding, enc)
+				handler.ServeHTTP(tc.rw(), req)
+				if gotFlushErr != nil {
+					t.Fatalf("expected nil FlushError after empty Write, got %v", gotFlushErr)
+				}
+			})
+		}
+	}
+}
