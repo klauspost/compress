@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/klauspost/compress/gzip"
@@ -79,6 +80,109 @@ func TestTransportReuseRequest(t *testing.T) {
 					t.Errorf("attempt %d: request X-Custom changed to %q", attempt, got)
 				}
 			}
+		})
+	}
+}
+
+func TestTransportStackedContentEncoding(t *testing.T) {
+	plain := []byte("stacked response")
+	gz := gzipStrLevel(plain, gzip.BestSpeed)
+	gzZstd := zstdEncode(t, gz)
+	gzGz := gzipStrLevel(gz, gzip.BestSpeed)
+	gz3 := gzipStrLevel(gzGz, gzip.BestSpeed)
+	gz4 := gzipStrLevel(gz3, gzip.BestSpeed)
+	gz5Zstd := zstdEncode(t, gzipStrLevel(gz4, gzip.BestSpeed))
+
+	tr := Transport(http.DefaultTransport)
+	noZstd := Transport(http.DefaultTransport, TransportEnableZstd(false))
+	noEncodings := Transport(http.DefaultTransport, TransportEnableZstd(false), TransportEnableGzip(false))
+	// The outer transport has already set Accept-Encoding on the request.
+	chain := Transport(Transport(http.DefaultTransport, TransportAlwaysDecompress(true)))
+	for _, tt := range []struct {
+		name        string
+		transport   http.RoundTripper
+		codings     []string
+		wire        []byte
+		wantBody    []byte
+		wantCodings []string
+	}{
+		{"combined", tr, []string{"gzip, zstd"}, gzZstd, gz, []string{"gzip"}},
+		{"split", tr, []string{"gzip", "zstd"}, gzZstd, gz, []string{"gzip"}},
+		{"repeated", tr, []string{"gzip", "gzip"}, gzGz, gz, []string{"gzip"}},
+		{"mixed", tr, []string{"gzip", "gzip, Zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
+		{"leading empty", tr, []string{",,gzip"}, gz, plain, nil},
+		{"trailing empty", tr, []string{"gzip", "zstd, "}, gzZstd, gz, []string{"gzip"}},
+		{"empty between", tr, []string{"gzip, \t,", "gzip, zstd"}, zstdEncode(t, gzGz), gzGz, []string{"gzip, gzip"}},
+		{"disabled", noZstd, []string{"gzip", "zstd"}, gzZstd, gzZstd, []string{"gzip", "zstd"}},
+		{"no encodings", noEncodings, []string{"gzip", "gzip"}, gzGz, gzGz, []string{"gzip", "gzip"}},
+		{"no encodings over limit", noEncodings, []string{"gzip", "gzip, gzip, gzip, gzip, zstd"}, gz5Zstd, gz5Zstd, []string{"gzip", "gzip, gzip, gzip, gzip, zstd"}},
+		{"chained", chain, []string{"gzip", "zstd"}, gzZstd, plain, nil},
+		{"five codings", tr, []string{"gzip, gzip, gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz4, []string{"gzip, gzip, gzip, gzip"}},
+		{"five with empty", chain, []string{"gzip, gzip, , gzip", "gzip, zstd"}, zstdEncode(t, gz4), gz3, []string{"gzip, gzip, gzip"}},
+		{"six codings", chain, []string{"gzip, gzip, gzip", "gzip, gzip, zstd"}, gz5Zstd, gz5Zstd, []string{"gzip, gzip, gzip", "gzip, gzip, zstd"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			length := strconv.Itoa(len(tt.wire))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for _, coding := range tt.codings {
+					w.Header().Add("Content-Encoding", coding)
+				}
+				w.Header().Set("Content-Length", length)
+				w.Write(tt.wire)
+			}))
+			defer server.Close()
+
+			client := http.Client{Transport: tt.transport}
+			resp, err := client.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEqual(t, tt.wantBody, body)
+			assertEqual(t, tt.wantCodings, resp.Header.Values("Content-Encoding"))
+			if bytes.Equal(tt.wire, tt.wantBody) {
+				assertEqual(t, length, resp.Header.Get("Content-Length"))
+				assertEqual(t, int64(len(tt.wire)), resp.ContentLength)
+			} else {
+				assertEqual(t, "", resp.Header.Get("Content-Length"))
+				assertEqual(t, int64(-1), resp.ContentLength)
+			}
+			assertEqual(t, len(tt.wantCodings) == 0, resp.Uncompressed)
+		})
+	}
+}
+
+func TestTransportStackedNoBody(t *testing.T) {
+	for _, outer := range []string{"gzip", "zstd", "br"} {
+		t.Run(outer, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Encoding", "br, "+outer)
+				w.WriteHeader(http.StatusNotModified)
+			}))
+			defer server.Close()
+
+			br := TransportBrotliDecoder(func(io.Reader) (io.ReadCloser, error) {
+				return nil, errors.New("unexpected brotli decoder for an empty response")
+			})
+			inner := Transport(http.DefaultTransport, TransportAlwaysDecompress(true), br)
+			client := http.Client{Transport: Transport(inner, br)}
+			resp, err := client.Get(server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if _, err := resp.Body.Read(make([]byte, 1)); err != io.EOF {
+				t.Fatalf("read body: got %v, want EOF", err)
+			}
+			if resp.Body != http.NoBody {
+				t.Errorf("expected http.NoBody, got %T", resp.Body)
+			}
+			assertEqual(t, "", resp.Header.Get("Content-Encoding"))
+			assertEqual(t, true, resp.Uncompressed)
 		})
 	}
 }
