@@ -609,8 +609,7 @@ prefetch_off:
 	// outBase += outPosition
 	ADD  R6, R3, R3
 	MOVD R3, R19
-	MOVD R3, R22
-	SUB  R6, R22, R22
+	SUB  R6, R3, R22
 	MOVD R22, R21
 	NEG  R22, R22
 	ADD  R8, R22, R22
@@ -822,15 +821,12 @@ copy_1_end:
 	BGT error_match_off_too_big
 
 	// Copy match from history
-	MOVD R11, R10
-	SUBS R6, R10, R10
+	SUBS R6, R11, R10
 	BLS  copy_match
-	MOVD R8, R13
-	SUB  R10, R13, R13
+	SUB  R10, R8, R13
 	CMP  R10, R12
 	BGT  copy_all_from_history
-	MOVD R12, R10
-	SUBS $0x10, R10, R10
+	SUBS $0x10, R12, R10
 	BLO  copy_4_small
 
 copy_4_loop:
@@ -895,8 +891,7 @@ copy_4_end:
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVD R10, R14
-	SUBS $0x10, R14, R14
+	SUBS $0x10, R10, R14
 	BLO  copy_5_small
 
 copy_5_loop:
@@ -972,8 +967,7 @@ copy_5_end:
 
 	// Copy match from the current buffer
 copy_match:
-	MOVD R3, R10
-	SUB  R11, R10, R10
+	SUB R11, R3, R10
 
 	// ml <= mo
 	CMP R11, R12
@@ -1104,8 +1098,7 @@ prefetch_off:
 	// outBase += outPosition
 	ADD  R6, R3, R3
 	MOVD R3, R19
-	MOVD R3, R22
-	SUB  R6, R22, R22
+	SUB  R6, R3, R22
 	MOVD R22, R21
 	NEG  R22, R22
 	ADD  R8, R22, R22
@@ -1291,8 +1284,7 @@ prefetch_skip_8:
 	// Copy literals
 	TST  R10, R10
 	BEQ  check_offset
-	MOVD R10, R13
-	SUBS $0x10, R13, R13
+	SUBS $0x10, R10, R13
 	BLO  copy_1_small
 
 copy_1_loop:
@@ -1374,15 +1366,12 @@ check_offset:
 	BGT error_match_off_too_big
 
 	// Copy match from history
-	MOVD R11, R10
-	SUBS R6, R10, R10
+	SUBS R6, R11, R10
 	BLS  copy_match
-	MOVD R8, R13
-	SUB  R10, R13, R13
+	SUB  R10, R8, R13
 	CMP  R10, R12
 	BGT  copy_all_from_history
-	MOVD R12, R10
-	SUBS $0x10, R10, R10
+	SUBS $0x10, R12, R10
 	BLO  copy_4_small
 
 copy_4_loop:
@@ -1447,8 +1436,7 @@ copy_4_end:
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVD R10, R14
-	SUBS $0x10, R14, R14
+	SUBS $0x10, R10, R14
 	BLO  copy_5_small
 
 copy_5_loop:
@@ -1524,8 +1512,7 @@ copy_5_end:
 
 	// Copy match from the current buffer
 copy_match:
-	MOVD R3, R10
-	SUB  R11, R10, R10
+	SUB R11, R3, R10
 
 	// ml <= mo
 	CMP R11, R12
@@ -1533,8 +1520,7 @@ copy_match:
 
 	// Copy non-overlapping match
 	ADD  R12, R6, R6
-	MOVD R12, R11
-	SUBS $0x10, R11, R11
+	SUBS $0x10, R12, R11
 	BLO  copy_2_small
 
 copy_2_loop:
@@ -1937,8 +1923,7 @@ copy_1_end:
 	ADD R19, R11, R11
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVD R11, R1
-	ADD  R25, R1, R1
+	ADD  R25, R11, R1
 	CMP  R1, R20
 	BGT  error_match_off_too_big
 	MOVD 96(RSP), R16
@@ -2016,8 +2001,7 @@ copy_4_end:
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVD R1, R14
-	SUBS $0x10, R14, R14
+	SUBS $0x10, R1, R14
 	BLO  copy_5_small
 
 copy_5_loop:
@@ -2093,8 +2077,7 @@ copy_5_end:
 
 	// Copy match from the current buffer
 copy_match:
-	MOVD R9, R1
-	SUB  R20, R1, R1
+	SUB R20, R9, R1
 
 	// ml <= mo
 	CMP R20, R21
@@ -2162,9 +2145,8 @@ loop_finished:
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVD ctx+16(FP), R0
 	MOVD s+0(FP), R1
-	MOVD R11, R2
 	MOVD 136(R0), R16
-	SUB  R16, R2, R2
+	SUB  R16, R11, R2
 	MOVD 256(R1), R16
 	ADD  R2, R16, R16
 	MOVD R16, 256(R1)
@@ -2467,8 +2449,7 @@ copy_1_end:
 	ADD R19, R11, R11
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVD R11, R1
-	ADD  R25, R1, R1
+	ADD  R25, R11, R1
 	CMP  R1, R20
 	BGT  error_match_off_too_big
 	MOVD 96(RSP), R16
@@ -2546,8 +2527,7 @@ copy_4_end:
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVD R1, R14
-	SUBS $0x10, R14, R14
+	SUBS $0x10, R1, R14
 	BLO  copy_5_small
 
 copy_5_loop:
@@ -2623,8 +2603,7 @@ copy_5_end:
 
 	// Copy match from the current buffer
 copy_match:
-	MOVD R9, R1
-	SUB  R20, R1, R1
+	SUB R20, R9, R1
 
 	// ml <= mo
 	CMP R20, R21
@@ -2692,9 +2671,8 @@ loop_finished:
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVD ctx+16(FP), R0
 	MOVD s+0(FP), R1
-	MOVD R11, R2
 	MOVD 136(R0), R16
-	SUB  R16, R2, R2
+	SUB  R16, R11, R2
 	MOVD 256(R1), R16
 	ADD  R2, R16, R16
 	MOVD R16, 256(R1)
@@ -3085,8 +3063,7 @@ copy_1_end:
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
 check_offset:
-	MOVD R11, R1
-	ADD  R25, R1, R1
+	ADD  R25, R11, R1
 	CMP  R1, R20
 	BGT  error_match_off_too_big
 	MOVD 96(RSP), R16
@@ -3164,8 +3141,7 @@ copy_4_end:
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVD R1, R14
-	SUBS $0x10, R14, R14
+	SUBS $0x10, R1, R14
 	BLO  copy_5_small
 
 copy_5_loop:
@@ -3241,8 +3217,7 @@ copy_5_end:
 
 	// Copy match from the current buffer
 copy_match:
-	MOVD R9, R1
-	SUB  R20, R1, R1
+	SUB R20, R9, R1
 
 	// ml <= mo
 	CMP R20, R21
@@ -3362,9 +3337,8 @@ loop_finished:
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVD ctx+16(FP), R0
 	MOVD s+0(FP), R1
-	MOVD R11, R2
 	MOVD 136(R0), R16
-	SUB  R16, R2, R2
+	SUB  R16, R11, R2
 	MOVD 256(R1), R16
 	ADD  R2, R16, R16
 	MOVD R16, 256(R1)

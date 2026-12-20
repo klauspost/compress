@@ -124,13 +124,14 @@ func FuzzCompress(f *testing.F) {
 
 // fuzzReuse compresses part of data with a table from the rest, with every
 // reuse policy, then drops the output and restores the previous table.
-// The first 2 bytes choose the split and WantLogLess.
+// The first 2 bytes choose the split, WantLogLess and ReuseMargin.
 func fuzzReuse(t *testing.T, data []byte, s, prevDec, newDec *Scratch) {
 	if len(data) < 3 {
 		return
 	}
 	split := int(data[0]) | int(data[1])<<8
 	wll := data[0] & 7
+	s.ReuseMargin = int(data[1]>>4) * 8
 	data = data[2:]
 	if split > len(data) {
 		split = len(data) / 2

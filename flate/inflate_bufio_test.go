@@ -1,6 +1,7 @@
 package flate
 
 import (
+	"bufio"
 	"bytes"
 	stdflate "compress/flate"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/klauspost/compress/internal/cpuinfo"
 	"github.com/klauspost/compress/internal/guard"
 )
 
@@ -312,6 +314,13 @@ func diffInflateRaw(t *testing.T, data []byte) {
 	// Unlike the cloning test reader, this hands decodeFast data itself,
 	// so reads past the input fault.
 	checkRead("bytes.Buffer/guarded", s.reader(bytes.NewBuffer(data)))
+	if decodeFastAsmEnabled && cpuinfo.HasBMI2() {
+		func() {
+			defer cpuinfo.DisableBMI2()()
+			checkRead("bytes.Buffer/noBMI2", s.reader(bytes.NewBuffer(data)))
+			checkWriteTo("bufio.Reader/noBMI2", s.reader(bufio.NewReader(bytes.NewReader(data))))
+		}()
+	}
 
 	sel := len(data)
 	if len(data) > 0 {

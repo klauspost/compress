@@ -99,6 +99,7 @@ func (noSource) ReadByte() (byte, error)  { return 0, errNilReader }
 // NewReader creates a new Reader reading the given reader.
 // If r does not also implement io.ByteReader,
 // the decompressor may read more data than necessary from r.
+// See flate.NewReader for which readers decode fastest.
 //
 // It is the caller's responsibility to call Close on the Reader when done.
 //

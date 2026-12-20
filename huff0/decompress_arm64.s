@@ -234,8 +234,7 @@ inner_loop:
 	// Reload the four bit containers
 	RBIT R5, R5
 	CLZ  R5, R5
-	MOVD R5, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R5, R1
 	LSR  $0x03, R5, R5
 	SUB  R5, R19, R19
 	MOVD (R19), R5
@@ -243,8 +242,7 @@ inner_loop:
 	LSL  R1, R5, R5
 	RBIT R7, R7
 	CLZ  R7, R7
-	MOVD R7, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R7, R1
 	LSR  $0x03, R7, R7
 	SUB  R7, R20, R20
 	MOVD (R20), R7
@@ -252,8 +250,7 @@ inner_loop:
 	LSL  R1, R7, R7
 	RBIT R9, R9
 	CLZ  R9, R9
-	MOVD R9, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R9, R1
 	LSR  $0x03, R9, R9
 	SUB  R9, R21, R21
 	MOVD (R21), R9
@@ -261,8 +258,7 @@ inner_loop:
 	LSL  R1, R9, R9
 	RBIT R11, R11
 	CLZ  R11, R11
-	MOVD R11, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R11, R1
 	LSR  $0x03, R11, R11
 	SUB  R11, R22, R22
 	MOVD (R22), R11
@@ -590,8 +586,7 @@ inner_loop:
 	// Reload the four bit containers
 	RBIT R5, R5
 	CLZ  R5, R5
-	MOVD R5, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R5, R1
 	LSR  $0x03, R5, R5
 	SUB  R5, R19, R19
 	MOVD (R19), R5
@@ -599,8 +594,7 @@ inner_loop:
 	LSL  R1, R5, R5
 	RBIT R7, R7
 	CLZ  R7, R7
-	MOVD R7, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R7, R1
 	LSR  $0x03, R7, R7
 	SUB  R7, R20, R20
 	MOVD (R20), R7
@@ -608,8 +602,7 @@ inner_loop:
 	LSL  R1, R7, R7
 	RBIT R9, R9
 	CLZ  R9, R9
-	MOVD R9, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R9, R1
 	LSR  $0x03, R9, R9
 	SUB  R9, R21, R21
 	MOVD (R21), R9
@@ -617,8 +610,7 @@ inner_loop:
 	LSL  R1, R9, R9
 	RBIT R11, R11
 	CLZ  R11, R11
-	MOVD R11, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R11, R1
 	LSR  $0x03, R11, R11
 	SUB  R11, R22, R22
 	MOVD (R22), R11
@@ -1142,8 +1134,7 @@ inner_loop:
 	// Reload the four bit containers
 	RBIT R5, R5
 	CLZ  R5, R5
-	MOVD R5, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R5, R1
 	LSR  $0x03, R5, R5
 	SUB  R5, R19, R19
 	MOVD (R19), R5
@@ -1151,8 +1142,7 @@ inner_loop:
 	LSL  R1, R5, R5
 	RBIT R7, R7
 	CLZ  R7, R7
-	MOVD R7, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R7, R1
 	LSR  $0x03, R7, R7
 	SUB  R7, R20, R20
 	MOVD (R20), R7
@@ -1160,8 +1150,7 @@ inner_loop:
 	LSL  R1, R7, R7
 	RBIT R9, R9
 	CLZ  R9, R9
-	MOVD R9, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R9, R1
 	LSR  $0x03, R9, R9
 	SUB  R9, R21, R21
 	MOVD (R21), R9
@@ -1169,8 +1158,7 @@ inner_loop:
 	LSL  R1, R9, R9
 	RBIT R11, R11
 	CLZ  R11, R11
-	MOVD R11, R1
-	AND  $0x07, R1, R1
+	AND  $0x07, R11, R1
 	LSR  $0x03, R11, R11
 	SUB  R11, R22, R22
 	MOVD (R22), R11
@@ -1236,16 +1224,14 @@ TEXT ·decompress1x_main_loop_arm64(SB), $0-8
 
 outer_loop:
 	// Iterations allowed by the output: (limit - op) / 8
-	MOVD R6, R1
-	SUBS R5, R1, R1
+	SUBS R5, R6, R1
 	BLE  done
 	LSR  $0x03, R1, R1
 
 	// Iterations allowed by the input: a refill reads the 8 bytes below the window and
 	// moves it down by at most 7, so every read stays inside the stream while ip stays
 	// at least 8 above ilowest.
-	MOVD    R7, R11
-	SUB     R8, R11, R11
+	SUB     R8, R7, R11
 	LSR     $0x03, R11, R11
 	CMP     R1, R11
 	CSEL    LO, R11, R1, R1
@@ -1298,13 +1284,11 @@ inner_loop:
 	MOVB  R1, 4(R5)
 
 	// Refill the whole bytes consumed from below the window
-	MOVD R10, R12
-	AND  $0x38, R12, R12
+	AND  $0x38, R10, R12
 	MOVD -8(R7), R13
 	LSR  $0x01, R13, R13
 	AND  $0x07, R10, R10
-	MOVD R12, R1
-	EOR  $0x3f, R1, R1
+	EOR  $0x3f, R12, R1
 	LSR  R1, R13, R13
 	MOVD R10, R1
 	LSL  R1, R13, R13
@@ -1348,16 +1332,14 @@ TEXT ·decompress1x_8b_main_loop_arm64(SB), $0-8
 
 outer_loop:
 	// Iterations allowed by the output: (limit - op) / 8
-	MOVD R6, R1
-	SUBS R5, R1, R1
+	SUBS R5, R6, R1
 	BLE  done
 	LSR  $0x03, R1, R1
 
 	// Iterations allowed by the input: a refill reads the 8 bytes below the window and
 	// moves it down by at most 7, so every read stays inside the stream while ip stays
 	// at least 8 above ilowest.
-	MOVD    R7, R11
-	SUB     R8, R11, R11
+	SUB     R8, R7, R11
 	LSR     $0x03, R11, R11
 	CMP     R1, R11
 	CSEL    LO, R11, R1, R1
@@ -1426,13 +1408,11 @@ inner_loop:
 	MOVB  R1, 6(R5)
 
 	// Refill the whole bytes consumed from below the window
-	MOVD R10, R12
-	AND  $0x38, R12, R12
+	AND  $0x38, R10, R12
 	MOVD -8(R7), R13
 	LSR  $0x01, R13, R13
 	AND  $0x07, R10, R10
-	MOVD R12, R1
-	EOR  $0x3f, R1, R1
+	EOR  $0x3f, R12, R1
 	LSR  R1, R13, R13
 	MOVD R10, R1
 	LSL  R1, R13, R13
@@ -1476,16 +1456,14 @@ TEXT ·decompress1x_4b_main_loop_arm64(SB), $0-8
 
 outer_loop:
 	// Iterations allowed by the output: (limit - op) / 16
-	MOVD R6, R1
-	SUBS R5, R1, R1
+	SUBS R5, R6, R1
 	BLE  done
 	LSR  $0x04, R1, R1
 
 	// Iterations allowed by the input: a refill reads the 8 bytes below the window and
 	// moves it down by at most 7, so every read stays inside the stream while ip stays
 	// at least 8 above ilowest.
-	MOVD    R7, R11
-	SUB     R8, R11, R11
+	SUB     R8, R7, R11
 	LSR     $0x03, R11, R11
 	CMP     R1, R11
 	CSEL    LO, R11, R1, R1
@@ -1610,13 +1588,11 @@ inner_loop:
 	MOVB  R1, 13(R5)
 
 	// Refill the whole bytes consumed from below the window
-	MOVD R10, R12
-	AND  $0x38, R12, R12
+	AND  $0x38, R10, R12
 	MOVD -8(R7), R13
 	LSR  $0x01, R13, R13
 	AND  $0x07, R10, R10
-	MOVD R12, R1
-	EOR  $0x3f, R1, R1
+	EOR  $0x3f, R12, R1
 	LSR  R1, R13, R13
 	MOVD R10, R1
 	LSL  R1, R13, R13

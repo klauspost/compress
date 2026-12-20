@@ -68,7 +68,7 @@ jobs:
   generate:
     strategy:
       matrix:
-        pkg: [s2, zstd, huff0]
+        pkg: [s2, zstd, huff0, flate]
     runs-on: ubuntu-latest
     steps:
     - name: Set up Go

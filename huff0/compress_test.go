@@ -560,6 +560,127 @@ func TestCompress1XReuseCountsTable(t *testing.T) {
 	}
 }
 
+func TestCompressReuseMargin(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	letters := func(n, skew int) []byte {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = 'a' + byte(rng.Intn(26))
+			if rng.Intn(skew) == 0 {
+				b[i] = 'a' + byte(rng.Intn(4))
+			}
+		}
+		return b
+	}
+	prev := letters(4096, 1000)
+	for _, tc := range []struct {
+		name string
+		in   []byte
+		comp func([]byte, *Scratch) ([]byte, bool, error)
+	}{
+		{"1X", letters(1000, 2), Compress1X},
+		{"4X", letters(4000, 3), Compress4X},
+	} {
+		for _, wll := range []uint8{0, 4} {
+			t.Run(fmt.Sprintf("%s/wll%d", tc.name, wll), func(t *testing.T) {
+				size := func(p ReusePolicy, margin int) (int, bool) {
+					s := Scratch{WantLogLess: wll}
+					if _, _, err := tc.comp(prev, &s); err != nil {
+						t.Fatal(err)
+					}
+					s.Reuse, s.ReuseMargin = p, margin
+					out, reused, err := tc.comp(tc.in, &s)
+					if err != nil {
+						t.Fatal(p, margin, err)
+					}
+					return len(out), reused
+				}
+				reused, _ := size(ReusePolicyMust, 0)
+				fresh, _ := size(ReusePolicyNone, 0)
+				gain := reused - fresh
+				if gain < 32 {
+					t.Fatalf("a new table saves %d bytes; the test needs other input", gain)
+				}
+				// The choice uses size estimates, which are a few bytes off.
+				for _, c := range []struct {
+					margin int
+					reuse  bool
+				}{
+					{0, false},
+					{gain - 16, false},
+					{gain + 16, true},
+					// Reuse would come within the margin of the size limit.
+					{len(tc.in), false},
+				} {
+					if _, got := size(ReusePolicyAllow, c.margin); got != c.reuse {
+						t.Errorf("margin %d, gain %d: reused %v, want %v", c.margin, gain, got, c.reuse)
+					}
+				}
+			})
+		}
+	}
+
+	// A margin too large to apply is ignored.
+	t.Run("max", func(t *testing.T) {
+		in := bytes.Repeat([]byte("ab"), 2048)
+		var s Scratch
+		if _, _, err := Compress1X(in, &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Reuse, s.ReuseMargin = ReusePolicyAllow, math.MaxInt
+		if _, reused, err := Compress1X(in, &s); err != nil || !reused {
+			t.Fatalf("reused %v, err %v", reused, err)
+		}
+	})
+
+	// From 128 KiB, a 4X stream reusing a poor table could outgrow its 16-bit
+	// size, so the margin doesn't apply.
+	t.Run("4X/large", func(t *testing.T) {
+		prev := make([]byte, 131071)
+		for v := 1; v <= 128; v++ {
+			prev = append(prev, bytes.Repeat([]byte{byte(v)}, 1024)...)
+		}
+		in := append(bytes.Repeat([]byte{1}, 65536), make([]byte, 196607)...)
+		var s Scratch
+		if _, _, err := Compress1X(prev, &s); err != nil {
+			t.Fatal(err)
+		}
+		s.Reuse, s.ReuseMargin = ReusePolicyAllow, 60000
+		if _, reused, err := Compress4X(in, &s); err != nil || reused {
+			t.Fatalf("reused %v, err %v", reused, err)
+		}
+	})
+
+	// Here reuse is estimated just under the limit, but the 4X jump table
+	// and stream ends take it over, while a new table stays under.
+	t.Run("4X/limit", func(t *testing.T) {
+		rng := rand.New(rand.NewSource(1755))
+		k := 150 + rng.Intn(60)
+		gen := func(n, skew int) []byte {
+			b := make([]byte, n)
+			for i := range b {
+				b[i] = byte(rng.Intn(k))
+				if rng.Intn(skew) == 0 {
+					b[i] = byte(rng.Intn(8))
+				}
+			}
+			return b
+		}
+		prev := gen(4096, 2+rng.Intn(30))
+		in := gen(1024+rng.Intn(2048), 2+rng.Intn(30))
+		for _, p := range []ReusePolicy{ReusePolicyNone, ReusePolicyAllow} {
+			s := Scratch{WantLogLess: 4}
+			if _, _, err := Compress4X(prev, &s); err != nil {
+				t.Fatal(err)
+			}
+			s.Reuse, s.ReuseMargin = p, 8
+			if _, _, err := Compress4X(in, &s); err != nil {
+				t.Fatalf("policy %d: %v", p, err)
+			}
+		}
+	})
+}
+
 func TestCompressPreferFallback(t *testing.T) {
 	// The previous table has long codes for 1-4, so reusing it is rejected
 	// and a new table must be used.

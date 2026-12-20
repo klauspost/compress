@@ -21905,9 +21905,8 @@ lz4_s2_loop:
 	CMP   R1, R0
 	BHS   lz4_s2_dstfull
 	MOVBU (R2), R8
-	MOVD  R8, R10
 	LSR   $0x04, R8, R9
-	AND   $0x0f, R10, R10
+	AND   $0x0f, R8, R10
 	CMP   $0xf0, R8
 	BLO   lz4_s2_ll_end
 
@@ -22600,9 +22599,8 @@ lz4s_s2_loop:
 	CMP   R1, R0
 	BHS   lz4s_s2_dstfull
 	MOVBU (R2), R8
-	MOVD  R8, R10
 	LSR   $0x04, R8, R9
-	AND   $0x0f, R10, R10
+	AND   $0x0f, R8, R10
 	CMP   $0xf0, R8
 	BLO   lz4s_s2_ll_end
 
@@ -23295,9 +23293,8 @@ lz4_snappy_loop:
 	CMP   R1, R0
 	BHS   lz4_snappy_dstfull
 	MOVBU (R2), R6
-	MOVD  R6, R8
 	LSR   $0x04, R6, R7
-	AND   $0x0f, R8, R8
+	AND   $0x0f, R6, R8
 	CMP   $0xf0, R6
 	BLO   lz4_snappy_ll_end
 
@@ -23728,9 +23725,8 @@ lz4s_snappy_loop:
 	CMP   R1, R0
 	BHS   lz4s_snappy_dstfull
 	MOVBU (R2), R6
-	MOVD  R6, R8
 	LSR   $0x04, R6, R7
-	AND   $0x0f, R8, R8
+	AND   $0x0f, R6, R8
 	CMP   $0xf0, R6
 	BLO   lz4s_snappy_ll_end
 
