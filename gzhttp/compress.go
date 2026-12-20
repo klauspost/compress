@@ -135,6 +135,7 @@ type GzipResponseWriter struct {
 
 	code        int  // Saves the WriteHeader value.
 	wroteHeader bool // A final status has been selected, even while buffering.
+	compressing bool // Compression headers have been committed; compressor is initialized on first non-empty write.
 
 	minSize          int    // Specifies the minimum response size to gzip. If the response length is bigger than this value, it is compressed.
 	buf              []byte // Holds the first part of the write before reaching the minSize or the end of the write.
@@ -162,6 +163,15 @@ func (w GzipResponseWriterWithCloseNotify) CloseNotify() <-chan bool {
 func (w *GzipResponseWriter) Write(b []byte) (int, error) {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
+	}
+	// Compression headers were already committed on an earlier empty Write.
+	if w.compressing && w.gw == nil && w.zw == nil && w.bw == nil {
+		if len(b) == 0 {
+			return 0, nil
+		}
+		if err := w.initCompressor(b); err != nil {
+			return 0, err
+		}
 	}
 	// Compression writer is initialized. Use it.
 	if w.gw != nil {
@@ -337,63 +347,14 @@ func (w *GzipResponseWriter) startCompression(remain []byte) error {
 		// Ensure that no other WriteHeader's happen
 		w.code = 0
 	}
+	w.compressing = true
 
 	// Initialize and flush the buffer into the compressed response if there are any bytes.
 	// If there aren't any, we shouldn't initialize it yet because on Close it will
 	// write the compression header even if nothing was ever written.
 	if len(w.buf) > 0 {
-		// Initialize the compression response.
-		w.init()
-
-		// Set random jitter based on CRC or SHA-256 of current buffer.
-		if len(w.randomJitter) > 0 {
-			var jitRNG uint32
-			if w.jitterBuffer > 0 {
-				// Use only up to "w.jitterBuffer", otherwise the output depends on write sizes.
-				// w.buf can grow to wantBuf (max(minSize, 512[, jitterBuffer])), which may exceed jitterBuffer.
-				hashBuf := w.buf
-				if len(hashBuf) > w.jitterBuffer {
-					hashBuf = hashBuf[:w.jitterBuffer]
-				}
-				if w.sha256Jitter {
-					h := sha256.New()
-					h.Write(hashBuf)
-					if len(remain) > 0 && len(hashBuf) < w.jitterBuffer {
-						remain := remain
-						if len(remain)+len(hashBuf) > w.jitterBuffer {
-							remain = remain[:w.jitterBuffer-len(hashBuf)]
-						}
-						h.Write(remain)
-					}
-					var tmp [sha256.Size]byte
-					jitRNG = binary.LittleEndian.Uint32(h.Sum(tmp[:0]))
-				} else {
-					h := crc32.Update(0, castagnoliTable, hashBuf)
-					if len(remain) > 0 && len(hashBuf) < w.jitterBuffer {
-						remain := remain
-						if len(remain)+len(hashBuf) > w.jitterBuffer {
-							remain = remain[:w.jitterBuffer-len(hashBuf)]
-						}
-						h = crc32.Update(h, castagnoliTable, remain)
-					}
-					jitRNG = bits.RotateLeft32(h, 19) ^ 0xab0755de
-				}
-			} else {
-				// Get from rand.Reader
-				var tmp [4]byte
-				_, err := rand.Read(tmp[:])
-				if err != nil {
-					return fmt.Errorf("gzhttp: %w", err)
-				}
-				jitRNG = binary.LittleEndian.Uint32(tmp[:])
-			}
-			jit := w.randomJitter[:1+jitRNG%uint32(len(w.randomJitter)-1)]
-			if w.enc == encodingGzip {
-				w.gw.(writer.GzipWriterExt).SetHeader(writer.Header{Comment: jit})
-			} else if w.enc == encodingZstd {
-				// Store jitter for zstd to write as skippable frame on Close
-				w.zstdJitter = []byte(jit)
-			}
+		if err := w.initCompressor(remain); err != nil {
+			return err
 		}
 
 		var n int
@@ -414,6 +375,63 @@ func (w *GzipResponseWriter) startCompression(remain []byte) error {
 		}
 		w.buf = w.buf[:0]
 		return err
+	}
+	return nil
+}
+
+// initCompressor initializes the pooled compressor and applies any configured jitter.
+func (w *GzipResponseWriter) initCompressor(remain []byte) error {
+	w.init()
+
+	// Set random jitter based on CRC or SHA-256 of current buffer.
+	if len(w.randomJitter) > 0 {
+		var jitRNG uint32
+		if w.jitterBuffer > 0 {
+			// Use only up to "w.jitterBuffer", otherwise the output depends on write sizes.
+			// w.buf can grow to wantBuf (max(minSize, 512[, jitterBuffer])), which may exceed jitterBuffer.
+			hashBuf := w.buf
+			if len(hashBuf) > w.jitterBuffer {
+				hashBuf = hashBuf[:w.jitterBuffer]
+			}
+			if w.sha256Jitter {
+				h := sha256.New()
+				h.Write(hashBuf)
+				if len(remain) > 0 && len(hashBuf) < w.jitterBuffer {
+					remain := remain
+					if len(remain)+len(hashBuf) > w.jitterBuffer {
+						remain = remain[:w.jitterBuffer-len(hashBuf)]
+					}
+					h.Write(remain)
+				}
+				var tmp [sha256.Size]byte
+				jitRNG = binary.LittleEndian.Uint32(h.Sum(tmp[:0]))
+			} else {
+				h := crc32.Update(0, castagnoliTable, hashBuf)
+				if len(remain) > 0 && len(hashBuf) < w.jitterBuffer {
+					remain := remain
+					if len(remain)+len(hashBuf) > w.jitterBuffer {
+						remain = remain[:w.jitterBuffer-len(hashBuf)]
+					}
+					h = crc32.Update(h, castagnoliTable, remain)
+				}
+				jitRNG = bits.RotateLeft32(h, 19) ^ 0xab0755de
+			}
+		} else {
+			// Get from rand.Reader
+			var tmp [4]byte
+			_, err := rand.Read(tmp[:])
+			if err != nil {
+				return fmt.Errorf("gzhttp: %w", err)
+			}
+			jitRNG = binary.LittleEndian.Uint32(tmp[:])
+		}
+		jit := w.randomJitter[:1+jitRNG%uint32(len(w.randomJitter)-1)]
+		if w.enc == encodingGzip {
+			w.gw.(writer.GzipWriterExt).SetHeader(writer.Header{Comment: jit})
+		} else if w.enc == encodingZstd {
+			// Store jitter for zstd to write as skippable frame on Close
+			w.zstdJitter = []byte(jit)
+		}
 	}
 	return nil
 }
