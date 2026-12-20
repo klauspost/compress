@@ -11,10 +11,12 @@ import (
 	"hash/crc32"
 	"math"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"testing"
 
 	"github.com/klauspost/compress/internal/fuzz"
+	"github.com/klauspost/compress/internal/guard"
 	"github.com/klauspost/compress/internal/lz4ref"
 	"github.com/klauspost/compress/internal/snapref"
 )
@@ -380,46 +382,33 @@ func FuzzLZ4Block(f *testing.F) {
 	)
 
 	conv := LZ4Converter{}
+	// The input (read-only) and capped outputs end at guard pages, mapped once
+	// and reused across execs, so reads past len(src) and writes past cap(dst) fault.
+	gSrc, gDst := guard.ForTest(f, maxSize), guard.ForTest(f, 3*maxSize+4096)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > maxSize || len(data) == 0 {
 			return
 		}
+		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
+		data = gSrc.ReadOnlyCopy(data, true)
 
 		// Convert again into a dst that is too small or too large by up to len(data).
-		const (
-			guard  = 16 // Bytes after cap(dst) that must stay untouched.
-			margin = 16 // Conversion must succeed with this much spare capacity.
-		)
+		const margin = 16 // Conversion must succeed with this much spare capacity.
 		h := crc32.ChecksumIEEE(data)
 		delta := int(h>>1) % len(data)
 		if h&1 == 0 {
 			delta = -delta
 		}
 		large := make([]byte, len(data)*2+4096)
-		// Bytes after len(src) that must not be copied to dst.
-		src := append(data[:len(data):len(data)], bytes.Repeat([]byte{0x55}, guard)...)[:len(data):len(data)]
-		src2 := append(data[:len(data):len(data)], bytes.Repeat([]byte{0x5a}, guard)...)[:len(data):len(data)]
 		for name, conv := range lz4Converters {
-			want, wantN, wantErr := conv(large[:0], src)
+			want, wantN, wantErr := conv(large[:0], data)
 			n := len(data) + delta
 			if wantErr == nil {
 				n = len(want) + delta
 			}
 			n = max(n, 0)
-			buf := bytes.Repeat([]byte{0xaa}, n+guard)
-			got, gotN, err := conv(buf[:0:n], src)
-			if bytes.Count(buf[n:], []byte{0xaa}) != guard {
-				t.Fatalf("%s: cap %d, need %d: wrote past cap(dst)", name, n, len(want))
-			}
-			if err == nil && bytes.IndexByte(buf[len(got):n], 0x55) >= 0 {
-				// src itself may hold 0x55; only a read past it depends on the guard.
-				buf2 := bytes.Repeat([]byte{0xaa}, n+guard)
-				conv(buf2[:0:n], src2)
-				if !bytes.Equal(buf, buf2) {
-					t.Fatalf("%s: read past len(src)", name)
-				}
-			}
+			got, gotN, err := conv(gDst.Filled(n, 0xaa)[:0], data)
 			switch {
 			case err == nil && (wantErr != nil || gotN != wantN || !bytes.Equal(got, want)),
 				err == ErrCorrupt && wantErr != ErrCorrupt,

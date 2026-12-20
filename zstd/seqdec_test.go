@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/klauspost/compress/internal/cpuinfo"
+	"github.com/klauspost/compress/internal/guard"
 	"github.com/klauspost/compress/internal/silesiatest"
 	"github.com/klauspost/compress/zip"
 )
@@ -404,8 +406,8 @@ func Test_seqdec_execute(t *testing.T) {
 		fatalIf(s.matchLengths.init(s.br))
 
 		fatalIf(s.decode(seqs))
-		hist := make([]byte, ref.win)
-		lits := s.literals
+		hist := guard.Input(tb, make([]byte, ref.win))
+		lits := guard.Input(tb, make([]byte, ref.lits+compressedBlockOverAlloc))[:ref.lits]
 
 		t.Run(tt.Name, func(t *testing.T) {
 			// Prefetch off, then forced on (which on these small windows
@@ -455,8 +457,8 @@ func Test_seqdec_decodeSync(t *testing.T) {
 			var buf = bytes.NewBuffer(seqData)
 			s := readDecoders(tb, buf, ref)
 
-			lits := s.literals
-			hist := make([]byte, ref.win)
+			lits := guard.Input(tb, make([]byte, ref.lits+compressedBlockOverAlloc))[:ref.lits]
+			hist := guard.Input(tb, make([]byte, ref.win))
 			t.Run(tt.Name, func(t *testing.T) {
 				fatalIf := func(err error) {
 					if err != nil {
@@ -491,7 +493,7 @@ func Test_seqdec_decodeSync(t *testing.T) {
 					fatalIf(s.matchLengths.init(s.br))
 					s.literals = lits
 					s.prevOffset = ref.prevOffsets
-					s.out = make([]byte, 0, v.outCap)
+					s.out = guard.Output(t, v.outCap)[:0]
 					usesSafe := decodeSyncUsesSafe(&s)
 					supported, err := s.decodeSyncSimple(hist)
 					switch {
@@ -542,7 +544,7 @@ func TestExecuteShortSequences(t *testing.T) {
 		rng.Read(b)
 		return b
 	}
-	hist, dict := random(100), random(100)
+	hist, dict := guard.Input(t, random(100)), guard.Input(t, random(100))
 
 	tests := []struct {
 		name       string
@@ -551,7 +553,7 @@ func TestExecuteShortSequences(t *testing.T) {
 		{"nodict", nil, hist},
 		{"dict", dict, hist},
 		{"dict-nohist", dict, nil},
-		{"dict-tiny-nohist", random(3), nil},
+		{"dict-tiny-nohist", guard.Input(t, random(3)), nil},
 	}
 	for _, tt := range tests {
 		// The reference output is everything after dict and hist.
@@ -598,8 +600,8 @@ func TestExecuteShortSequences(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/litextra=%d/extra=%d", tt.name, litExtra, extra), func(t *testing.T) {
 					s := sequenceDecs{
 						dict:       tt.dict,
-						literals:   append(make([]byte, 0, len(lits)+litExtra), lits...),
-						out:        make([]byte, 0, len(want)+extra),
+						literals:   guard.Input(t, slices.Concat(lits, make([]byte, litExtra)))[:len(lits)],
+						out:        guard.Output(t, len(want)+extra)[:0],
 						seqSize:    len(want),
 						windowSize: 1 << 17,
 					}

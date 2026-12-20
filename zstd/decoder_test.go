@@ -31,6 +31,7 @@ import (
 	// "github.com/DataDog/zstd"
 	// zstd "github.com/valyala/gozstd"
 
+	"github.com/klauspost/compress/internal/guard"
 	"github.com/klauspost/compress/internal/pool"
 	"github.com/klauspost/compress/internal/silesiatest"
 	"github.com/klauspost/compress/zstd/internal/xxhash"
@@ -800,6 +801,7 @@ func TestDecoderRegression(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
+			in = guard.Input(t, in)
 			got, gotErr := dec.DecodeAll(in, make([]byte, 0, len(in)))
 			t.Log("Received:", len(got), gotErr)
 
@@ -2214,9 +2216,15 @@ func testDecoderDecodeAll(t *testing.T, fn string, dec *Decoder) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			in = guard.Input(t, in)
 			wantB := want[tt.Name]
+			// Exactly the output's size, so writes past it fault.
+			got, err := dec.DecodeAll(in, guard.Output(t, len(wantB))[:0])
+			if err != nil || !bytes.Equal(got, wantB) {
+				t.Fatalf("exact capacity: %v, output equal: %v", err, bytes.Equal(got, wantB))
+			}
 			// make a buffer that is too small.
-			got, err := dec.DecodeAll(in, make([]byte, 10, 200))
+			got, err = dec.DecodeAll(in, make([]byte, 10, 200))
 			if err != nil {
 				t.Error(err)
 			}
@@ -2270,6 +2278,7 @@ func testDecoderDecodeAllError(t *testing.T, fn string, dec *Decoder, errMap map
 			if err != nil {
 				t.Fatal(err)
 			}
+			in = guard.Input(t, in)
 			// make a buffer that is small.
 			got, err := dec.DecodeAll(in, make([]byte, 0, 20))
 			if err == nil {
