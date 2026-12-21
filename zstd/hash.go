@@ -55,3 +55,17 @@ func hashPrimes8and5() (prime8, prime5 uint64) {
 	}
 	return prime8bytes, prime5bytes
 }
+
+// hashPrimes6 is a var so arm64 keeps prime6bytes in a register across calls
+// instead of rebuilding the 48-bit constant at every use. The fastest encoder
+// hashes 6 bytes. See hashPrimes8and5.
+var hashPrimes6 = [1]uint64{prime6bytes}
+
+// hashPrime6 returns prime6bytes for encoders that hash 6 bytes. Where
+// registers are too scarce to hold it, it returns the constant.
+func hashPrime6() uint64 {
+	if hashPrimesInRegs {
+		return hashPrimes6[0]
+	}
+	return prime6bytes
+}

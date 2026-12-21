@@ -26,6 +26,12 @@ type fastEncoder struct {
 	table [tableSize]tableEntry
 }
 
+// fastHash6 is hashLen(u, hashLog, tableFastHashLen) with the prime passed in,
+// so arm64 keeps it in a register. See hashPrime6.
+func fastHash6(u, prime uint64) uint32 {
+	return uint32(((u << (64 - 48)) * prime) >> (64 - tableBits))
+}
+
 type fastEncoderDict struct {
 	fastEncoder
 	dictTable []tableEntry
@@ -85,9 +91,9 @@ func (e *fastEncoder) Encode(blk *blockEnc, src []byte) {
 	const stepSize = 2
 
 	// TEMPLATE
-	const hashLog = tableBits
 	// seems global, but would be nice to tweak.
 	const kSearchStrength = 6
+	prime6 := hashPrime6()
 
 	// nextEmit is where in src the next emitLiteral should start from.
 	nextEmit := s
@@ -123,8 +129,8 @@ encodeLoop:
 				panic("offset0 was 0")
 			}
 
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
-			nextHash2 := hashLen(cv>>8, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
+			nextHash2 := fastHash6(cv>>8, prime6)
 			candidate := e.table[nextHash]
 			candidate2 := e.table[nextHash2]
 			repIndex := s - offset1 + 2
@@ -256,7 +262,7 @@ encodeLoop:
 			l := 4 + e.matchlen(s+4, o2+4, src)
 
 			// Store this, since we have it.
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
 			e.table[nextHash] = tableEntry{offset: s + e.cur, val: uint32(cv)}
 			seq.matchLen = uint32(l) - zstdMinMatch
 			seq.litLen = 0
@@ -327,9 +333,9 @@ func (e *fastEncoder) EncodeNoHist(blk *blockEnc, src []byte) {
 	const stepSize = 2
 
 	// TEMPLATE
-	const hashLog = tableBits
 	// seems global, but would be nice to tweak.
 	const kSearchStrength = 6
+	prime6 := hashPrime6()
 
 	// nextEmit is where in src the next emitLiteral should start from.
 	nextEmit := s
@@ -360,8 +366,8 @@ encodeLoop:
 		// By not using them for the first 3 matches
 
 		for {
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
-			nextHash2 := hashLen(cv>>8, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
+			nextHash2 := fastHash6(cv>>8, prime6)
 			candidate := e.table[nextHash]
 			candidate2 := e.table[nextHash2]
 			repIndex := s - offset1 + 2
@@ -496,7 +502,7 @@ encodeLoop:
 			l := 4 + e.matchlen(s+4, o2+4, src)
 
 			// Store this, since we have it.
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
 			e.table[nextHash] = tableEntry{offset: s + e.cur, val: uint32(cv)}
 			seq.matchLen = uint32(l) - zstdMinMatch
 			seq.litLen = 0
@@ -583,9 +589,9 @@ func (e *fastEncoderDict) Encode(blk *blockEnc, src []byte) {
 	const stepSize = 2
 
 	// TEMPLATE
-	const hashLog = tableBits
 	// seems global, but would be nice to tweak.
 	const kSearchStrength = 7
+	prime6 := hashPrime6()
 
 	// nextEmit is where in src the next emitLiteral should start from.
 	nextEmit := s
@@ -621,8 +627,8 @@ encodeLoop:
 				panic("offset0 was 0")
 			}
 
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
-			nextHash2 := hashLen(cv>>8, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
+			nextHash2 := fastHash6(cv>>8, prime6)
 			candidate := e.table[nextHash]
 			candidate2 := e.table[nextHash2]
 			repIndex := s - offset1 + 2
@@ -757,7 +763,7 @@ encodeLoop:
 			l := 4 + e.matchlen(s+4, o2+4, src)
 
 			// Store this, since we have it.
-			nextHash := hashLen(cv, hashLog, tableFastHashLen)
+			nextHash := fastHash6(cv, prime6)
 			e.table[nextHash] = tableEntry{offset: s + e.cur, val: uint32(cv)}
 			e.markEntryDirty(nextHash)
 			seq.matchLen = uint32(l) - zstdMinMatch
