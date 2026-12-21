@@ -728,10 +728,12 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 	switch {
 	case len(b.sequences) < 128:
 		b.output = append(b.output, uint8(len(b.sequences)))
-	case len(b.sequences) < 0x7f00: // TODO: this could be wrong
+	case len(b.sequences) < 0x7f00: // n>>8 <= 126, so the high byte stays < 255.
 		n := len(b.sequences)
 		b.output = append(b.output, 128+uint8(n>>8), uint8(n))
 	default:
+		// Blocks are at most maxCompressedBlockSize, so n-0x7f00 stays
+		// below 65536 and fits the 16-bit remainder.
 		n := len(b.sequences) - 0x7f00
 		b.output = append(b.output, 255, uint8(n), uint8(n>>8))
 	}
