@@ -515,6 +515,32 @@ func TestWriterCopyZip64Offset(t *testing.T) {
 	}
 }
 
+// TestWriterCentralExtraTooLong checks that Close fails if Extra fits the local
+// header but not the central directory, where the Zip64 offset is added to it.
+func TestWriterCentralExtraTooLong(t *testing.T) {
+	const zip64OffsetLen = 12
+	for _, test := range []struct {
+		size int
+		want error
+	}{
+		{uint16max - zip64OffsetLen, nil},
+		{uint16max - zip64OffsetLen + 1, errLongExtra},
+	} {
+		extra := make([]byte, test.size)
+		binary.LittleEndian.PutUint16(extra, 0xcafe)
+		binary.LittleEndian.PutUint16(extra[2:], uint16(test.size-4))
+
+		w := NewWriter(io.Discard)
+		w.SetOffset(1 << 32)
+		if _, err := w.CreateRaw(&FileHeader{Name: "a", Extra: extra}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != test.want {
+			t.Errorf("Close with %d bytes of Extra = %v, want %v", test.size, err, test.want)
+		}
+	}
+}
+
 // TestWriterZip64ExtraFields checks that each header has a single Zip64 field that
 // covers its 0xFFFFFFFF placeholders, whatever Extra already contains.
 func TestWriterZip64ExtraFields(t *testing.T) {

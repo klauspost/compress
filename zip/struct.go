@@ -157,8 +157,8 @@ type FileHeader struct {
 	UncompressedSize64 uint64
 
 	// Extra are the extensible data fields. The writer automatically includes
-	// the appropriate Zip64 field if necessary, and [Writer.Close] appends the
-	// Central Directory version of the Zip64 field to Extra.
+	// the appropriate Zip64 field if necessary, in place of any Zip64 fields
+	// in Extra.
 	Extra []byte
 
 	ExternalAttrs uint32 // Meaning depends on CreatorVersion

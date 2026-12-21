@@ -762,6 +762,15 @@ func TestHeaderTooLongErr(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+
+	// The rejected files must not be listed in the archive.
+	r, err := NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.File) != 0 {
+		t.Errorf("archive lists %d rejected files", len(r.File))
+	}
 }
 
 func TestHeaderIgnoredSize(t *testing.T) {

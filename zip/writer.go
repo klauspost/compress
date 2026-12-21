@@ -131,6 +131,9 @@ func (w *Writer) Close() error {
 			zip64ExtraInfo = buf[:4+size]
 		}
 		extra := replaceZip64Extra(h.Extra, zip64ExtraInfo)
+		if len(extra) > uint16max {
+			return errLongExtra
+		}
 
 		var buf [directoryHeaderLen]byte
 		b := writeBuf(buf[:])
@@ -392,10 +395,10 @@ func (w *Writer) CreateHeader(fh *FileHeader) (io.Writer, error) {
 		fw.header = h
 		ow = fw
 	}
-	w.dir = append(w.dir, h)
 	if err := writeHeader(w.cw, h); err != nil {
 		return nil, err
 	}
+	w.dir = append(w.dir, h)
 	// If we're creating a directory, fw is nil.
 	w.last = fw
 	return ow, nil
@@ -539,10 +542,10 @@ func (w *Writer) CreateRaw(fh *FileHeader) (io.Writer, error) {
 		offset:     uint64(w.cw.count),
 		raw:        true,
 	}
-	w.dir = append(w.dir, h)
 	if err := writeHeader(w.cw, h); err != nil {
 		return nil, err
 	}
+	w.dir = append(w.dir, h)
 
 	if strings.HasSuffix(fh.Name, "/") {
 		w.last = nil
