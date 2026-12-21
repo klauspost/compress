@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/bits"
 
+	"github.com/klauspost/compress/internal/le"
 	"github.com/klauspost/compress/zstd/internal/xxhash"
 )
 
@@ -136,7 +137,11 @@ func (e *fastBase) UseBlock(enc *blockEnc) {
 	e.blk = enc
 }
 
-func (e *fastBase) matchlen(s, t int32, src []byte) int32 {
+// matchlen returns the length of the match between src[s:] and src[t:].
+// t must be less than s.
+// This is matchLen without slicing src, which costs more than comparing a short match.
+// It must stay within the inlining budget; check with -gcflags=-m=2.
+func (e *fastBase) matchlen(s, t int, src []byte) (n int) {
 	if debugAsserts {
 		if s < 0 {
 			err := fmt.Sprintf("s (%d) < 0", s)
@@ -146,7 +151,7 @@ func (e *fastBase) matchlen(s, t int32, src []byte) int32 {
 			err := fmt.Sprintf("t (%d) < 0", t)
 			panic(err)
 		}
-		if s-t > e.maxMatchOff {
+		if int32(s-t) > e.maxMatchOff {
 			err := fmt.Sprintf("s (%d) - t (%d) > maxMatchOff (%d)", s, t, e.maxMatchOff)
 			panic(err)
 		}
@@ -154,7 +159,16 @@ func (e *fastBase) matchlen(s, t int32, src []byte) int32 {
 			panic(fmt.Sprintf("len(src)-s (%d) > maxCompressedBlockSize (%d)", len(src)-int(s), maxCompressedBlockSize))
 		}
 	}
-	return int32(matchLen(src[s:], src[t:]))
+	for ; s <= len(src)-8; s += 8 {
+		if diff := le.Load64(src, s) ^ le.Load64(src, t+n); diff != 0 {
+			return n + bits.TrailingZeros64(diff)>>3
+		}
+		n += 8
+	}
+	for ; s < len(src) && src[s] == src[t+n]; s++ {
+		n++
+	}
+	return n
 }
 
 // resetBasePrefix resets the encoder state and uses prefix as initial history,

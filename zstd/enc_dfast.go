@@ -150,7 +150,7 @@ encodeLoop:
 				if repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>(repOff*8)) {
 					// Consider history as well.
 					var seq seq
-					length := 4 + e.matchlen(s+4+repOff, repIndex+4, src)
+					length := 4 + int32(e.matchlen(int(s+4+repOff), int(repIndex+4), src))
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -272,7 +272,7 @@ encodeLoop:
 		}
 
 		// Extend the 4-byte match as long as possible.
-		l := e.matchlen(s+4, t+4, src) + 4
+		l := int32(e.matchlen(int(s+4), int(t+4), src)) + 4
 
 		// Extend backwards
 		tMin := max(s-e.maxMatchOff, 0)
@@ -340,7 +340,7 @@ encodeLoop:
 
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + e.matchlen(s+4, o2+4, src)
+			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
 
 			entry := tableEntry{offset: s + e.cur, val: uint32(cv)}
 			e.longTable[nextHashL] = entry
@@ -768,7 +768,7 @@ encodeLoop:
 				if repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>(repOff*8)) {
 					// Consider history as well.
 					var seq seq
-					length := 4 + e.matchlen(s+4+repOff, repIndex+4, src)
+					length := 4 + int32(e.matchlen(int(s+4+repOff), int(repIndex+4), src))
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -891,7 +891,7 @@ encodeLoop:
 		}
 
 		// Extend the 4-byte match as long as possible.
-		l := e.matchlen(s+4, t+4, src) + 4
+		l := int32(e.matchlen(int(s+4), int(t+4), src)) + 4
 
 		// Extend backwards
 		tMin := max(s-e.maxMatchOff, 0)
@@ -967,7 +967,7 @@ encodeLoop:
 
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + e.matchlen(s+4, o2+4, src)
+			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
 
 			entry := tableEntry{offset: s + e.cur, val: uint32(cv)}
 			e.longTable[nextHashL] = entry

@@ -11,6 +11,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,13 @@ func TestMatchLen(t *testing.T) {
 	check := func(x, y []byte, l int) {
 		if m := matchLen(x, y); m != l {
 			t.Error("expected", l, "got", m)
+		}
+		// Same match with y as history before x. The match continues past the end
+		// of src, so reading too far gives a longer match.
+		e := fastBase{maxMatchOff: maxCompressedBlockSize}
+		src := slices.Concat(y, x, y[len(x):])[:len(y)+len(x)]
+		if m := e.matchlen(len(y), 0, src); m != l {
+			t.Error("fastBase.matchlen: expected", l, "got", m)
 		}
 	}
 

@@ -141,7 +141,7 @@ encodeLoop:
 			if canRepeat && repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>16) {
 				// Consider history as well.
 				var seq seq
-				length := 4 + e.matchlen(s+6, repIndex+4, src)
+				length := 4 + int32(e.matchlen(int(s+6), int(repIndex+4), src))
 				seq.matchLen = uint32(length - zstdMinMatch)
 
 				// We might be able to match backwards.
@@ -225,7 +225,7 @@ encodeLoop:
 		}
 
 		// Extend the 4-byte match as long as possible.
-		l := e.matchlen(s+4, t+4, src) + 4
+		l := int32(e.matchlen(int(s+4), int(t+4), src)) + 4
 
 		// Extend backwards
 		tMin := max(s-e.maxMatchOff, 0)
@@ -259,7 +259,7 @@ encodeLoop:
 		if o2 := s - offset2; canRepeat && load3232(src, o2) == uint32(cv) {
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + e.matchlen(s+4, o2+4, src)
+			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
 
 			// Store this, since we have it.
 			nextHash := fastHash6(cv, prime6)
@@ -378,7 +378,7 @@ encodeLoop:
 			if len(blk.sequences) > 2 && load3232(src, repIndex) == uint32(cv>>16) {
 				// Consider history as well.
 				var seq seq
-				length := 4 + e.matchlen(s+6, repIndex+4, src)
+				length := 4 + int32(e.matchlen(int(s+6), int(repIndex+4), src))
 
 				seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -465,7 +465,7 @@ encodeLoop:
 			panic(fmt.Sprintf("t (%d) < 0 ", t))
 		}
 		// Extend the 4-byte match as long as possible.
-		l := e.matchlen(s+4, t+4, src) + 4
+		l := int32(e.matchlen(int(s+4), int(t+4), src)) + 4
 
 		// Extend backwards
 		tMin := max(s-e.maxMatchOff, 0)
@@ -499,7 +499,7 @@ encodeLoop:
 		if o2 := s - offset2; len(blk.sequences) > 2 && load3232(src, o2) == uint32(cv) {
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + e.matchlen(s+4, o2+4, src)
+			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
 
 			// Store this, since we have it.
 			nextHash := fastHash6(cv, prime6)
@@ -641,7 +641,7 @@ encodeLoop:
 			if canRepeat && repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>16) {
 				// Consider history as well.
 				var seq seq
-				length := 4 + e.matchlen(s+6, repIndex+4, src)
+				length := 4 + int32(e.matchlen(int(s+6), int(repIndex+4), src))
 
 				seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -726,7 +726,7 @@ encodeLoop:
 		}
 
 		// Extend the 4-byte match as long as possible.
-		l := e.matchlen(s+4, t+4, src) + 4
+		l := int32(e.matchlen(int(s+4), int(t+4), src)) + 4
 
 		// Extend backwards
 		tMin := max(s-e.maxMatchOff, 0)
@@ -760,7 +760,7 @@ encodeLoop:
 		if o2 := s - offset2; canRepeat && load3232(src, o2) == uint32(cv) {
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + e.matchlen(s+4, o2+4, src)
+			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
 
 			// Store this, since we have it.
 			nextHash := fastHash6(cv, prime6)
