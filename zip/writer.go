@@ -12,7 +12,6 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -106,6 +105,7 @@ func (w *Writer) Close() error {
 		// The spec is clear though that all and only the fields that REACH OR
 		// EXCEED 4GiB - 1 are included in the Zip64 extra, once it's present.
 		readerVersion := h.ReaderVersion
+		var zip64ExtraInfo []byte
 		if h.CompressedSize64 >= uint32max || h.UncompressedSize64 >= uint32max || h.offset >= uint32max {
 			usedZip64 = true
 			readerVersion = max(readerVersion, zipVersion45)
@@ -128,8 +128,9 @@ func (w *Writer) Close() error {
 			}
 			sb := writeBuf(buf[2:])
 			sb.uint16(size)
-			h.Extra = append(h.Extra, buf[:4+size]...)
+			zip64ExtraInfo = buf[:4+size]
 		}
+		extra := replaceZip64Extra(h.Extra, zip64ExtraInfo)
 
 		var buf [directoryHeaderLen]byte
 		b := writeBuf(buf[:])
@@ -144,7 +145,7 @@ func (w *Writer) Close() error {
 		b.uint32(uint32(min(h.CompressedSize64, uint32max)))
 		b.uint32(uint32(min(h.UncompressedSize64, uint32max)))
 		b.uint16(uint16(len(h.Name)))
-		b.uint16(uint16(len(h.Extra)))
+		b.uint16(uint16(len(extra)))
 		b.uint16(uint16(len(h.Comment)))
 		b = b[4:] // skip disk number start and internal file attr (2x uint16)
 		b.uint32(h.ExternalAttrs)
@@ -155,7 +156,7 @@ func (w *Writer) Close() error {
 		if _, err := io.WriteString(w.cw, h.Name); err != nil {
 			return err
 		}
-		if _, err := w.cw.Write(h.Extra); err != nil {
+		if _, err := w.cw.Write(extra); err != nil {
 			return err
 		}
 		if _, err := io.WriteString(w.cw, h.Comment); err != nil {
@@ -425,6 +426,10 @@ func writeHeader(w io.Writer, h *header) error {
 	// field with BOTH sizes, per the spec and matching Info-ZIP. Note this is
 	// different from the Central Directory Zip64 extra field logic, somehow.
 	//
+	// If [Writer.CreateRaw] is used with the data descriptor flag set, we know
+	// that [fileWriter.writeDataDescriptor] will use 64-bit sizes. We signal that
+	// like Info-ZIP does, with placeholders and a Zip64 extra field with zeroes.
+	//
 	// (One final interesting case that doesn't apply to us: if the input is
 	// streaming but the output is seekable, Info-ZIP always writes Zip64 extra
 	// fields, and then goes back and patches in the sizes, even for files < 4GiB.)
@@ -432,16 +437,19 @@ func writeHeader(w io.Writer, h *header) error {
 	var zip64ExtraInfo []byte
 	readerVersion := h.ReaderVersion
 	noDataDescriptor := h.raw && !h.hasDataDescriptor()
-	if noDataDescriptor && (h.CompressedSize64 > uint32max || h.UncompressedSize64 > uint32max) {
+	if h.raw && (h.CompressedSize64 > uint32max || h.UncompressedSize64 > uint32max) {
 		readerVersion = max(readerVersion, zipVersion45)
 		zip64ExtraInfo = make([]byte, 20) // 2x uint16 + 2x uint64
 		b := writeBuf(zip64ExtraInfo)
 		b.uint16(zip64ExtraID)
 		b.uint16(16) // size of Zip64 extra field data
-		b.uint64(h.UncompressedSize64)
-		b.uint64(h.CompressedSize64)
+		if noDataDescriptor {
+			b.uint64(h.UncompressedSize64)
+			b.uint64(h.CompressedSize64)
+		}
 	}
-	if len(h.Extra)+len(zip64ExtraInfo) > maxUint16 {
+	extra := replaceZip64Extra(h.Extra, zip64ExtraInfo)
+	if len(extra) > maxUint16 {
 		return errLongExtra
 	}
 
@@ -455,33 +463,57 @@ func writeHeader(w io.Writer, h *header) error {
 	b.uint16(h.ModifiedDate)
 	if noDataDescriptor {
 		b.uint32(h.CRC32)
-		if zip64ExtraInfo != nil {
-			b.uint32(uint32max)
-			b.uint32(uint32max)
-		} else {
-			b.uint32(uint32(h.CompressedSize64))
-			b.uint32(uint32(h.UncompressedSize64))
-		}
 	} else {
-		b.uint32(0) // crc32
+		b.uint32(0)
+	}
+	switch {
+	case zip64ExtraInfo != nil:
+		b.uint32(uint32max)
+		b.uint32(uint32max)
+	case noDataDescriptor:
+		b.uint32(uint32(h.CompressedSize64))
+		b.uint32(uint32(h.UncompressedSize64))
+	default:
 		b.uint32(0) // compressed size
 		b.uint32(0) // uncompressed size
 	}
 	b.uint16(uint16(len(h.Name)))
-	b.uint16(uint16(len(h.Extra) + len(zip64ExtraInfo)))
+	b.uint16(uint16(len(extra)))
 	if _, err := w.Write(buf[:]); err != nil {
 		return err
 	}
 	if _, err := io.WriteString(w, h.Name); err != nil {
 		return err
 	}
-	if _, err := w.Write(h.Extra); err != nil {
-		return err
-	}
-	if _, err := w.Write(zip64ExtraInfo); err != nil {
+	if _, err := w.Write(extra); err != nil {
 		return err
 	}
 	return nil
+}
+
+// replaceZip64Extra returns extra with its Zip64 fields removed and field added.
+// The Zip64 fields may come from another archive, or from a header read from one,
+// so they can't be trusted to match what the writer puts in the other fields.
+//
+// Readers stop at the first malformed field, so field is added before it.
+// The result never shares memory with extra, which belongs to the caller.
+func replaceZip64Extra(extra, field []byte) []byte {
+	if len(extra) == 0 {
+		return field
+	}
+	out := make([]byte, 0, len(extra)+len(field))
+	for len(extra) >= 4 { // need at least tag and size
+		n := 4 + int(binary.LittleEndian.Uint16(extra[2:]))
+		if n > len(extra) {
+			break
+		}
+		if binary.LittleEndian.Uint16(extra) != zip64ExtraID {
+			out = append(out, extra[:n]...)
+		}
+		extra = extra[n:]
+	}
+	out = append(out, field...)
+	return append(out, extra...)
 }
 
 // CreateRaw adds a file to the zip archive using the provided [FileHeader] and
@@ -535,26 +567,6 @@ func (w *Writer) Copy(f *File) error {
 	// Copy the FileHeader so w doesn't store a pointer to the data
 	// of f's entire archive. See golang/go#65499.
 	fh := f.FileHeader
-	if !f.zip64 {
-		// Close may append a Zip64 field. Don't write into the source.
-		fh.Extra = slices.Clip(fh.Extra)
-	} else {
-		// The source Zip64 field may contain the old header offset.
-		// Copy other fields and let the writer rebuild Zip64 as needed.
-		fh.Extra = make([]byte, 0, len(f.Extra))
-		extra := f.Extra
-		for len(extra) >= 4 {
-			n := 4 + int(binary.LittleEndian.Uint16(extra[2:]))
-			if n > len(extra) {
-				break
-			}
-			if binary.LittleEndian.Uint16(extra) != zip64ExtraID {
-				fh.Extra = append(fh.Extra, extra[:n]...)
-			}
-			extra = extra[n:]
-		}
-		fh.Extra = append(fh.Extra, extra...)
-	}
 	fw, err := w.CreateRaw(&fh)
 	if err != nil {
 		return err

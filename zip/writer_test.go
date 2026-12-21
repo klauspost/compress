@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"math/rand"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -493,6 +494,11 @@ func TestWriterCopyZip64Offset(t *testing.T) {
 	dst := write(1<<32+1024, src)
 	testReadFile(t, dst, &wt)
 
+	// Readers stop at a malformed field, so Zip64 must be written before it.
+	malformed := *src
+	malformed.Extra = append(bytes.Clone(src.Extra), 0xfe, 0xca, 0xff, 0xff)
+	testReadFile(t, write(1<<32+1024, &malformed), &wt)
+
 	// Copying into a small archive should leave only unrelated fields.
 	small := write(0, src)
 	if !bytes.Equal(small.Extra, extra) {
@@ -506,6 +512,107 @@ func TestWriterCopyZip64Offset(t *testing.T) {
 	write(1<<32, small)
 	if string(data[len(small.Extra):]) != comment {
 		t.Error("Copy overwrote data after Extra")
+	}
+}
+
+// TestWriterZip64ExtraFields checks that each header has a single Zip64 field that
+// covers its 0xFFFFFFFF placeholders, whatever Extra already contains.
+func TestWriterZip64ExtraFields(t *testing.T) {
+	// check checks one header and returns its other extra fields.
+	check := func(t *testing.T, name string, extra []byte, placeholders ...uint32) []byte {
+		t.Helper()
+		var want int
+		for _, v := range placeholders {
+			if v == uint32max {
+				want += 8
+			}
+		}
+		var sizes []int
+		var other []byte
+		for len(extra) >= 4 {
+			n := 4 + int(le.Uint16(extra[2:]))
+			if le.Uint16(extra) == zip64ExtraID {
+				sizes = append(sizes, n-4)
+			} else {
+				other = append(other, extra[:n]...)
+			}
+			extra = extra[n:]
+		}
+		if len(sizes) != 1 || sizes[0] != want {
+			t.Fatalf("%s: Zip64 field sizes = %v, want [%d]", name, sizes, want)
+		}
+		return other
+	}
+
+	unrelated := []byte{0xfe, 0xca, 1, 0, 42}
+	stale := []byte{1, 0, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8}
+	for _, flags := range []uint16{0, 0x8} {
+		t.Run(fmt.Sprintf("flags=%#x", flags), func(t *testing.T) {
+			// Only the uncompressed size needs Zip64, so the central directory
+			// has an 8 byte field and the local header a 16 byte one.
+			fh := &FileHeader{
+				Name:               "x",
+				Method:             Deflate,
+				Flags:              flags,
+				CompressedSize64:   3,
+				UncompressedSize64: 1 << 32,
+				Extra:              slices.Concat(stale, unrelated, stale),
+			}
+			extra := bytes.Clone(fh.Extra)
+			var src bytes.Buffer
+			w := NewWriter(&src)
+			fw, err := w.CreateRaw(fh)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fw.Write([]byte("abc")); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(fh.Extra, extra) {
+				t.Errorf("Extra changed to %x, want %x", fh.Extra, extra)
+			}
+
+			r, err := NewReader(bytes.NewReader(src.Bytes()), int64(src.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var dst bytes.Buffer
+			w = NewWriter(&dst)
+			if err := w.Copy(r.File[0]); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(src.Bytes(), dst.Bytes()) {
+				t.Error("copied archive differs from the source")
+			}
+
+			b := dst.Bytes()
+			lfh := b[:fileHeaderLen]
+			extra = b[fileHeaderLen+1:][:le.Uint16(lfh[28:])]
+			if got := check(t, "local header", extra, le.Uint32(lfh[18:]), le.Uint32(lfh[22:])); !bytes.Equal(got, unrelated) {
+				t.Errorf("local header: other fields = %x, want %x", got, unrelated)
+			}
+			var sizes [2]uint64
+			if flags&0x8 == 0 {
+				sizes = [2]uint64{1 << 32, 3}
+			}
+			field := extra[len(unrelated)+4:]
+			if got := [2]uint64{le.Uint64(field), le.Uint64(field[8:])}; got != sizes {
+				t.Errorf("local header: Zip64 sizes = %d, want %d", got, sizes)
+			}
+
+			i := bytes.Index(b, binary.LittleEndian.AppendUint32(nil, directoryHeaderSignature))
+			cdh := b[i:][:directoryHeaderLen]
+			extra = b[i+directoryHeaderLen+1:][:le.Uint16(cdh[30:])]
+			if got := check(t, "central directory", extra, le.Uint32(cdh[20:]), le.Uint32(cdh[24:]), le.Uint32(cdh[42:])); !bytes.Equal(got, unrelated) {
+				t.Errorf("central directory: other fields = %x, want %x", got, unrelated)
+			}
+		})
 	}
 }
 
