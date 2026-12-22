@@ -3698,3 +3698,37 @@ func TestBlockEncGenCodes(t *testing.T) {
 	blk.genCodes()
 	checkHists("empty_noop", cases[len(cases)-1].seqs, genEncs)
 }
+
+func TestEncoderCloseCRCAllocs(t *testing.T) {
+	if isRaceTest {
+		t.Skip("alloc counts are unreliable under -race")
+	}
+	// Exceed 64 KiB blockSize so Close writes the streaming CRC; closeJobs CRC correctness is covered by TestConcurrentBlocks_CRCCorrectness/Reset.
+	data := bytes.Repeat([]byte("zstd streaming crc allocation check "), (80<<10)/36+1)[:80<<10]
+	measure := func(crc bool) float64 {
+		enc, err := NewWriter(io.Discard, WithWindowSize(64<<10), WithEncoderConcurrency(1), WithEncoderCRC(crc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := func() {
+			t.Helper()
+			if _, err := enc.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := enc.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run()
+		if enc.state.fullFrameWritten {
+			t.Fatal("expected multi-block stream to write CRC in Close")
+		}
+		return testing.AllocsPerRun(20, func() {
+			enc.Reset(io.Discard)
+			run()
+		})
+	}
+	if withCRC, noCRC := measure(true), measure(false); withCRC > noCRC {
+		t.Fatalf("CRC Close allocated extra objects: withCRC=%.1f, noCRC=%.1f", withCRC, noCRC)
+	}
+}
