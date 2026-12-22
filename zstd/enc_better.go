@@ -20,6 +20,10 @@ const (
 	betterShortTableSize = 1 << betterShortTableBits // Size of the table
 	betterShortTableMask = betterShortTableSize - 1  // Mask for table indices
 	betterShortLen       = 5                         // Bytes used for table hash
+
+	// Each match is moved to s+1 at most betterMaxSkip times,
+	// so a run of ever longer matches doesn't become a run of literals.
+	betterMaxSkip = 4
 )
 
 // betterHashL is hashLen(u, betterLongTableBits, betterLongLen) with prime = prime8bytes.
@@ -366,9 +370,6 @@ encodeLoop:
 				nextHashL = betterHashL(cv, primeL)
 				candidateL = e.longTable[nextHashL]
 				coffsetL = candidateL.offset - e.cur
-
-				// We can store it, since we have at least a 4 byte match.
-				e.longTable[nextHashL] = prevEntry{offset: s + checkAt + e.cur, prev: candidateL.offset}
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
 					matchedNext := int32(e.matchlen(int(s+8+checkAt), int(coffsetL+8), src)) + 8
@@ -420,6 +421,29 @@ encodeLoop:
 				break encodeLoop
 			}
 			cv = load6432(src, s)
+		}
+
+		// Check if there is a longer long match at s+1.
+		// Skipped for short matches, so end-7 cannot be before the candidate.
+		for sMax := s + betterMaxSkip; s < sMax && matched >= betterLongLen && s+1+matched < int32(len(src)); {
+			cv := load6432(src, s+1)
+			candidateL := e.longTable[betterHashL(cv, primeL)]
+			// A longer match must also match the 8 bytes ending at matched.
+			end := load6432(src, s+1+matched-7)
+			t2 := candidateL.offset - e.cur
+			if s+1-t2 >= e.maxMatchOff || end != load6432(src, t2+matched-7) || cv != load6432(src, t2) {
+				t2 = candidateL.prev - e.cur
+				if s+1-t2 >= e.maxMatchOff || end != load6432(src, t2+matched-7) || cv != load6432(src, t2) {
+					break
+				}
+			}
+			m := int32(e.matchlen(int(s+1+8), int(t2+8), src)) + 8
+			if m <= matched {
+				break
+			}
+			s++
+			t = t2
+			matched = m
 		}
 
 		// Try to find a better match by searching for a long match at the end of the current best match
