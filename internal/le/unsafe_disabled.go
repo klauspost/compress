@@ -26,6 +26,11 @@ func Load64[I Indexer](b []byte, i I) uint64 {
 	return binary.LittleEndian.Uint64(b[i:])
 }
 
+// Diff64 returns Load64(b, i) ^ Load64(b, j), at a lower inlining cost.
+func Diff64(b []byte, i, j int) uint64 {
+	return binary.LittleEndian.Uint64(b[i:]) ^ binary.LittleEndian.Uint64(b[j:])
+}
+
 // Store16 will store v at b.
 func Store16(b []byte, v uint16) {
 	binary.LittleEndian.PutUint16(b, v)

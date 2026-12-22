@@ -188,7 +188,7 @@ encodeLoop:
 				if repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>(repOff*8)) {
 					// Consider history as well.
 					var seq seq
-					length := 4 + int32(e.matchlen(int(s+4+repOff), int(repIndex+4), src))
+					length := e.matchEnd(s+4+repOff, repIndex+4, src) - (s + repOff)
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -246,7 +246,7 @@ encodeLoop:
 				if false && repIndex >= 0 && load6432(src, repIndex) == load6432(src, s+repOff) {
 					// Consider history as well.
 					var seq seq
-					length := 8 + int32(e.matchlen(int(s+8+repOff2), int(repIndex+8), src))
+					length := e.matchEnd(s+8+repOff2, repIndex+8, src) - (s + repOff2)
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -304,7 +304,7 @@ encodeLoop:
 			// Check if we have a long match.
 			if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 				// Found a long match, at least 8 bytes.
-				matched = int32(e.matchlen(int(s+8), int(coffsetL+8), src)) + 8
+				matched = e.matchEnd(s+8, coffsetL+8, src) - s
 				t = coffsetL
 				if debugAsserts && s <= t {
 					panic(fmt.Sprintf("s (%d) <= t (%d)", s, t))
@@ -318,7 +318,7 @@ encodeLoop:
 
 				if s-coffsetLP < e.maxMatchOff && cv == load6432(src, coffsetLP) {
 					// Found a long match, at least 8 bytes.
-					prevMatch := int32(e.matchlen(int(s+8), int(coffsetLP+8), src)) + 8
+					prevMatch := e.matchEnd(s+8, coffsetLP+8, src) - s
 					if prevMatch > matched {
 						matched = prevMatch
 						t = coffsetLP
@@ -339,7 +339,7 @@ encodeLoop:
 			// Check if we have a long match on prev.
 			if s-coffsetLP < e.maxMatchOff && cv == load6432(src, coffsetLP) {
 				// Found a long match, at least 8 bytes.
-				matched = int32(e.matchlen(int(s+8), int(coffsetLP+8), src)) + 8
+				matched = e.matchEnd(s+8, coffsetLP+8, src) - s
 				t = coffsetLP
 				if debugAsserts && s <= t {
 					panic(fmt.Sprintf("s (%d) <= t (%d)", s, t))
@@ -358,7 +358,7 @@ encodeLoop:
 			// Check if we have a short match.
 			if s-coffsetS < e.maxMatchOff && uint32(cv) == candidateS.val {
 				// found a regular match
-				matched = int32(e.matchlen(int(s+4), int(coffsetS+4), src)) + 4
+				matched = e.matchEnd(s+4, coffsetS+4, src) - s
 
 				// See if we can find a long match at s+1
 				const checkAt = 1
@@ -371,7 +371,7 @@ encodeLoop:
 				e.longTable[nextHashL] = prevEntry{offset: s + checkAt + e.cur, prev: candidateL.offset}
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
-					matchedNext := int32(e.matchlen(int(s+8+checkAt), int(coffsetL+8), src)) + 8
+					matchedNext := e.matchEnd(s+8+checkAt, coffsetL+8, src) - (s + checkAt)
 					if matchedNext > matched {
 						t = coffsetL
 						s += checkAt
@@ -387,7 +387,7 @@ encodeLoop:
 				coffsetL = candidateL.prev - e.cur
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
-					matchedNext := int32(e.matchlen(int(s+8+checkAt), int(coffsetL+8), src)) + 8
+					matchedNext := e.matchEnd(s+8+checkAt, coffsetL+8, src) - (s + checkAt)
 					if matchedNext > matched {
 						t = coffsetL
 						s += checkAt
@@ -437,7 +437,7 @@ encodeLoop:
 			coffsetL := candidateL.offset - e.cur - matched + skipBeginning
 			if coffsetL >= 0 && coffsetL < s2 && s2-coffsetL < e.maxMatchOff && cv == load3232(src, coffsetL) {
 				// Found a long match, at least 4 bytes.
-				matchedNext := int32(e.matchlen(int(s2+4), int(coffsetL+4), src)) + 4
+				matchedNext := e.matchEnd(s2+4, coffsetL+4, src) - s2
 				if matchedNext > matched {
 					t = coffsetL
 					s = s2
@@ -453,7 +453,7 @@ encodeLoop:
 				coffsetL = candidateL.prev - e.cur - matched + skipBeginning
 				if coffsetL >= 0 && coffsetL < s2 && s2-coffsetL < e.maxMatchOff && cv == load3232(src, coffsetL) {
 					// Found a long match, at least 4 bytes.
-					matchedNext := int32(e.matchlen(int(s2+4), int(coffsetL+4), src)) + 4
+					matchedNext := e.matchEnd(s2+4, coffsetL+4, src) - s2
 					if matchedNext > matched {
 						t = coffsetL
 						s = s2
@@ -536,7 +536,7 @@ encodeLoop:
 
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
+			l := e.matchEnd(s+4, o2+4, src) - s
 
 			e.longTable[nextHashL] = prevEntry{offset: s + e.cur, prev: e.longTable[nextHashL].offset}
 			e.table[nextHashS] = tableEntry{offset: s + e.cur, val: uint32(cv)}
@@ -711,7 +711,7 @@ encodeLoop:
 				if repIndex >= 0 && load3232(src, repIndex) == uint32(cv>>(repOff*8)) {
 					// Consider history as well.
 					var seq seq
-					length := 4 + int32(e.matchlen(int(s+4+repOff), int(repIndex+4), src))
+					length := e.matchEnd(s+4+repOff, repIndex+4, src) - (s + repOff)
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -771,7 +771,7 @@ encodeLoop:
 				if false && repIndex >= 0 && load6432(src, repIndex) == load6432(src, s+repOff) {
 					// Consider history as well.
 					var seq seq
-					length := 8 + int32(e.matchlen(int(s+8+repOff2), int(repIndex+8), src))
+					length := e.matchEnd(s+8+repOff2, repIndex+8, src) - (s + repOff2)
 
 					seq.matchLen = uint32(length - zstdMinMatch)
 
@@ -832,7 +832,7 @@ encodeLoop:
 			// Check if we have a long match.
 			if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 				// Found a long match, at least 8 bytes.
-				matched = int32(e.matchlen(int(s+8), int(coffsetL+8), src)) + 8
+				matched = e.matchEnd(s+8, coffsetL+8, src) - s
 				t = coffsetL
 				if debugAsserts && s <= t {
 					panic(fmt.Sprintf("s (%d) <= t (%d)", s, t))
@@ -846,7 +846,7 @@ encodeLoop:
 
 				if s-coffsetLP < e.maxMatchOff && cv == load6432(src, coffsetLP) {
 					// Found a long match, at least 8 bytes.
-					prevMatch := int32(e.matchlen(int(s+8), int(coffsetLP+8), src)) + 8
+					prevMatch := e.matchEnd(s+8, coffsetLP+8, src) - s
 					if prevMatch > matched {
 						matched = prevMatch
 						t = coffsetLP
@@ -867,7 +867,7 @@ encodeLoop:
 			// Check if we have a long match on prev.
 			if s-coffsetLP < e.maxMatchOff && cv == load6432(src, coffsetLP) {
 				// Found a long match, at least 8 bytes.
-				matched = int32(e.matchlen(int(s+8), int(coffsetLP+8), src)) + 8
+				matched = e.matchEnd(s+8, coffsetLP+8, src) - s
 				t = coffsetLP
 				if debugAsserts && s <= t {
 					panic(fmt.Sprintf("s (%d) <= t (%d)", s, t))
@@ -886,7 +886,7 @@ encodeLoop:
 			// Check if we have a short match.
 			if s-coffsetS < e.maxMatchOff && uint32(cv) == candidateS.val {
 				// found a regular match
-				matched = int32(e.matchlen(int(s+4), int(coffsetS+4), src)) + 4
+				matched = e.matchEnd(s+4, coffsetS+4, src) - s
 
 				// See if we can find a long match at s+1
 				const checkAt = 1
@@ -900,7 +900,7 @@ encodeLoop:
 				e.markLongEntryDirty(nextHashL)
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
-					matchedNext := int32(e.matchlen(int(s+8+checkAt), int(coffsetL+8), src)) + 8
+					matchedNext := e.matchEnd(s+8+checkAt, coffsetL+8, src) - (s + checkAt)
 					if matchedNext > matched {
 						t = coffsetL
 						s += checkAt
@@ -916,7 +916,7 @@ encodeLoop:
 				coffsetL = candidateL.prev - e.cur
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
-					matchedNext := int32(e.matchlen(int(s+8+checkAt), int(coffsetL+8), src)) + 8
+					matchedNext := e.matchEnd(s+8+checkAt, coffsetL+8, src) - (s + checkAt)
 					if matchedNext > matched {
 						t = coffsetL
 						s += checkAt
@@ -958,7 +958,7 @@ encodeLoop:
 			coffsetL := candidateL.offset - e.cur - matched
 			if coffsetL >= 0 && coffsetL < s && s-coffsetL < e.maxMatchOff && cv == load3232(src, coffsetL) {
 				// Found a long match, at least 4 bytes.
-				matchedNext := int32(e.matchlen(int(s+4), int(coffsetL+4), src)) + 4
+				matchedNext := e.matchEnd(s+4, coffsetL+4, src) - s
 				if matchedNext > matched {
 					t = coffsetL
 					matched = matchedNext
@@ -973,7 +973,7 @@ encodeLoop:
 				coffsetL = candidateL.prev - e.cur - matched
 				if coffsetL >= 0 && coffsetL < s && s-coffsetL < e.maxMatchOff && cv == load3232(src, coffsetL) {
 					// Found a long match, at least 4 bytes.
-					matchedNext := int32(e.matchlen(int(s+4), int(coffsetL+4), src)) + 4
+					matchedNext := e.matchEnd(s+4, coffsetL+4, src) - s
 					if matchedNext > matched {
 						t = coffsetL
 						matched = matchedNext
@@ -1058,7 +1058,7 @@ encodeLoop:
 
 			// We have at least 4 byte match.
 			// No need to check backwards. We come straight from a match
-			l := 4 + int32(e.matchlen(int(s+4), int(o2+4), src))
+			l := e.matchEnd(s+4, o2+4, src) - s
 
 			e.longTable[nextHashL] = prevEntry{offset: s + e.cur, prev: e.longTable[nextHashL].offset}
 			e.markLongEntryDirty(nextHashL)

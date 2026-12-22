@@ -137,11 +137,12 @@ func (e *fastBase) UseBlock(enc *blockEnc) {
 	e.blk = enc
 }
 
-// matchlen returns the length of the match between src[s:] and src[t:].
+// matchEnd returns the end in src of the match between src[s:] and src[t:].
 // t must be less than s.
 // This is matchLen without slicing src, which costs more than comparing a short match.
+// The loops use int, since int32 indexes are sign extended on every use.
 // It must stay within the inlining budget; check with -gcflags=-m=2.
-func (e *fastBase) matchlen(s, t int, src []byte) (n int) {
+func (e *fastBase) matchEnd(s, t int32, src []byte) int32 {
 	if debugAsserts {
 		if s < 0 {
 			err := fmt.Sprintf("s (%d) < 0", s)
@@ -151,7 +152,7 @@ func (e *fastBase) matchlen(s, t int, src []byte) (n int) {
 			err := fmt.Sprintf("t (%d) < 0", t)
 			panic(err)
 		}
-		if int32(s-t) > e.maxMatchOff {
+		if s-t > e.maxMatchOff {
 			err := fmt.Sprintf("s (%d) - t (%d) > maxMatchOff (%d)", s, t, e.maxMatchOff)
 			panic(err)
 		}
@@ -159,16 +160,16 @@ func (e *fastBase) matchlen(s, t int, src []byte) (n int) {
 			panic(fmt.Sprintf("len(src)-s (%d) > maxCompressedBlockSize (%d)", len(src)-int(s), maxCompressedBlockSize))
 		}
 	}
-	for ; s <= len(src)-8; s += 8 {
-		if diff := le.Load64(src, s) ^ le.Load64(src, t+n); diff != 0 {
-			return n + bits.TrailingZeros64(diff)>>3
+	i, d := int(s), int(t-s)
+	for ; i <= len(src)-8; i += 8 {
+		if diff := le.Diff64(src, i, i+d); diff != 0 {
+			return int32(i + bits.TrailingZeros64(diff)>>3)
 		}
-		n += 8
 	}
-	for ; s < len(src) && src[s] == src[t+n]; s++ {
-		n++
+	for i < len(src) && src[i] == src[i+d] {
+		i++
 	}
-	return n
+	return int32(i)
 }
 
 // resetBasePrefix resets the encoder state and uses prefix as initial history,
