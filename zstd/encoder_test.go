@@ -365,40 +365,222 @@ func TestEncoderInPlace(t *testing.T) {
 	}
 }
 
-// encoderBase returns the shared state of enc and the positions in its match
-// tables.
-func encoderBase(enc encoder) (*fastBase, []int32) {
+// withMaxInPlaceLen temporarily sets maxInPlaceLen for a test; callers must not use t.Parallel.
+func withMaxInPlaceLen(t *testing.T, limit int) {
+	t.Helper()
+	orig := maxInPlaceLen
+	maxInPlaceLen = limit
+	t.Cleanup(func() { maxInPlaceLen = orig })
+}
+
+// TestEncodeAllInPlace checks that multi-block EncodeAll produces bit-exact
+// output when encoding in place, never retains caller src in pooled encoders,
+// and handles dictionaries, low-mem, cap fallback, reuse, and mid-frame rebases.
+func TestEncodeAllInPlace(t *testing.T) {
+	const window = 128 << 10
+	rng := rand.New(rand.NewSource(1))
+	comp := appendRandom(nil, rng, 4<<10)
+	for len(comp) < 384<<10 {
+		dist := 1 + rng.Intn(min(len(comp), 64<<10<<rng.Intn(3)))
+		comp = appendPeriodic(comp, rng, rng.Intn(4<<10), dist)
+		comp = appendRandom(comp, rng, rng.Intn(1<<10))
+	}
+	incomp := appendRandom(nil, rng, 256<<10)
+	small := comp[:4<<10]
+	dict := readDicts(t, testCreateZipReader("testdata/dict-tests-small.zip", t))[0]
+	levels := []EncoderLevel{SpeedFastest, SpeedDefault, SpeedBetterCompression, SpeedBestCompression, SpeedUltraCompression}
+
+	dec, err := NewReader(nil, WithDecoderDicts(dict))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+
+	newEnc := func(t *testing.T, opts ...EOption) *Encoder {
+		t.Helper()
+		e, err := NewWriter(nil, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { e.Close() })
+		return e
+	}
+
+	checkNoRetain := func(t *testing.T, e *Encoder, src []byte, wantNoHist bool) {
+		t.Helper()
+		enc, _ := e.encoders.Get()
+		defer e.encoders.Put(enc)
+		base, _ := encoderBase(enc, false)
+		if base.inp || base.own != nil {
+			t.Fatalf("pooled encoder still in-place: inp=%v own!=nil:%v", base.inp, base.own != nil)
+		}
+		if wantNoHist && cap(base.hist) != 0 {
+			t.Fatalf("in-place EncodeAll allocated hist cap=%d, want 0", cap(base.hist))
+		}
+		if cap(base.hist) > 0 && len(src) > 0 && &base.hist[:1][0] == &src[0] {
+			t.Fatal("pooled encoder hist aliases caller src")
+		}
+	}
+
+	cases := []struct {
+		name                         string
+		lowMem, crc, useDict, incomp bool
+	}{
+		{name: "default", crc: true},
+		{name: "lowmem", lowMem: true},
+		{name: "dict", crc: true, useDict: true},
+		{name: "incomp", crc: true, incomp: true},
+	}
+
+	for _, level := range levels {
+		t.Run(level.String(), func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					src := comp
+					if tc.incomp {
+						src = incomp
+					}
+					opts := []EOption{
+						WithEncoderConcurrency(1), WithEncoderLevel(level), WithWindowSize(window),
+						WithLowerEncoderMem(tc.lowMem), WithEncoderCRC(tc.crc),
+					}
+					if tc.useDict {
+						opts = append(opts, WithEncoderDict(dict))
+					}
+
+					e := newEnc(t, opts...)
+					got := e.EncodeAll(src, nil)
+					checkNoRetain(t, e, src, !tc.useDict)
+					if decoded, err := dec.DecodeAll(got, nil); err != nil || !bytes.Equal(decoded, src) {
+						t.Fatalf("round-trip failed: err=%v equal=%v", err, bytes.Equal(decoded, src))
+					}
+					withMaxInPlaceLen(t, 0)
+					if want := newEnc(t, opts...).EncodeAll(src, nil); !bytes.Equal(got, want) {
+						t.Fatalf("in-place (%d bytes) != copying fallback (%d bytes)", len(got), len(want))
+					}
+				})
+			}
+
+			t.Run("reuse", func(t *testing.T) {
+				e := newEnc(t, WithEncoderConcurrency(1), WithEncoderLevel(level), WithWindowSize(window))
+				var dst []byte
+				for i, src := range [][]byte{small, comp, small, incomp, comp} {
+					dst = e.EncodeAll(src, dst[:0])
+					if got, err := dec.DecodeAll(dst, nil); err != nil || !bytes.Equal(got, src) {
+						t.Fatalf("call %d round-trip failed: err=%v", i, err)
+					}
+					checkNoRetain(t, e, src, false)
+				}
+			})
+
+			t.Run("cap-fallback", func(t *testing.T) {
+				opts := []EOption{WithEncoderConcurrency(1), WithEncoderLevel(level), WithWindowSize(window)}
+				want := newEnc(t, opts...).EncodeAll(comp, nil)
+				withMaxInPlaceLen(t, 3*window+len(comp))
+				e := newEnc(t, opts...)
+				got := e.EncodeAll(comp, nil)
+				enc, _ := e.encoders.Get()
+				base, _ := encoderBase(enc, false)
+				histCap := cap(base.hist)
+				e.encoders.Put(enc)
+				if histCap == 0 {
+					t.Fatal("expected copying fallback to allocate hist")
+				}
+				checkNoRetain(t, e, comp, false)
+				if !bytes.Equal(got, want) {
+					t.Fatal("cap-fallback output differs from in-place")
+				}
+			})
+
+			t.Run("mid-frame-rebase", func(t *testing.T) {
+				const w = 64 << 10
+				src := comp[:256<<10]
+				opts := []EOption{WithEncoderConcurrency(1), WithEncoderLevel(level), WithWindowSize(w)}
+				want := newEnc(t, opts...).EncodeAll(src, nil)
+				e := newEnc(t, opts...)
+				e.init.Do(e.initialize)
+				enc, _ := e.encoders.Get()
+				// 512 KiB ensures both non-ultra and ultra (which parses its first
+				// block twice) cross bufferReset mid-frame with len(hist) > 0.
+				base, _ := encoderBase(enc, false)
+				base.bufferReset = 512 << 10
+				e.encoders.Put(enc)
+
+				var dst []byte
+				for i := range 3 {
+					dst = e.EncodeAll(src, dst[:0])
+					if !bytes.Equal(dst, want) {
+						t.Fatalf("call %d output differs after mid-frame rebase", i)
+					}
+					checkNoRetain(t, e, src, true)
+				}
+			})
+		})
+	}
+}
+
+// encoderBase returns the shared state of enc and, when collectPos is true,
+// the positions in its match tables.
+func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 	var pos []int32
 	switch e := enc.(type) {
 	case *fastEncoder:
-		for _, v := range e.table {
-			pos = append(pos, v.offset)
+		if collectPos {
+			for _, v := range e.table {
+				pos = append(pos, v.offset)
+			}
 		}
 		return &e.fastBase, pos
+	case *fastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
+		return &e.fastBase, nil
 	case *doubleFastEncoder:
-		for _, v := range e.table {
-			pos = append(pos, v.offset)
-		}
-		for _, v := range e.longTable {
-			pos = append(pos, v.offset)
+		if collectPos {
+			for _, v := range e.table {
+				pos = append(pos, v.offset)
+			}
+			for _, v := range e.longTable {
+				pos = append(pos, v.offset)
+			}
 		}
 		return &e.fastBase, pos
+	case *doubleFastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
+		return &e.fastBase, nil
 	case *betterFastEncoder:
-		for _, v := range e.table {
-			pos = append(pos, v.offset)
-		}
-		for _, v := range e.longTable {
-			pos = append(pos, v.offset, v.prev)
+		if collectPos {
+			for _, v := range e.table {
+				pos = append(pos, v.offset)
+			}
+			for _, v := range e.longTable {
+				pos = append(pos, v.offset, v.prev)
+			}
 		}
 		return &e.fastBase, pos
+	case *betterFastEncoderDict:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
+		return &e.fastBase, nil
 	case *bestFastEncoder:
-		for _, v := range e.table {
-			pos = append(pos, v.offset, v.prev)
-		}
-		for _, v := range e.longTable {
-			pos = append(pos, v.offset, v.prev)
+		if collectPos {
+			for _, v := range e.table {
+				pos = append(pos, v.offset, v.prev)
+			}
+			for _, v := range e.longTable {
+				pos = append(pos, v.offset, v.prev)
+			}
 		}
 		return &e.fastBase, pos
+	case *ultraEncoder:
+		if collectPos {
+			panic(fmt.Sprintf("collectPos not supported for %T", enc))
+		}
+		return &e.fastBase, nil
 	}
 	panic(fmt.Sprintf("unexpected encoder %T", enc))
 }
@@ -422,7 +604,7 @@ func TestEncoderPrefixRestart(t *testing.T) {
 			o.setDefault()
 			o.level, o.windowSize = level, window
 			enc := o.encoder()
-			base, _ := encoderBase(enc)
+			base, _ := encoderBase(enc, false)
 			// A new encoder puts the first prefix at the window, so this
 			// job's history ends at the limit.
 			base.bufferReset = window + prefix + job
@@ -439,7 +621,7 @@ func TestEncoderPrefixRestart(t *testing.T) {
 			enc.inPlace(nil)
 			end := prefix + job
 			encode(src[job:end:end+block], src[end:end+block])
-			_, pos := encoderBase(enc)
+			_, pos := encoderBase(enc, true)
 			for _, p := range pos {
 				if p > base.cur-base.maxMatchOff && p < base.cur {
 					t.Fatalf("position %d is within the window before the history at %d", p, base.cur)
@@ -524,7 +706,7 @@ func TestDoubleFastResetPrefixShortMatches(t *testing.T) {
 		}
 		blk.last = true
 		must(blk.encode(src, false, true))
-		base, pos := encoderBase(enc)
+		base, pos := encoderBase(enc, true)
 		for _, p := range pos {
 			if (p > base.cur-base.maxMatchOff && p < base.cur) || p >= base.cur+int32(len(buf)) {
 				t.Fatalf("prefixLen=%d: invalid table offset %d", prefixLen, p)

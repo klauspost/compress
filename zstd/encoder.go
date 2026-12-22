@@ -838,29 +838,7 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 		dst = blk.output
 		blk.output = oldout
 	} else {
-		enc.Reset(e.o.dict, false)
-		blk := enc.Block()
-		for len(src) > 0 {
-			todo := src
-			if len(todo) > e.o.blockSize {
-				todo = todo[:e.o.blockSize]
-			}
-			src = src[len(todo):]
-			if e.o.crc {
-				_, _ = enc.CRC().Write(todo)
-			}
-			blk.pushOffsets()
-			enc.Encode(blk, todo)
-			if len(src) == 0 {
-				blk.last = true
-			}
-			err := blk.encode(todo, e.o.noEntropy, !e.o.allLitEntropy)
-			if err != nil {
-				panic(err)
-			}
-			dst = append(dst, blk.output...)
-			blk.reset(nil)
-		}
+		dst = e.encodeAllBlocks(enc, src, dst)
 	}
 	if e.o.crc {
 		dst = enc.AppendCRC(dst)
@@ -873,6 +851,43 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 		if err != nil {
 			panic(err)
 		}
+	}
+	return dst
+}
+
+// maxInPlaceLen caps the input length that encodeAllBlocks encodes in place;
+// non-ultra encoders rebase positions to maxMatchOff at bufferReset = MaxInt32 - 2*windowSize,
+// so inputs >= MaxInt32 - 3*windowSize would rebase on every block and overflow int32.
+// A variable so tests can exercise the fallback with small inputs.
+var maxInPlaceLen = math.MaxInt32
+
+func (e *Encoder) encodeAllBlocks(enc encoder, src, dst []byte) []byte {
+	enc.Reset(e.o.dict, false)
+	if e.o.dict == nil && len(src) < maxInPlaceLen-3*e.o.windowSize {
+		enc.inPlace(src[:0])
+		defer enc.inPlace(nil)
+	}
+	blk := enc.Block()
+	for len(src) > 0 {
+		todo := src
+		if len(todo) > e.o.blockSize {
+			todo = todo[:e.o.blockSize]
+		}
+		src = src[len(todo):]
+		if e.o.crc {
+			_, _ = enc.CRC().Write(todo)
+		}
+		blk.pushOffsets()
+		enc.Encode(blk, todo)
+		if len(src) == 0 {
+			blk.last = true
+		}
+		err := blk.encode(todo, e.o.noEntropy, !e.o.allLitEntropy)
+		if err != nil {
+			panic(err)
+		}
+		dst = append(dst, blk.output...)
+		blk.reset(nil)
 	}
 	return dst
 }
