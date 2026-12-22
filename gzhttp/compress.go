@@ -1553,28 +1553,22 @@ func atoi(s string) (int, bool) {
 	return int(i64), err == nil
 }
 
-type unwrapper interface {
-	Unwrap() http.ResponseWriter
-}
-
-// newNoGzipResponseWriter will return a response writer that
-// cleans up compression artifacts.
-// Depending on whether http.Hijacker is supported the returned will as well.
+// newNoGzipResponseWriter cleans up compression artifacts and preserves
+// http.Hijacker when supported by the underlying writer.
 func newNoGzipResponseWriter(w http.ResponseWriter) http.ResponseWriter {
 	n := &NoGzipResponseWriter{ResponseWriter: w}
 	if hj, ok := w.(http.Hijacker); ok {
-		x := struct {
+		// Without FlushError, http.ResponseController calls Flush and loses errors.
+		type plainWriter interface {
 			http.ResponseWriter
-			http.Hijacker
 			http.Flusher
-			unwrapper
-		}{
-			ResponseWriter: n,
-			Hijacker:       hj,
-			Flusher:        n,
-			unwrapper:      n,
+			FlushError() error
+			Unwrap() http.ResponseWriter
 		}
-		return x
+		return struct {
+			plainWriter
+			http.Hijacker
+		}{n, hj}
 	}
 
 	return n

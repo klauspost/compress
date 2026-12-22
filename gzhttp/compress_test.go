@@ -922,6 +922,28 @@ type flushErrorWriter struct {
 
 func (w *flushErrorWriter) FlushError() error { return w.flushErr }
 
+func TestFlushErrorWithHijacker(t *testing.T) {
+	// Like net/http's HTTP/1.x writer, support both Hijack and FlushError.
+	want := errors.New("flush failed")
+	hj := &hijackRecorder{ResponseRecorder: httptest.NewRecorder()}
+	rw := struct {
+		*flushErrorWriter
+		http.Hijacker
+	}{
+		&flushErrorWriter{noFlushWriter: noFlushWriter{header: http.Header{}}, flushErr: want},
+		hj,
+	}
+	handler := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := http.NewResponseController(w).Flush(); !errors.Is(err, want) {
+			t.Errorf("Flush: want %v, got %v", want, err)
+		}
+		_, _, err := w.(http.Hijacker).Hijack()
+		assertNil(t, err)
+	}))
+	handler.ServeHTTP(rw, httptest.NewRequest(http.MethodGet, "/", nil))
+	assertEqual(t, true, hj.hijacked)
+}
+
 func TestFlushErrorBufferedWrite(t *testing.T) {
 	writeErr := errors.New("buffered write failed")
 	flushErr := errors.New("flush failed")
