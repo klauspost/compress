@@ -1033,56 +1033,51 @@ func (b *blockEnc) genCodes() {
 	llH := b.coders.llEnc.Histogram()
 	ofH := b.coders.ofEnc.Histogram()
 	mlH := b.coders.mlEnc.Histogram()
-	for i := range llH {
-		llH[i] = 0
-	}
-	for i := range ofH {
-		ofH[i] = 0
-	}
-	for i := range mlH {
-		mlH[i] = 0
-	}
+	clear(llH[:maxLiteralLengthSymbol+1])
+	clear(ofH[:maxOffsetBits+1])
+	clear(mlH[:maxMatchLengthSymbol+1])
 
-	var llMax, ofMax, mlMax uint8
-	for i := range b.sequences {
-		seq := &b.sequences[i]
+	seqs := b.sequences
+	for i := range seqs {
+		seq := &seqs[i]
 		v := llCode(seq.litLen)
 		seq.llCode = v
-		llH[v]++
-		if v > llMax {
-			llMax = v
+		if debugAsserts && v > maxLiteralLengthSymbol {
+			panic(fmt.Errorf("llMax > maxLiteralLengthSymbol (%d), litLen: %d", v, seq.litLen))
 		}
+		llH[v]++
 
 		v = ofCode(seq.offset)
 		seq.ofCode = v
-		ofH[v]++
-		if v > ofMax {
-			ofMax = v
+		if debugAsserts && v > maxOffsetBits {
+			panic(fmt.Errorf("ofMax > maxOffsetBits (%d), offset: %d", v, seq.offset))
 		}
+		ofH[v]++
 
 		v = mlCode(seq.matchLen)
 		seq.mlCode = v
-		mlH[v]++
-		if v > mlMax {
-			mlMax = v
-			if debugAsserts && mlMax > maxMatchLengthSymbol {
-				panic(fmt.Errorf("mlMax > maxMatchLengthSymbol (%d), matchlen: %d", mlMax, seq.matchLen))
-			}
+		if debugAsserts && v > maxMatchLengthSymbol {
+			panic(fmt.Errorf("mlMax > maxMatchLengthSymbol (%d), matchlen: %d", v, seq.matchLen))
 		}
-	}
-	if debugAsserts && mlMax > maxMatchLengthSymbol {
-		panic(fmt.Errorf("mlMax > maxMatchLengthSymbol (%d)", mlMax))
-	}
-	if debugAsserts && ofMax > maxOffsetBits {
-		panic(fmt.Errorf("ofMax > maxOffsetBits (%d)", ofMax))
-	}
-	if debugAsserts && llMax > maxLiteralLengthSymbol {
-		panic(fmt.Errorf("llMax > maxLiteralLengthSymbol (%d)", llMax))
+		mlH[v]++
 	}
 
-	b.coders.mlEnc.HistogramFinished(mlMax, int(slices.Max(mlH[:mlMax+1])))
-	b.coders.ofEnc.HistogramFinished(ofMax, int(slices.Max(ofH[:ofMax+1])))
-	b.coders.llEnc.HistogramFinished(llMax, int(slices.Max(llH[:llMax+1])))
+	b.coders.mlEnc.HistogramFinished(histMax(mlH[:maxMatchLengthSymbol+1]))
+	b.coders.ofEnc.HistogramFinished(histMax(ofH[:maxOffsetBits+1]))
+	b.coders.llEnc.HistogramFinished(histMax(llH[:maxLiteralLengthSymbol+1]))
+}
+
+// histMax returns the highest non-zero symbol index and the largest count in h.
+func histMax(h []uint32) (maxSym uint8, maxCount int) {
+	var ms int
+	var mc uint32
+	for i, v := range h {
+		if v != 0 {
+			ms = i
+		}
+		mc = max(mc, v)
+	}
+	return uint8(ms), int(mc)
 }
 
 // The post block splitter (ZSTD_deriveBlockSplits) halves the sequences of a
@@ -1294,21 +1289,21 @@ func (b *blockEnc) estLits(lits []byte, raw bool) int {
 func (b *blockEnc) estSeqs(seqs []seq) int {
 	sp := b.split
 	llH, ofH, mlH := sp.ll.Histogram(), sp.of.Histogram(), sp.ml.Histogram()
-	clear(llH[:])
-	clear(ofH[:])
-	clear(mlH[:])
-	var llMax, ofMax, mlMax uint8
+	clear(llH[:maxLiteralLengthSymbol+1])
+	clear(ofH[:maxOffsetBits+1])
+	clear(mlH[:maxMatchLengthSymbol+1])
 	var bits uint32
-	for _, s := range seqs {
-		llH[s.llCode]++
-		ofH[s.ofCode]++
-		mlH[s.mlCode]++
-		llMax, ofMax, mlMax = max(llMax, s.llCode), max(ofMax, s.ofCode), max(mlMax, s.mlCode)
-		bits += uint32(llBitsTable[s.llCode]) + uint32(mlBitsTable[s.mlCode]) + uint32(s.ofCode)
+	for i := range seqs {
+		s := &seqs[i]
+		ll, of, ml := s.llCode, s.ofCode, s.mlCode
+		llH[ll]++
+		ofH[of]++
+		mlH[ml]++
+		bits += uint32(llBitsTable[ll]) + uint32(mlBitsTable[ml]) + uint32(of)
 	}
-	sp.ll.HistogramFinished(llMax, int(slices.Max(llH[:llMax+1])))
-	sp.of.HistogramFinished(ofMax, int(slices.Max(ofH[:ofMax+1])))
-	sp.ml.HistogramFinished(mlMax, int(slices.Max(mlH[:mlMax+1])))
+	sp.ll.HistogramFinished(histMax(llH[:maxLiteralLengthSymbol+1]))
+	sp.of.HistogramFinished(histMax(ofH[:maxOffsetBits+1]))
+	sp.ml.HistogramFinished(histMax(mlH[:maxMatchLengthSymbol+1]))
 	n := len(seqs)
 	_, _, ll, err1 := b.chooseComp(n, sp.hdr, &sp.ll, b.coders.llPrev, &fsePredefEnc[tableLiteralLengths], seqs[0].llCode, 9)
 	_, _, of, err2 := b.chooseComp(n, sp.hdr, &sp.of, b.coders.ofPrev, &fsePredefEnc[tableOffsets], seqs[0].ofCode, 8)
