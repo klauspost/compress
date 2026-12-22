@@ -21,8 +21,8 @@ const (
 	betterShortTableMask = betterShortTableSize - 1  // Mask for table indices
 	betterShortLen       = 5                         // Bytes used for table hash
 
-	// Inside a match, every second byte is indexed for the first and last
-	// betterIndexEnds bytes, and every betterIndexStep bytes between them.
+	// Inside a match, every second byte is indexed for the first and up to
+	// the last betterIndexEnds bytes, and every betterIndexStep bytes between.
 	betterIndexEnds = 32
 	betterIndexStep = 16
 
