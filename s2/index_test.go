@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -198,6 +199,15 @@ func TestReadSeekerFailedIndex(t *testing.T) {
 					t.Errorf("input moved from %d to %d", before, after)
 				}
 
+				got := make([]byte, 1000)
+				if _, err := io.ReadFull(dec, got); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, src[skip:skip+len(got)]) {
+					t.Fatal("read after the failure returned wrong data")
+				}
+				skip += len(got)
+
 				rs, err := dec.ReadSeeker(true, nil)
 				if (err == nil) != tt.retry {
 					t.Fatalf("second ReadSeeker returned %v", err)
@@ -208,7 +218,7 @@ func TestReadSeekerFailedIndex(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				got, err := io.ReadAll(dec)
+				got, err = io.ReadAll(dec)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -218,6 +228,15 @@ func TestReadSeekerFailedIndex(t *testing.T) {
 			})
 		}
 	}
+
+	// The input can't be read on then, so this must not be reported as just a bad index.
+	t.Run("position not restored", func(t *testing.T) {
+		dec := s2.NewReader(noSeekStart{bytes.NewReader(corrupted)})
+		want := s2.ErrCantSeek{Reason: "resetting stream returned: " + errNoSeekStart.Error()}
+		if _, err := dec.ReadSeeker(true, nil); err != want {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+	})
 
 	t.Run("keeps loaded index", func(t *testing.T) {
 		dec := s2.NewReader(bytes.NewReader(indexed))
@@ -238,6 +257,18 @@ func TestReadSeekerFailedIndex(t *testing.T) {
 			t.Fatalf("Seek to end returned %d, %v, want %d", pos, err, len(src))
 		}
 	})
+}
+
+var errNoSeekStart = errors.New("cannot seek from start")
+
+// noSeekStart fails to seek to an absolute position.
+type noSeekStart struct{ *bytes.Reader }
+
+func (r noSeekStart) Seek(offset int64, whence int) (int64, error) {
+	if whence == io.SeekStart {
+		return 0, errNoSeekStart
+	}
+	return r.Reader.Seek(offset, whence)
 }
 
 func ExampleIndex_Load() {

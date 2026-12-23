@@ -906,10 +906,10 @@ func (r *Reader) ReadSeeker(random bool, index []byte) (*ReadSeeker, error) {
 	// Reset position, also on errors, so the stream can still be read.
 	_, err = rs.Seek(pos, io.SeekStart)
 	switch {
-	case loadErr != nil && loadErr != ErrUnsupported:
-		return nil, ErrCantSeek{Reason: "reading index returned: " + loadErr.Error()}
 	case err != nil:
 		return nil, ErrCantSeek{Reason: "resetting stream returned: " + err.Error()}
+	case loadErr != nil && loadErr != ErrUnsupported:
+		return nil, ErrCantSeek{Reason: "reading index returned: " + loadErr.Error()}
 	case loadErr == nil:
 		r.index = &idx
 	case random:
