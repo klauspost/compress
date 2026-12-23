@@ -58,6 +58,7 @@ type encoderState struct {
 	headerWritten    bool
 	eofWritten       bool
 	fullFrameWritten bool
+	crcBuf           [4]byte
 
 	// This waitgroup indicates an encode is running.
 	wg sync.WaitGroup
@@ -652,9 +653,7 @@ func (e *Encoder) Close() error {
 
 	// Write CRC
 	if e.o.crc && s.err == nil {
-		// heap alloc.
-		var tmp [4]byte
-		n, err := e.writeOutput(s.encoder.AppendCRC(tmp[:0]))
+		n, err := e.writeOutput(s.encoder.AppendCRC(s.crcBuf[:0]))
 		s.nWritten += int64(n)
 		s.err = err
 	}
@@ -727,8 +726,7 @@ func (e *Encoder) closeJobs() error {
 
 	// Write CRC
 	if e.o.crc {
-		var tmp [4]byte
-		n, err := e.writeOutput(s.encoder.AppendCRC(tmp[:0]))
+		n, err := e.writeOutput(s.encoder.AppendCRC(s.crcBuf[:0]))
 		s.nWritten += int64(n)
 		s.err = err
 	}
