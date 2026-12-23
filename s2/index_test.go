@@ -144,6 +144,102 @@ func TestReadSeekerShortStream(t *testing.T) {
 	}
 }
 
+// A failed ReadSeeker must leave the Reader readable from where it was.
+func TestReadSeekerFailedIndex(t *testing.T) {
+	src := make([]byte, 1<<20)
+	rng := rand.New(rand.NewSource(1))
+	for i := range src {
+		src[i] = byte(rng.Intn(4))
+	}
+	encode := func(src []byte, opts ...s2.WriterOption) []byte {
+		var buf bytes.Buffer
+		w := s2.NewWriter(&buf, append(opts, s2.WriterBlockSize(64<<10))...)
+		if _, err := w.Write(src); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	indexed := encode(src, s2.WriterAddIndex())
+	// Break the header of the index, but leave the trailer that locates it.
+	corrupted := bytes.Clone(indexed)
+	corrupted[bytes.LastIndex(corrupted, []byte(s2.S2IndexHeader))-4] = 0xfe
+
+	for _, tt := range []struct {
+		name   string
+		stream []byte
+		index  []byte
+		random bool
+		reason string
+		// retry is set if the index in the stream can be used instead.
+		retry bool
+	}{
+		{name: "no index", stream: encode(src), random: true, reason: "input stream does not contain an index"},
+		{name: "corrupt stream index", stream: corrupted, random: true, reason: "reading index returned: s2: corrupt input"},
+		{name: "corrupt stream index forward", stream: corrupted, reason: "reading index returned: s2: corrupt input"},
+		{name: "corrupt custom index", stream: indexed, index: []byte("not an index, but long enough"), random: true, reason: "loading index returned: s2: corrupt input", retry: true},
+	} {
+		// Read some of the stream first, as the input must not be rewound to the start.
+		for _, skip := range []int{0, 100 << 10} {
+			t.Run(fmt.Sprintf("%s/skip=%d", tt.name, skip), func(t *testing.T) {
+				input := bytes.NewReader(tt.stream)
+				dec := s2.NewReader(input)
+				if _, err := io.ReadFull(dec, make([]byte, skip)); err != nil {
+					t.Fatal(err)
+				}
+				before, _ := input.Seek(0, io.SeekCurrent)
+				want := s2.ErrCantSeek{Reason: tt.reason}
+				if _, err := dec.ReadSeeker(tt.random, tt.index); err != want {
+					t.Fatalf("got %v, want %v", err, want)
+				}
+				if after, _ := input.Seek(0, io.SeekCurrent); after != before {
+					t.Errorf("input moved from %d to %d", before, after)
+				}
+
+				rs, err := dec.ReadSeeker(true, nil)
+				if (err == nil) != tt.retry {
+					t.Fatalf("second ReadSeeker returned %v", err)
+				}
+				if tt.retry {
+					skip = 700 << 10
+					if _, err := rs.Seek(int64(skip), io.SeekStart); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := io.ReadAll(dec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, src[skip:]) {
+					t.Fatalf("read %d bytes, want the remaining %d", len(got), len(src)-skip)
+				}
+			})
+		}
+	}
+
+	t.Run("keeps loaded index", func(t *testing.T) {
+		dec := s2.NewReader(bytes.NewReader(indexed))
+		rs, err := dec.ReadSeeker(true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The index of another stream, invalid only in its last byte.
+		other, err := s2.IndexStream(bytes.NewReader(encode(src[:len(src)/2])))
+		if err != nil {
+			t.Fatal(err)
+		}
+		other[len(other)-1]++
+		if _, err := dec.ReadSeeker(true, other); err == nil {
+			t.Fatal("ReadSeeker succeeded")
+		}
+		if pos, err := rs.Seek(0, io.SeekEnd); err != nil || pos != int64(len(src)) {
+			t.Fatalf("Seek to end returned %d, %v, want %d", pos, err, len(src))
+		}
+	})
+}
+
 func ExampleIndex_Load() {
 	fatalErr := func(err error) {
 		if err != nil {

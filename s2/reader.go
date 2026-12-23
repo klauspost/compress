@@ -867,15 +867,16 @@ type ReadSeeker struct {
 // No functions should be used concurrently.
 // The returned ReadSeeker contains a shallow reference to the existing Reader,
 // meaning changes performed to one is reflected in the other.
+// If ErrCantSeek is returned, the Reader can still be read from its current position,
+// unless restoring the position of the input failed.
 func (r *Reader) ReadSeeker(random bool, index []byte) (*ReadSeeker, error) {
 	// Read index if provided.
 	if len(index) != 0 {
-		if r.index == nil {
-			r.index = &Index{}
-		}
-		if _, err := r.index.Load(index); err != nil {
+		var idx Index
+		if _, err := idx.Load(index); err != nil {
 			return nil, ErrCantSeek{Reason: "loading index returned: " + err.Error()}
 		}
+		r.index = &idx
 	}
 
 	// Check if input is seekable
@@ -892,35 +893,27 @@ func (r *Reader) ReadSeeker(random bool, index []byte) (*ReadSeeker, error) {
 		return &ReadSeeker{Reader: r}, nil
 	}
 
-	// Load from stream.
-	r.index = &Index{}
-
 	// Read current position.
 	pos, err := rs.Seek(0, io.SeekCurrent)
 	if err != nil {
 		return nil, ErrCantSeek{Reason: "seeking input returned: " + err.Error()}
 	}
-	err = r.index.LoadStream(rs)
-	if err != nil {
-		if err == ErrUnsupported {
-			// If we don't require random seeking, reset input and return.
-			if !random {
-				_, err = rs.Seek(pos, io.SeekStart)
-				if err != nil {
-					return nil, ErrCantSeek{Reason: "resetting stream returned: " + err.Error()}
-				}
-				r.index = nil
-				return &ReadSeeker{Reader: r}, nil
-			}
-			return nil, ErrCantSeek{Reason: "input stream does not contain an index"}
-		}
-		return nil, ErrCantSeek{Reason: "reading index returned: " + err.Error()}
-	}
 
-	// reset position.
+	// Load from stream.
+	var idx Index
+	loadErr := idx.LoadStream(rs)
+
+	// Reset position, also on errors, so the stream can still be read.
 	_, err = rs.Seek(pos, io.SeekStart)
-	if err != nil {
-		return nil, ErrCantSeek{Reason: "seeking input returned: " + err.Error()}
+	switch {
+	case loadErr != nil && loadErr != ErrUnsupported:
+		return nil, ErrCantSeek{Reason: "reading index returned: " + loadErr.Error()}
+	case err != nil:
+		return nil, ErrCantSeek{Reason: "resetting stream returned: " + err.Error()}
+	case loadErr == nil:
+		r.index = &idx
+	case random:
+		return nil, ErrCantSeek{Reason: "input stream does not contain an index"}
 	}
 	return &ReadSeeker{Reader: r}, nil
 }
