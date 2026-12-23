@@ -229,7 +229,7 @@ encodeLoop:
 					}
 				}
 			}
-			l := 4 + int32(e.matchlen(int(s+4), int(offset+4), src))
+			l := e.matchEnd(s+4, offset+4, src) - s
 			if m.rep <= 0 {
 				// Extend candidate match backwards as far as possible.
 				// Do not extend repeats as we can assume they are optimal

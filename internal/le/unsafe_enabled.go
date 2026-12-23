@@ -36,6 +36,11 @@ func Load64[I Indexer](b []byte, i I) uint64 {
 	return *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(b)), i))
 }
 
+// Diff64 returns Load64(b, i) ^ Load64(b, j), at a lower inlining cost.
+func Diff64(b []byte, i, j int) uint64 {
+	return *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(b)), i)) ^ *(*uint64)(unsafe.Add(unsafe.Pointer(unsafe.SliceData(b)), j))
+}
+
 // Store16 will store v at b.
 func Store16(b []byte, v uint16) {
 	*(*uint16)(unsafe.Pointer(unsafe.SliceData(b))) = v
