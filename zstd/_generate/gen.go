@@ -20,9 +20,6 @@ const debug = false
 // error reported when mo == 0 && ml > 0
 const errorMatchLenOfsMismatch = 1
 
-// error reported when ml > maxMatchLen
-const errorMatchLenTooBig = 2
-
 // error reported when mo > t or mo > s.windowSize
 const errorMatchOffTooBig = 3
 
@@ -34,8 +31,6 @@ const errorNotEnoughSpace = 5
 
 // error reported when bits are overread.
 const errorOverread = 6
-
-const maxMatchLen = 131074
 
 // compressedBlockOverAlloc mirrors the constant of the same name in the zstd
 // package (they must agree): the number of extra bytes callers over-allocate
@@ -63,19 +58,15 @@ const prefetchDist = 8
 func main() {
 	ConstraintExpr("!noasm,gc")
 
+	Target() // Runs the generator once per architecture; see readBits.
+
 	o := options{
-		bmi2:     false,
-		fiftysix: false,
-		useSeqs:  true,
+		bmi2:    false,
+		useSeqs: true,
 	}
 	o.genDecodeSeqAsm("sequenceDecs_decode_amd64")
-	o.fiftysix = true
-	o.genDecodeSeqAsm("sequenceDecs_decode_56_amd64")
 	o.bmi2 = true
-	o.fiftysix = false
 	o.genDecodeSeqAsm("sequenceDecs_decode_bmi2")
-	o.fiftysix = true
-	o.genDecodeSeqAsm("sequenceDecs_decode_56_bmi2")
 
 	exec := executeSimple{
 		useSeqs: true,
@@ -87,18 +78,11 @@ func main() {
 
 	decodeSync := decodeSync{}
 	decodeSync.setBMI2(false)
-	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_amd64")
-	decodeSync.decode.fiftysix = true
-	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_amd64")
 	decodeSync.setBMI2(true)
-	decodeSync.decode.fiftysix = false
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_bmi2")
-	decodeSync.decode.fiftysix = true
-	decodeSync.generateProcedure("sequenceDecs_decodeSync_56_bmi2")
 
 	decodeSync.execute.safeMem = true
-	decodeSync.decode.fiftysix = false
 	decodeSync.setBMI2(false)
 	decodeSync.generateProcedure("sequenceDecs_decodeSync_safe_amd64")
 	decodeSync.setBMI2(true)
@@ -140,9 +124,8 @@ func assert(fn func(ok LabelRef)) {
 }
 
 type options struct {
-	bmi2     bool
-	fiftysix bool // Less than max 56 bits/loop
-	useSeqs  bool // Generate code that uses the `seqs` auxiliary table
+	bmi2    bool
+	useSeqs bool // Generate code that uses the `seqs` auxiliary table
 
 	// Set by generateBody once the frame is laid out.
 	tableSlot map[string]Mem // ctx.<table> base pointers, copied to locals at entry
@@ -162,9 +145,7 @@ func (o options) genDecodeSeqAsm(name string) {
 
 func (o options) generateBody(name string, executeSingleTriple func(ctx *executeSingleTripleContext, handleLoop func())) {
 	// registers used by `decode`
-	brValue := GP64()
-	brBitsRead := GP64()
-	brOffset := GP64()
+	br := bitReader{bmi2: o.bmi2, base: GP64(), pos: GP64(), first: AllocLocal(8)}
 	llState := GP64()
 	mlState := GP64()
 	ofState := GP64()
@@ -174,16 +155,22 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	ec := executeSingleTripleContext{}
 
 	// 1. load bitReader (done once)
-	brPointerStash := AllocLocal(8)
 	{
-		br := Dereference(Param("br"))
-		brPointer := GP64()
-		Load(br.Field("value"), brValue)
-		Load(br.Field("bitsRead"), brBitsRead)
-		Load(br.Field("in").Base(), brPointer)
-		Load(br.Field("cursor"), brOffset)
-		ADDQ(brOffset, brPointer) // Add current offset to read pointer.
-		MOVQ(brPointer, brPointerStash)
+		p := Dereference(Param("br"))
+		Load(p.Field("in").Base(), br.base)
+		first, tmp := GP64(), GP64()
+		Load(p.Field("value"), first)
+		Load(p.Field("in").Len(), tmp)
+		CMPQ(tmp, U8(8))
+		JB(LabelRef(name + "_short"))
+		MOVQ(Mem{Base: br.base}, first)
+		Label(name + "_short")
+		MOVQ(first, br.first)
+		Load(p.Field("cursor"), br.pos)
+		Load(p.Field("bitsRead"), tmp)
+		SHLQ(U8(3), br.pos)
+		SUBQ(tmp, br.pos)
+		ADDQ(U8(64-minBits), br.pos)
 	}
 
 	// 2. load states (done once)
@@ -297,94 +284,61 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	PCALIGN(U8(64))
 	Label(name + "_main_loop")
 
-	{
-		brPointer := GP64()
-		MOVQ(brPointerStash, brPointer)
+	Comment("Fill the bit reader")
+	value, left := br.fill(name + "_fill")
+	Label(name + "_fill_end")
 
-		Comment("Fill bitreader to have enough for the offset and match length.")
-		o.bitreaderFill(name+"_fill", brValue, brBitsRead, brOffset, brPointer, LabelRef("error_overread"))
+	Comment("Update offset")
+	// Up to 30 extra bits
+	br.updateLength(value, left, ofState, moP)
 
-		Comment("Update offset")
-		// Up to 32 extra bits
-		o.updateLength(name+"_of_update", brValue, brBitsRead, ofState, moP)
+	Comment("Update match length")
+	// Up to 16 extra bits
+	br.updateLength(value, left, mlState, mlP)
 
-		Comment("Update match length")
-		// Up to 16 extra bits
-		o.updateLength(name+"_ml_update", brValue, brBitsRead, mlState, mlP)
+	Comment("Update literal length")
+	// Up to 16 extra bits
+	br.updateLength(value, left, llState, llP)
 
-		// If we need more than 56 in total, we must refill here.
-		if !o.fiftysix {
-			Comment("Fill bitreader to have enough for the remaining")
-			o.bitreaderFill(name+"_fill_2", brValue, brBitsRead, brOffset, brPointer, LabelRef("error_overread"))
-		}
+	Comment("Add up the bits of all three")
+	// Neither sum carries out of its byte.
+	sum := GP64()
+	LEAQ(Mem{Base: llState, Index: mlState, Scale: 1}, sum)
+	ADDQ(ofState, sum)
+	extra := GP64()
+	MOVQ(sum, extra)
+	SHRQ(U8(8), extra)
+	MOVBQZX(extra.As8(), extra)
 
-		Comment("Update literal length")
-		// Up to 16 bits
-		o.updateLength(name+"_ll_update", brValue, brBitsRead, llState, llP)
-
-		Comment("Fill bitreader for state updates")
-		MOVQ(brPointer, brPointerStash)
-	}
+	// The state updates take up to 27 more bits. If the three numbers took so
+	// many that those may be missing, which is rare, read the last number again
+	// out of line, after another fill.
+	CMPQ(extra, U8(minBits-maxStateBits))
+	JA(LabelRef(name + "_refill"))
+	SUBQ(extra, br.pos)
+	Label(name + "_refilled")
 
 	R14 := GP64()
-	if o.bmi2 {
-		tmp := GP64()
-		MOVQ(U32(8|(8<<8)), tmp)
-		BEXTRQ(tmp, ofState, R14)
-	} else {
-		MOVQ(ofState, R14) // copy ofState, its current value is needed below
-		SHRQ(U8(8), R14)   // moB (from the ofState before its update)
-		MOVBQZX(R14.As8(), R14)
-	}
+	MOVQ(ofState, R14) // moB, from the ofState before its update
+	SHRQ(U8(8), R14)
+	MOVBQZX(R14.As8(), R14)
 
 	// if ctx.iteration != 0, do update
 	CMPQ(o.iterSlot, U8(0))
 	JZ(LabelRef(name + "_skip_update"))
 
-	// Update states, max tablelog 28
+	// Update the states. The offset's bits are the last, so the lowest.
 	{
-		if o.bmi2 {
-			// Get total number of bits (it is safe, as nBits is <= 9, thus 3*9 < 255)
-			total := GP64()
-			LEAQ(Mem{Base: llState, Index: mlState, Scale: 1}, total)
-			ADDQ(ofState, total)
-			MOVBQZX(total.As8(), total) // total = llState.As8() + mlState.As8() + ofState.As8()
-
-			// Read `total` bits
-			bits := o.getBits(total, brValue, brBitsRead)
-
-			// Update states
-			Comment("Update Offset State")
-			{
-				nBits := ofState // Note: SHRXQ uses lower 6 bits of shift amount and BZHIQ lower 8 bits of count
-				lowBits := GP64()
-				BZHIQ(nBits, bits, lowBits) // lowBits = bits & ((1 << nBits) - 1))
-				SHRXQ(nBits, bits, bits)    // bits >>= nBits
-				o.nextState(ofState, lowBits, "ofTable")
-			}
-			Comment("Update Match Length State")
-			{
-				nBits := mlState
-				lowBits := GP64()
-				BZHIQ(nBits, bits, lowBits) // lowBits = bits & ((1 << nBits) - 1))
-				SHRXQ(nBits, bits, bits)    // lowBits >>= nBits
-				o.nextState(mlState, lowBits, "mlTable")
-			}
-			Comment("Update Literal Length State")
-			{
-				nBits := llState
-				lowBits := GP64()
-				BZHIQ(nBits, bits, lowBits) // lowBits = bits & ((1 << nBits) - 1))
-				o.nextState(llState, lowBits, "llTable")
-			}
-		} else {
-			Comment("Update Literal Length State")
-			o.updateState(llState, brValue, brBitsRead, "llTable")
-			Comment("Update Match Length State")
-			o.updateState(mlState, brValue, brBitsRead, "mlTable")
-			Comment("Update Offset State")
-			o.updateState(ofState, brValue, brBitsRead, "ofTable")
-		}
+		bits := GP64()
+		MOVBQZX(sum.As8(), bits)
+		SUBQ(bits, br.pos)
+		SUBQ(bits, left)
+		Comment("Update Offset State")
+		br.updateState(value, left, ofState, o.tableSlot["ofTable"])
+		Comment("Update Match Length State")
+		br.updateState(value, left, mlState, o.tableSlot["mlTable"])
+		Comment("Update Literal Length State")
+		br.updateState(value, left, llState, o.tableSlot["llTable"])
 	}
 	Label(name + "_skip_update")
 
@@ -392,10 +346,11 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 
 	var offset reg.GPVirtual
 	end := LabelRef(name + "_after_adjust")
+	zero := LabelRef(name + "_error_match_len_ofs_mismatch")
 	if o.useSeqs {
-		offset = o.adjustOffset(name+"_adjust", moP, llP, R14, &offsets, end)
+		offset = o.adjustOffset(name+"_adjust", moP, llP, R14, &offsets, end, zero)
 	} else {
-		offset = o.adjustOffsetInMemory(name+"_adjust", moP, llP, R14, end)
+		offset = o.adjustOffsetInMemory(name+"_adjust", moP, llP, R14, end, zero)
 	}
 	Label(name + "_after_adjust")
 
@@ -431,24 +386,9 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	}
 	SUBQ(ll, litRemainP.Addr) // ctx.litRemain -= ll
 	JS(LabelRef("error_not_enough_literals"))
-	{
-		// 	if ml > maxMatchLen {
-		//		return fmt.Errorf("match len (%d) bigger than max allowed length", ml)
-		//	}
-		CMPQ(ml, U32(maxMatchLen))
-		JA(LabelRef(name + "_error_match_len_too_big"))
-	}
-	{
-		// 	if mo == 0 && ml > 0 {
-		//		return fmt.Errorf("zero matchoff and matchlen (%d) > 0", ml)
-		//	}
-		TESTQ(offset, offset)
-		JNZ(LabelRef(name + "_match_len_ofs_ok")) // mo != 0
-		TESTQ(ml, ml)
-		JNZ(LabelRef(name + "_error_match_len_ofs_mismatch"))
-	}
 
-	Label(name + "_match_len_ofs_ok")
+	// ml needs no check: the tables only hold the lengths of match length
+	// codes, so 3 <= ml <= 131074. readNCount and buildDtable see to that.
 
 	if !o.useSeqs {
 		handleLoop := func() {
@@ -481,10 +421,7 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	}
 
 	// update bitreader state before returning
-	br := Dereference(Param("br"))
-	Store(brValue, br.Field("value"))
-	Store(brBitsRead.As8(), br.Field("bitsRead"))
-	Store(brOffset, br.Field("cursor"))
+	br.finish(name + "_finish")
 
 	if !o.useSeqs {
 		Comment("s.seqSize += outPosition - ctx.outPosition")
@@ -519,6 +456,28 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	Comment("Return success")
 	o.returnWithCode(0)
 
+	Comment("Fewer than minBits bits are left")
+	br.fillTail(name+"_fill", value, left)
+
+	Comment("Fill again before the literal length")
+	{
+		Label(name + "_refill")
+		n := GP64()
+		MOVQ(llState, n)
+		SHRQ(U8(8), n)
+		MOVBQZX(n.As8(), n)
+		SUBQ(extra, br.pos)
+		ADDQ(n, br.pos)
+		lit, again := br.fill(name + "_fill_2")
+		Label(name + "_fill_2_end")
+		SUBQ(n, br.pos)
+		br.updateLength(lit, again, llState, llP)
+		MOVQ(lit, value)
+		MOVQ(again, left)
+		JMP(LabelRef(name + "_refilled"))
+		br.fillTail(name+"_fill_2", lit, again)
+	}
+
 	Comment("Return with match length error")
 	{
 		Label(name + "_error_match_len_ofs_mismatch")
@@ -529,18 +488,6 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 			Store(tmp, ctx.Field("ml"))
 		}
 		o.returnWithCode(errorMatchLenOfsMismatch)
-	}
-
-	Comment("Return with match too long error")
-	{
-		Label(name + "_error_match_len_too_big")
-		if !o.useSeqs {
-			ctx := Dereference(Param("ctx"))
-			tmp := GP64()
-			MOVQ(mlP, tmp)
-			Store(tmp, ctx.Field("ml"))
-		}
-		o.returnWithCode(errorMatchLenTooBig)
 	}
 
 	Comment("Return with match offset too long error")
@@ -609,187 +556,133 @@ func (o options) returnWithCode(returnCode uint32) {
 	RET()
 }
 
-// bitreaderFill will make sure at least 56 bits are available.
-func (o options) bitreaderFill(name string, brValue, brBitsRead, brOffset, brPointer reg.GPVirtual, overread LabelRef) {
-	// bitreader_fill begin
-	CMPQ(brOffset, U8(8)) //  b.off >= 8
-	JL(LabelRef(name + "_byte_by_byte"))
+// minBits is the number of bits that a fill gets if the stream still has that
+// many: 64 less the up to 7 bits that are used of the first byte.
+const minBits = 57
 
-	off := GP64()
-	MOVQ(brBitsRead, off)
-	SHRQ(U8(3), off)                    // off = brBitsRead / 8
-	SUBQ(off, brPointer)                // brPointer = brPointer - off
-	MOVQ(Mem{Base: brPointer}, brValue) // brValue = brPointer[0]
-	SUBQ(off, brOffset)                 // brOffset = brOffset - off
-	ANDQ(U8(7), brBitsRead)             // brBitsRead = brBitsRead & 7
+// maxStateBits is the most bits that the three state updates of a sequence
+// read, maxTablelog (9) for each.
+const maxStateBits = 27
+
+// bitReader reads the stream of sequences from its last bit to its first.
+type bitReader struct {
+	bmi2  bool
+	base  reg.GPVirtual // the start of the stream
+	pos   reg.GPVirtual // how many bits are not read yet, less minBits
+	first Mem           // the first 8 bytes of the stream, or all of a shorter one
+}
+
+// fill loads the 8 bytes that have the next minBits bits. It returns
+// how many bits of value are not read yet, of which only the low 6 bits count:
+// all shifts here use it modulo 64. If the stream has less than minBits bits, it
+// continues in fillTail. Either ends at the label name_end.
+func (b bitReader) fill(name string) (value, left reg.GPVirtual) {
+	value, left = GP64(), GP64()
+	TESTQ(b.pos, b.pos)
+	JL(LabelRef(name + "_tail"))
+	MOVQ(b.pos, left)
+	SHRQ(U8(3), left)
+	MOVQ(Mem{Base: b.base, Index: left, Scale: 1}, value)
+	MOVQ(b.pos, left)
+	ORQ(U8(minBits-1), left)
+	INCQ(left)
+	return value, left
+}
+
+// fillTail is the rest of fill for the last bits, which are in the first bytes.
+func (b bitReader) fillTail(name string, value, left reg.GPVirtual) {
+	Label(name + "_tail")
+	MOVQ(b.first, value)
+	MOVQ(b.pos, left)
+	ADDQ(U8(minBits), left)
+	TESTQ(left, left)
+	JL(LabelRef("error_overread"))
 	JMP(LabelRef(name + "_end"))
-
-	Label(name + "_byte_by_byte")
-	CMPQ(brOffset, U8(0)) /* for b.off > 0 */
-	JLE(LabelRef(name + "_check_overread"))
-
-	CMPQ(brBitsRead, U8(7)) /* for brBitsRead > 7 */
-	JLE(LabelRef(name + "_end"))
-
-	SHLQ(U8(8), brValue) /* b.value << 8 | uint8(mem) */
-	SUBQ(U8(1), brPointer)
-	SUBQ(U8(1), brOffset)
-	SUBQ(U8(8), brBitsRead)
-
-	if false {
-		// Appears slightly worse (AMD Zen2)
-		MOVB(Mem{Base: brPointer}, brValue.As8L())
-	} else {
-		tmp := GP64()
-		MOVBQZX(Mem{Base: brPointer}, tmp)
-		ORQ(tmp, brValue)
-	}
-	JMP(LabelRef(name + "_byte_by_byte"))
-
-	Label(name + "_check_overread")
-	CMPQ(brBitsRead, U8(64))
-	JA(overread)
-
-	Label(name + "_end")
 }
 
-func (o options) updateLength(name string, brValue, brBitsRead, state reg.GPVirtual, out Mem) {
-	if o.bmi2 {
-		DX := GP64()
-		extr := GP64()
-		MOVQ(U32(8|(8<<8)), extr)
-		BEXTRQ(extr, state, DX) // addBits = (state >> 8) &xff
-		BX := GP64()
-		MOVQ(brValue, BX)
-		// TODO: We should be able to extra bits with BEXTRQ
-		CX := reg.CL
-		LEAQ(Mem{Base: brBitsRead, Index: DX, Scale: 1}, CX.As64()) // CX: shift = r.bitsRead + n
-		ROLQ(CX, BX)
-		BZHIQ(DX.As64(), BX, BX)
-		MOVQ(CX.As64(), brBitsRead) // br.bitsRead += moB
-		res := GP64()               // AX
-		MOVQ(state, res)
-		SHRQ(U8(32), res) // AX = mo (ofState.baselineInt(), that's the higher dword of moState)
-		ADDQ(BX, res)     // AX - mo + br.getBits(moB)
-		MOVQ(res, out)
-	} else {
-		// Branch-free: the same value as bitReader.getBits for every n the
-		// tables can hold (addBits is at most 30, see fseDecoder.transform),
-		// including n == 0, which yields 0. Reading n bits from the top of
-		// value<<bitsRead is a right shift by 64-n; splitting one bit off
-		// into a fixed shift makes the variable shift 63-n, which stays in
-		// range for n == 0 instead of degenerating to a shift by 64 that x86
-		// and arm64 both mask to 0. The BMI2 twin never checked for overread
-		// here either: the fill preceding each group of reads guarantees the
-		// bits, and a stream that runs dry is reported at the next fill.
-		BX := GP64()
-		CX := reg.CL
-		AX := reg.RAX
-		MOVQ(state, AX.As64()) // So we can grab high bytes.
-		MOVQ(brBitsRead, CX.As64())
-		MOVQ(brValue, BX)
-		SHLQ(CX, BX)    // BX = br.value << br.bitsRead
-		SHRQ(U8(1), BX) // one bit of the 64-n shift, so the rest is 63-n
-		// Zero-extending write: MOVBLZX is unconditionally correct, avoids the
-		// partial-register merge, and lowers to a single fresh UBFX on arm64.
-		MOVBLZX(AX.As8H(), CX.As32()) // CX = n = addBits (byte #1 of the state)
-		SHRQ(U8(32), AX)              // AX = baseline (the higher dword of the state)
-		ADDQ(CX.As64(), brBitsRead)   // br.bitsRead += n
-		XORQ(U8(63), CX.As64())       // CX = 63 - n
-		SHRQ(CX, BX)                  // BX = br.getBits(n)
-		ADDQ(BX, AX)                  // AX = baseline + br.getBits(n)
-		MOVQ(AX, out)                 // Store result
+// finish stores the bitReader, with at most 7 bits used unless its cursor is 0.
+func (b bitReader) finish(name string) {
+	value, used, cursor := GP64(), GP64(), GP64()
+	MOVQ(b.first, value)
+	XORQ(cursor, cursor)
+	MOVQ(b.pos, used)
+	TESTQ(used, used)
+	JL(LabelRef(name + "_tail"))
+	MOVQ(b.pos, cursor)
+	SHRQ(U8(3), cursor)
+	MOVQ(Mem{Base: b.base, Index: cursor, Scale: 1}, value)
+	ANDQ(U8(7), used)
+	Label(name + "_tail")
+	NEGQ(used)
+	ADDQ(U8(64-minBits), used)
+	br := Dereference(Param("br"))
+	Store(value, br.Field("value"))
+	Store(used.As8(), br.Field("bitsRead"))
+	Store(cursor, br.Field("cursor"))
+}
+
+// readBits sets dst to the n bits of value from bit shift on. Only the low 6
+// bits of shift count, and of n only the low 8, which are less than 64.
+// dst must not be shift or n.
+func (b bitReader) readBits(value, shift, n, dst reg.GPVirtual) {
+	switch {
+	case b.bmi2:
+		SHRXQ(shift, value, dst)
+		BZHIQ(n, dst, dst)
+	case Target() == "arm64":
+		mask := GP64()
+		ARM64("LSR %0, %1, %2", []Op{shift, value}, []Op{dst})
+		ARM64("MOVD $-1, %1; LSL %0, %1, %1", []Op{n}, []Op{mask})
+		ARM64("BIC %1, %0, %0", []Op{dst, mask}, []Op{dst})
+	default:
+		// Shift the bits to the top, and down again by 64-n: by 1 and by
+		// 63-n, which is less than 64 also if n is 0.
+		MOVQ(value, dst)
+		MOVQ(shift, reg.RCX)
+		ADDQ(n, reg.RCX)
+		NEGQ(reg.RCX)
+		SHLQ(reg.CL, dst)
+		SHRQ(U8(1), dst)
+		MOVQ(n, reg.RCX)
+		XORQ(U8(63), reg.RCX)
+		SHRQ(reg.CL, dst)
 	}
 }
 
-func (o options) updateState(state, brValue, brBitsRead reg.GPVirtual, table string) {
-	AX := GP64()
-	MOVBQZX(state.As8(), AX) // AX = nBits
-	// Check we have a reasonable nBits
-	assert(func(ok LabelRef) {
-		CMPQ(AX, U8(9))
-		JBE(ok)
-	})
+// updateLength reads the number that state stands for: its baseline, the high 4
+// bytes, plus as many bits as its second byte says.
+func (b bitReader) updateLength(value, left, state reg.GPVirtual, out Mem) {
+	n := GP64()
+	MOVQ(state, n)
+	SHRQ(U8(8), n)
+	SUBQ(n, left)
+	v := GP64()
+	b.readBits(value, left, n, v)
+	res := GP64()
+	MOVQ(state, res)
+	SHRQ(U8(32), res)
+	ADDQ(v, res)
+	MOVQ(res, out)
+}
 
-	DX := GP64()
-	MOVL(state.As32(), DX.As32()) // Clear the top 32 bits.
-	SHRL(U8(16), DX.As32())
-
-	{
-		lowBits := o.getBits(AX, brValue, brBitsRead)
-		// Check if below tablelog
-		assert(func(ok LabelRef) {
-			CMPQ(lowBits, U32(512))
-			JB(ok)
-		})
-		ADDQ(lowBits, DX)
-	}
-
-	// Load table pointer
+// updateState moves on to the next state: the third and fourth byte, plus as
+// many bits as the first byte says, is its index in the table. It moves left up
+// behind the bits.
+func (b bitReader) updateState(value, left, state reg.GPVirtual, table Mem) {
+	v := GP64()
+	b.readBits(value, left, state, v)
+	ADDQ(state, left)
+	SHRL(U8(16), state.As32())
+	ADDQ(v, state)
 	tablePtr := GP64()
-	Comment("Load ctx." + table)
-	MOVQ(o.tableSlot[table], tablePtr)
-
-	// Check if below tablelog
-	assert(func(ok LabelRef) {
-		CMPQ(DX, U32(512))
-		JB(ok)
-	})
-	// Load new state
-	MOVQ(Mem{Base: tablePtr, Index: DX, Scale: 8}, state)
+	MOVQ(table, tablePtr)
+	MOVQ(Mem{Base: tablePtr, Index: state, Scale: 8}, state)
 }
 
-func (o options) nextState(state, lowBits reg.GPVirtual, table string) {
-	DX := GP64()
-	MOVL(state.As32(), DX.As32()) // Clear the top 32 bits.
-	SHRL(U8(16), DX.As32())
-
-	ADDQ(lowBits, DX)
-
-	// Load table pointer
-	tablePtr := GP64()
-	Comment("Load ctx." + table)
-	MOVQ(o.tableSlot[table], tablePtr)
-
-	// Check if below tablelog
-	assert(func(ok LabelRef) {
-		CMPQ(DX, U32(512))
-		JB(ok)
-	})
-	// Load new state
-	MOVQ(Mem{Base: tablePtr, Index: DX, Scale: 8}, state)
-}
-
-// getBits will return nbits bits from brValue. nBits must be below 64.
-// The generic path clobbers nBits.
-func (o options) getBits(nBits, brValue, brBitsRead reg.GPVirtual) reg.GPVirtual {
-	BX := GP64()
-	CX := reg.CL
-
-	if o.bmi2 {
-		LEAQ(Mem{Base: brBitsRead, Index: nBits, Scale: 1}, CX.As64())
-		MOVQ(brValue, BX)
-		MOVQ(CX.As64(), brBitsRead)
-		ROLQ(CX, BX)
-		BZHIQ(nBits, BX, BX) // BX &= (1<<nBits) - 1
-	} else {
-		// Same shape as updateLength: shift the wanted bits to the top, then
-		// down by 64-n as a fixed 1 plus a variable 63-n, which is in range
-		// for n == 0. That replaces the rotate and the (1<<n)-1 mask build,
-		// and on arm64 lowers to plain three-operand shifts.
-		MOVQ(brBitsRead, CX.As64())
-		MOVQ(brValue, BX)
-		SHLQ(CX, BX)
-		SHRQ(U8(1), BX)
-		ADDQ(nBits, brBitsRead)
-		XORQ(U8(63), nBits) // 63 - n
-		MOVQ(nBits, CX.As64())
-		SHRQ(CX, BX)
-	}
-	return BX
-}
-
-func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, offsets *[3]reg.GPVirtual, end LabelRef) (offset reg.GPVirtual) {
+// adjustOffset jumps to zero if the offset is 0, which is not valid. Only
+// prevOffset[0] - 1 can be: the offsets of the codes are at least 1, and so is
+// every offset that was accepted before.
+func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, offsets *[3]reg.GPVirtual, end, zero LabelRef) (offset reg.GPVirtual) {
 	offset = GP64()
 	MOVQ(moP, offset)
 	{
@@ -866,6 +759,8 @@ func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, 
 
 		Label(name + "_three")
 		LEAQ(Mem{Base: offsets[0], Disp: -1}, temp)
+		TESTQ(temp, temp)
+		JZ(zero)
 
 		Label(name + "_test_temp_valid")
 		// if offset != 1 {
@@ -891,7 +786,8 @@ func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, 
 
 // adjustOffsetInMemory is an adjustOffset version that does not cache prevOffset values in registers.
 // It fetches and stores values directly into the fields of `sequenceDecs` structure.
-func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPVirtual, end LabelRef) (offset reg.GPVirtual) {
+// It jumps to zero if the offset is 0, as adjustOffset does.
+func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPVirtual, end, zero LabelRef) (offset reg.GPVirtual) {
 	s := Dereference(Param("s"))
 
 	po0, _ := s.Field("prevOffset").Index(0).Resolve()
@@ -997,6 +893,9 @@ func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPV
 		}
 
 		temp := DX
+		TESTQ(temp, temp)
+		JZ(zero)
+
 		// if offset != 1 {
 		//     s.prevOffset[2] = s.prevOffset[1]
 		// }

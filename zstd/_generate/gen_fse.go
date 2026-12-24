@@ -292,27 +292,32 @@ func (b *buildDtable) buildTable() {
 		// One 8-byte store: ext[symbol] carries addBits and baseline, which
 		// the spread left as the symbol in byte #1; nBits is byte #0 and
 		// newState word #1 (bytes #2 & #3).
+		entry := GP64()
 		{
-			entry := GP64()
 			MOVQ(Mem{Base: b.ext, Index: symbol, Scale: 8}, entry)
 			ORQ(nBits, entry)
 			state := Copy64(newState)
 			ANDQ(U32(0xffff), state)
 			SHLQ(U8(16), state)
 			ORQ(state, entry)
-			MOVQ(entry, Mem{Base: b.dt, Index: u, Scale: 8})
 		}
 
 		// if newState > tableSize {
 		// 	return fmt.Errorf("newState (%d) outside table size (%d)", newState, tableSize)
 		// }
+		//
+		// Unsigned, as in Go. A nextState outside of 1 to 2*tableSize-1 makes
+		// newState negative. This does not find all wrong counts: readNCount
+		// makes sure that they add up to tableSize, and buildDtable that ext
+		// has an entry for each symbol.
 		{
 			CMPQ(newState, b.tableSize)
-			JLE(LabelRef("build_table_check1_ok"))
+			JB(LabelRef("build_table_check1_ok"))
 
 			b.returnError(errorNewStateTooBig, newState, b.tableSize)
 			Label("build_table_check1_ok")
 		}
+		MOVQ(entry, Mem{Base: b.dt, Index: u, Scale: 8})
 	}
 	INCQ(u)
 	CMPQ(u, b.tableSize)

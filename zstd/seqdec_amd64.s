@@ -5,206 +5,185 @@
 // func sequenceDecs_decode_amd64(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext) int
 // Requires: CMOV
 TEXT ·sequenceDecs_decode_amd64(SB), $40-32
-	MOVQ    br+8(FP), CX
-	MOVQ    24(CX), DX
+	MOVQ br+8(FP), CX
+	MOVQ (CX), AX
+	MOVQ 24(CX), DX
+	MOVQ 8(CX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decode_amd64_short
+	MOVQ (AX), DX
+
+sequenceDecs_decode_amd64_short:
+	MOVQ    DX, (SP)
+	MOVQ    32(CX), DX
 	MOVBQZX 40(CX), BX
-	MOVQ    (CX), AX
-	MOVQ    32(CX), SI
-	ADDQ    SI, AX
-	MOVQ    AX, (SP)
-	MOVQ    ctx+16(FP), AX
-	MOVQ    72(AX), DI
-	MOVQ    80(AX), R8
-	MOVQ    88(AX), R9
-	MOVQ    (AX), CX
-	MOVQ    CX, 8(SP)
-	MOVQ    24(AX), CX
-	MOVQ    CX, 16(SP)
-	MOVQ    48(AX), CX
-	MOVQ    CX, 24(SP)
-	MOVQ    96(AX), CX
-	MOVQ    CX, 32(SP)
-	MOVQ    104(AX), R10
-	MOVQ    s+0(FP), AX
-	MOVQ    144(AX), R11
-	MOVQ    152(AX), R12
-	MOVQ    160(AX), R13
+	SHLQ    $0x03, DX
+	SUBQ    BX, DX
+	ADDQ    $0x07, DX
+	MOVQ    ctx+16(FP), CX
+	MOVQ    72(CX), BX
+	MOVQ    80(CX), SI
+	MOVQ    88(CX), DI
+	MOVQ    (CX), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(CX), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(CX), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(CX), R8
+	MOVQ    R8, 32(SP)
+	MOVQ    104(CX), R8
+	MOVQ    s+0(FP), CX
+	MOVQ    144(CX), R9
+	MOVQ    152(CX), R10
+	MOVQ    160(CX), R11
 	PCALIGN $0x40
 
 sequenceDecs_decode_amd64_main_loop:
-	MOVQ (SP), R14
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decode_amd64_fill_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R14
-	MOVQ (R14), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decode_amd64_fill_end
-
-sequenceDecs_decode_amd64_fill_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decode_amd64_fill_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decode_amd64_fill_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R14
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R14), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decode_amd64_fill_byte_by_byte
-
-sequenceDecs_decode_amd64_fill_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
+	// Fill the bit reader
+	TESTQ DX, DX
+	JL    sequenceDecs_decode_amd64_fill_tail
+	MOVQ  DX, R13
+	SHRQ  $0x03, R13
+	MOVQ  (AX)(R13*1), R12
+	MOVQ  DX, R13
+	ORQ   $0x38, R13
+	INCQ  R13
 
 sequenceDecs_decode_amd64_fill_end:
 	// Update offset
-	MOVQ    R9, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, 16(R10)
+	MOVQ DI, R14
+	SHRQ $0x08, R14
+	SUBQ R14, R13
+	MOVQ R12, R15
+	MOVQ R13, CX
+	ADDQ R14, CX
+	NEGQ CX
+	SHLQ CL, R15
+	SHRQ $0x01, R15
+	MOVQ R14, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R15
+	MOVQ DI, CX
+	SHRQ $0x20, CX
+	ADDQ R15, CX
+	MOVQ CX, 16(R8)
 
 	// Update match length
-	MOVQ    R8, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, 8(R10)
+	MOVQ SI, R14
+	SHRQ $0x08, R14
+	SUBQ R14, R13
+	MOVQ R12, R15
+	MOVQ R13, CX
+	ADDQ R14, CX
+	NEGQ CX
+	SHLQ CL, R15
+	SHRQ $0x01, R15
+	MOVQ R14, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R15
+	MOVQ SI, CX
+	SHRQ $0x20, CX
+	ADDQ R15, CX
+	MOVQ CX, 8(R8)
 
-	// Fill bitreader to have enough for the remaining
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decode_amd64_fill_2_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R14
-	MOVQ (R14), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decode_amd64_fill_2_end
-
-sequenceDecs_decode_amd64_fill_2_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decode_amd64_fill_2_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decode_amd64_fill_2_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R14
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R14), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decode_amd64_fill_2_byte_by_byte
-
-sequenceDecs_decode_amd64_fill_2_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decode_amd64_fill_2_end:
 	// Update literal length
-	MOVQ    DI, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, (R10)
+	MOVQ BX, R14
+	SHRQ $0x08, R14
+	SUBQ R14, R13
+	MOVQ R12, R15
+	MOVQ R13, CX
+	ADDQ R14, CX
+	NEGQ CX
+	SHLQ CL, R15
+	SHRQ $0x01, R15
+	MOVQ R14, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R15
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ R15, CX
+	MOVQ CX, (R8)
 
-	// Fill bitreader for state updates
-	MOVQ    R14, (SP)
-	MOVQ    R9, AX
-	SHRQ    $0x08, AX
-	MOVBQZX AL, AX
+	// Add up the bits of all three
+	LEAQ    (BX)(SI*1), R14
+	ADDQ    DI, R14
+	MOVQ    R14, CX
+	SHRQ    $0x08, CX
+	MOVBQZX CL, CX
+	CMPQ    CX, $0x1e
+	JA      sequenceDecs_decode_amd64_refill
+	SUBQ    CX, DX
+
+sequenceDecs_decode_amd64_refilled:
+	MOVQ    DI, R15
+	SHRQ    $0x08, R15
+	MOVBQZX R15, R15
 	CMPQ    32(SP), $0x00
 	JZ      sequenceDecs_decode_amd64_skip_update
+	MOVBQZX R14, CX
+	SUBQ    CX, DX
+	SUBQ    CX, R13
 
-	// Update Literal Length State
-	MOVBQZX DI, R14
-	SHRL    $0x10, DI
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, DI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
+	// Update Offset State
+	MOVQ R12, R14
+	MOVQ R13, CX
+	ADDQ DI, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ DI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	ADDQ DI, R13
+	SHRL $0x10, DI
+	ADDQ R14, DI
+	MOVQ 24(SP), CX
 	MOVQ (CX)(DI*8), DI
 
 	// Update Match Length State
-	MOVBQZX R8, R14
-	SHRL    $0x10, R8
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, R8
-
-	// Load ctx.mlTable
+	MOVQ R12, R14
+	MOVQ R13, CX
+	ADDQ SI, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ SI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	ADDQ SI, R13
+	SHRL $0x10, SI
+	ADDQ R14, SI
 	MOVQ 16(SP), CX
-	MOVQ (CX)(R8*8), R8
+	MOVQ (CX)(SI*8), SI
 
-	// Update Offset State
-	MOVBQZX R9, R14
-	SHRL    $0x10, R9
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, R9
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R9*8), R9
+	// Update Literal Length State
+	MOVQ R13, CX
+	ADDQ BX, CX
+	NEGQ CX
+	SHLQ CL, R12
+	SHRQ $0x01, R12
+	MOVQ BX, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R12
+	ADDQ BX, R13
+	SHRL $0x10, BX
+	ADDQ R12, BX
+	MOVQ 8(SP), CX
+	MOVQ (CX)(BX*8), BX
 
 sequenceDecs_decode_amd64_skip_update:
 	// Adjust offset
-	MOVQ 16(R10), CX
-	CMPQ AX, $0x01
+	MOVQ 16(R8), CX
+	CMPQ R15, $0x01
 	JBE  sequenceDecs_decode_amd64_adjust_offsetB_1_or_0
-	MOVQ R12, R13
-	MOVQ R11, R12
-	MOVQ CX, R11
+	MOVQ R10, R11
+	MOVQ R9, R10
+	MOVQ CX, R9
 	JMP  sequenceDecs_decode_amd64_after_adjust
 
 sequenceDecs_decode_amd64_adjust_offsetB_1_or_0:
-	CMPQ (R10), $0x00000000
+	CMPQ (R8), $0x00000000
 	JNE  sequenceDecs_decode_amd64_adjust_offset_maybezero
 	INCQ CX
 	JMP  sequenceDecs_decode_amd64_adjust_offset_nonzero
@@ -212,7 +191,7 @@ sequenceDecs_decode_amd64_adjust_offsetB_1_or_0:
 sequenceDecs_decode_amd64_adjust_offset_maybezero:
 	TESTQ CX, CX
 	JNZ   sequenceDecs_decode_amd64_adjust_offset_nonzero
-	MOVQ  R11, CX
+	MOVQ  R9, CX
 	JMP   sequenceDecs_decode_amd64_after_adjust
 
 sequenceDecs_decode_amd64_adjust_offset_nonzero:
@@ -224,56 +203,63 @@ sequenceDecs_decode_amd64_adjust_offset_nonzero:
 	JMP  sequenceDecs_decode_amd64_adjust_two
 
 sequenceDecs_decode_amd64_adjust_zero:
-	MOVQ R11, AX
+	MOVQ R9, R12
 	JMP  sequenceDecs_decode_amd64_adjust_test_temp_valid
 
 sequenceDecs_decode_amd64_adjust_one:
-	MOVQ R12, AX
+	MOVQ R10, R12
 	JMP  sequenceDecs_decode_amd64_adjust_test_temp_valid
 
 sequenceDecs_decode_amd64_adjust_two:
-	MOVQ R13, AX
+	MOVQ R11, R12
 	JMP  sequenceDecs_decode_amd64_adjust_test_temp_valid
 
 sequenceDecs_decode_amd64_adjust_three:
-	LEAQ -1(R11), AX
+	LEAQ  -1(R9), R12
+	TESTQ R12, R12
+	JZ    sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_amd64_adjust_test_temp_valid:
 	CMPQ    CX, $0x01
-	CMOVQNE R12, R13
-	MOVQ    R11, R12
-	MOVQ    AX, R11
-	MOVQ    AX, CX
+	CMOVQNE R10, R11
+	MOVQ    R9, R10
+	MOVQ    R12, R9
+	MOVQ    R12, CX
 
 sequenceDecs_decode_amd64_after_adjust:
-	MOVQ CX, 16(R10)
+	MOVQ CX, 16(R8)
 
 	// Check values
-	MOVQ  8(R10), AX
-	MOVQ  (R10), R14
-	LEAQ  (AX)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
+	MOVQ  8(R8), CX
+	MOVQ  (R8), R12
+	LEAQ  (CX)(R12*1), CX
+	MOVQ  s+0(FP), R13
+	ADDQ  CX, 256(R13)
+	MOVQ  ctx+16(FP), CX
+	SUBQ  R12, 128(CX)
 	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decode_amd64_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
+	ADDQ  $0x18, R8
+	DECQ  32(SP)
+	JNS   sequenceDecs_decode_amd64_main_loop
+	MOVQ  s+0(FP), CX
+	MOVQ  R9, 144(CX)
+	MOVQ  R10, 152(CX)
+	MOVQ  R11, 160(CX)
+	MOVQ  (SP), CX
+	XORQ  SI, SI
+	MOVQ  DX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decode_amd64_finish_tail
+	MOVQ  DX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), CX
+	ANDQ  $0x07, BX
 
-sequenceDecs_decode_amd64_match_len_ofs_ok:
-	ADDQ $0x18, R10
-	DECQ 32(SP)
-	JNS  sequenceDecs_decode_amd64_main_loop
-	MOVQ s+0(FP), AX
-	MOVQ R11, 144(AX)
-	MOVQ R12, 152(AX)
-	MOVQ R13, 160(AX)
+sequenceDecs_decode_amd64_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
 	MOVQ br+8(FP), AX
-	MOVQ DX, 24(AX)
+	MOVQ CX, 24(AX)
 	MOVB BL, 40(AX)
 	MOVQ SI, 32(AX)
 
@@ -283,6 +269,60 @@ sequenceDecs_decode_amd64_match_len_ofs_ok:
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decode_amd64_fill_tail:
+	MOVQ  (SP), R12
+	MOVQ  DX, R13
+	ADDQ  $0x39, R13
+	TESTQ R13, R13
+	JL    error_overread
+	JMP   sequenceDecs_decode_amd64_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decode_amd64_refill:
+	MOVQ    BX, R12
+	SHRQ    $0x08, R12
+	MOVBQZX R12, R12
+	SUBQ    CX, DX
+	ADDQ    R12, DX
+	TESTQ   DX, DX
+	JL      sequenceDecs_decode_amd64_fill_2_tail
+	MOVQ    DX, R13
+	SHRQ    $0x03, R13
+	MOVQ    (AX)(R13*1), R15
+	MOVQ    DX, R13
+	ORQ     $0x38, R13
+	INCQ    R13
+
+sequenceDecs_decode_amd64_fill_2_end:
+	SUBQ R12, DX
+	MOVQ BX, R12
+	SHRQ $0x08, R12
+	SUBQ R12, R13
+	MOVQ R15, BP
+	MOVQ R13, CX
+	ADDQ R12, CX
+	NEGQ CX
+	SHLQ CL, BP
+	SHRQ $0x01, BP
+	MOVQ R12, CX
+	XORQ $0x3f, CX
+	SHRQ CL, BP
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ BP, CX
+	MOVQ CX, (R8)
+	MOVQ R15, R12
+	JMP  sequenceDecs_decode_amd64_refilled
+
+sequenceDecs_decode_amd64_fill_2_tail:
+	MOVQ  (SP), R15
+	MOVQ  DX, R13
+	ADDQ  $0x39, R13
+	TESTQ R13, R13
+	JL    error_overread
+	JMP   sequenceDecs_decode_amd64_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decode_amd64_error_match_len_ofs_mismatch:
@@ -290,306 +330,6 @@ sequenceDecs_decode_amd64_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_amd64_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
-	// Return with match offset too long error
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000003, ret+24(FP)
-	RET
-
-	// Return with not enough literals error
-error_not_enough_literals:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000004, ret+24(FP)
-	RET
-
-	// Return with overread error
-error_overread:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000006, ret+24(FP)
-	RET
-
-// func sequenceDecs_decode_56_amd64(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext) int
-// Requires: CMOV
-TEXT ·sequenceDecs_decode_56_amd64(SB), $40-32
-	MOVQ    br+8(FP), CX
-	MOVQ    24(CX), DX
-	MOVBQZX 40(CX), BX
-	MOVQ    (CX), AX
-	MOVQ    32(CX), SI
-	ADDQ    SI, AX
-	MOVQ    AX, (SP)
-	MOVQ    ctx+16(FP), AX
-	MOVQ    72(AX), DI
-	MOVQ    80(AX), R8
-	MOVQ    88(AX), R9
-	MOVQ    (AX), CX
-	MOVQ    CX, 8(SP)
-	MOVQ    24(AX), CX
-	MOVQ    CX, 16(SP)
-	MOVQ    48(AX), CX
-	MOVQ    CX, 24(SP)
-	MOVQ    96(AX), CX
-	MOVQ    CX, 32(SP)
-	MOVQ    104(AX), R10
-	MOVQ    s+0(FP), AX
-	MOVQ    144(AX), R11
-	MOVQ    152(AX), R12
-	MOVQ    160(AX), R13
-	PCALIGN $0x40
-
-sequenceDecs_decode_56_amd64_main_loop:
-	MOVQ (SP), R14
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decode_56_amd64_fill_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R14
-	MOVQ (R14), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decode_56_amd64_fill_end
-
-sequenceDecs_decode_56_amd64_fill_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decode_56_amd64_fill_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decode_56_amd64_fill_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R14
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R14), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decode_56_amd64_fill_byte_by_byte
-
-sequenceDecs_decode_56_amd64_fill_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decode_56_amd64_fill_end:
-	// Update offset
-	MOVQ    R9, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, 16(R10)
-
-	// Update match length
-	MOVQ    R8, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, 8(R10)
-
-	// Update literal length
-	MOVQ    DI, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R15
-	ADDQ    R15, AX
-	MOVQ    AX, (R10)
-
-	// Fill bitreader for state updates
-	MOVQ    R14, (SP)
-	MOVQ    R9, AX
-	SHRQ    $0x08, AX
-	MOVBQZX AL, AX
-	CMPQ    32(SP), $0x00
-	JZ      sequenceDecs_decode_56_amd64_skip_update
-
-	// Update Literal Length State
-	MOVBQZX DI, R14
-	SHRL    $0x10, DI
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, DI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(DI*8), DI
-
-	// Update Match Length State
-	MOVBQZX R8, R14
-	SHRL    $0x10, R8
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, R8
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(R8*8), R8
-
-	// Update Offset State
-	MOVBQZX R9, R14
-	SHRL    $0x10, R9
-	MOVQ    BX, CX
-	MOVQ    DX, R15
-	SHLQ    CL, R15
-	SHRQ    $0x01, R15
-	ADDQ    R14, BX
-	XORQ    $0x3f, R14
-	MOVQ    R14, CX
-	SHRQ    CL, R15
-	ADDQ    R15, R9
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R9*8), R9
-
-sequenceDecs_decode_56_amd64_skip_update:
-	// Adjust offset
-	MOVQ 16(R10), CX
-	CMPQ AX, $0x01
-	JBE  sequenceDecs_decode_56_amd64_adjust_offsetB_1_or_0
-	MOVQ R12, R13
-	MOVQ R11, R12
-	MOVQ CX, R11
-	JMP  sequenceDecs_decode_56_amd64_after_adjust
-
-sequenceDecs_decode_56_amd64_adjust_offsetB_1_or_0:
-	CMPQ (R10), $0x00000000
-	JNE  sequenceDecs_decode_56_amd64_adjust_offset_maybezero
-	INCQ CX
-	JMP  sequenceDecs_decode_56_amd64_adjust_offset_nonzero
-
-sequenceDecs_decode_56_amd64_adjust_offset_maybezero:
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_amd64_adjust_offset_nonzero
-	MOVQ  R11, CX
-	JMP   sequenceDecs_decode_56_amd64_after_adjust
-
-sequenceDecs_decode_56_amd64_adjust_offset_nonzero:
-	CMPQ CX, $0x01
-	JB   sequenceDecs_decode_56_amd64_adjust_zero
-	JEQ  sequenceDecs_decode_56_amd64_adjust_one
-	CMPQ CX, $0x02
-	JA   sequenceDecs_decode_56_amd64_adjust_three
-	JMP  sequenceDecs_decode_56_amd64_adjust_two
-
-sequenceDecs_decode_56_amd64_adjust_zero:
-	MOVQ R11, AX
-	JMP  sequenceDecs_decode_56_amd64_adjust_test_temp_valid
-
-sequenceDecs_decode_56_amd64_adjust_one:
-	MOVQ R12, AX
-	JMP  sequenceDecs_decode_56_amd64_adjust_test_temp_valid
-
-sequenceDecs_decode_56_amd64_adjust_two:
-	MOVQ R13, AX
-	JMP  sequenceDecs_decode_56_amd64_adjust_test_temp_valid
-
-sequenceDecs_decode_56_amd64_adjust_three:
-	LEAQ -1(R11), AX
-
-sequenceDecs_decode_56_amd64_adjust_test_temp_valid:
-	CMPQ    CX, $0x01
-	CMOVQNE R12, R13
-	MOVQ    R11, R12
-	MOVQ    AX, R11
-	MOVQ    AX, CX
-
-sequenceDecs_decode_56_amd64_after_adjust:
-	MOVQ CX, 16(R10)
-
-	// Check values
-	MOVQ  8(R10), AX
-	MOVQ  (R10), R14
-	LEAQ  (AX)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decode_56_amd64_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_56_amd64_match_len_ofs_ok:
-	ADDQ $0x18, R10
-	DECQ 32(SP)
-	JNS  sequenceDecs_decode_56_amd64_main_loop
-	MOVQ s+0(FP), AX
-	MOVQ R11, 144(AX)
-	MOVQ R12, 152(AX)
-	MOVQ R13, 160(AX)
-	MOVQ br+8(FP), AX
-	MOVQ DX, 24(AX)
-	MOVB BL, 40(AX)
-	MOVQ SI, 32(AX)
-
-	// Return success
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000000, ret+24(FP)
-	RET
-
-	// Return with match length error
-sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_56_amd64_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -616,261 +356,224 @@ error_overread:
 	RET
 
 // func sequenceDecs_decode_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext) int
-// Requires: BMI, BMI2, CMOV
+// Requires: BMI2, CMOV
 TEXT ·sequenceDecs_decode_bmi2(SB), $40-32
-	MOVQ    br+8(FP), BX
-	MOVQ    24(BX), AX
-	MOVBQZX 40(BX), DX
-	MOVQ    (BX), CX
-	MOVQ    32(BX), BX
-	ADDQ    BX, CX
+	MOVQ br+8(FP), DX
+	MOVQ (DX), AX
+	MOVQ 24(DX), CX
+	MOVQ 8(DX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decode_bmi2_short
+	MOVQ (AX), CX
+
+sequenceDecs_decode_bmi2_short:
 	MOVQ    CX, (SP)
-	MOVQ    ctx+16(FP), CX
-	MOVQ    72(CX), SI
-	MOVQ    80(CX), DI
-	MOVQ    88(CX), R8
-	MOVQ    (CX), R9
-	MOVQ    R9, 8(SP)
-	MOVQ    24(CX), R9
-	MOVQ    R9, 16(SP)
-	MOVQ    48(CX), R9
-	MOVQ    R9, 24(SP)
-	MOVQ    96(CX), R9
-	MOVQ    R9, 32(SP)
-	MOVQ    104(CX), R9
-	MOVQ    s+0(FP), CX
-	MOVQ    144(CX), R10
-	MOVQ    152(CX), R11
-	MOVQ    160(CX), R12
+	MOVQ    32(DX), CX
+	MOVBQZX 40(DX), BX
+	SHLQ    $0x03, CX
+	SUBQ    BX, CX
+	ADDQ    $0x07, CX
+	MOVQ    ctx+16(FP), DI
+	MOVQ    72(DI), DX
+	MOVQ    80(DI), BX
+	MOVQ    88(DI), SI
+	MOVQ    (DI), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(DI), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(DI), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(DI), R8
+	MOVQ    R8, 32(SP)
+	MOVQ    104(DI), DI
+	MOVQ    s+0(FP), R8
+	MOVQ    144(R8), R9
+	MOVQ    152(R8), R10
+	MOVQ    160(R8), R8
 	PCALIGN $0x40
 
 sequenceDecs_decode_bmi2_main_loop:
-	MOVQ (SP), R13
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decode_bmi2_fill_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R13
-	MOVQ (R13), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decode_bmi2_fill_end
-
-sequenceDecs_decode_bmi2_fill_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decode_bmi2_fill_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decode_bmi2_fill_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R13), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decode_bmi2_fill_byte_by_byte
-
-sequenceDecs_decode_bmi2_fill_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
+	// Fill the bit reader
+	TESTQ CX, CX
+	JL    sequenceDecs_decode_bmi2_fill_tail
+	MOVQ  CX, R12
+	SHRQ  $0x03, R12
+	MOVQ  (AX)(R12*1), R11
+	MOVQ  CX, R12
+	ORQ   $0x38, R12
+	INCQ  R12
 
 sequenceDecs_decode_bmi2_fill_end:
 	// Update offset
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, R8, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   R8, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, 16(R9)
+	MOVQ  SI, R13
+	SHRQ  $0x08, R13
+	SUBQ  R13, R12
+	SHRXQ R12, R11, R14
+	BZHIQ R13, R14, R14
+	MOVQ  SI, R13
+	SHRQ  $0x20, R13
+	ADDQ  R14, R13
+	MOVQ  R13, 16(DI)
 
 	// Update match length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, DI, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   DI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, 8(R9)
+	MOVQ  BX, R13
+	SHRQ  $0x08, R13
+	SUBQ  R13, R12
+	SHRXQ R12, R11, R14
+	BZHIQ R13, R14, R14
+	MOVQ  BX, R13
+	SHRQ  $0x20, R13
+	ADDQ  R14, R13
+	MOVQ  R13, 8(DI)
 
-	// Fill bitreader to have enough for the remaining
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decode_bmi2_fill_2_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R13
-	MOVQ (R13), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decode_bmi2_fill_2_end
-
-sequenceDecs_decode_bmi2_fill_2_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decode_bmi2_fill_2_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decode_bmi2_fill_2_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R13), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decode_bmi2_fill_2_byte_by_byte
-
-sequenceDecs_decode_bmi2_fill_2_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
-
-sequenceDecs_decode_bmi2_fill_2_end:
 	// Update literal length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, SI, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   SI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, (R9)
+	MOVQ  DX, R13
+	SHRQ  $0x08, R13
+	SUBQ  R13, R12
+	SHRXQ R12, R11, R14
+	BZHIQ R13, R14, R14
+	MOVQ  DX, R13
+	SHRQ  $0x20, R13
+	ADDQ  R14, R13
+	MOVQ  R13, (DI)
 
-	// Fill bitreader for state updates
-	MOVQ    R13, (SP)
-	MOVQ    $0x00000808, CX
-	BEXTRQ  CX, R8, R13
+	// Add up the bits of all three
+	LEAQ    (DX)(BX*1), R13
+	ADDQ    SI, R13
+	MOVQ    R13, R14
+	SHRQ    $0x08, R14
+	MOVBQZX R14, R14
+	CMPQ    R14, $0x1e
+	JA      sequenceDecs_decode_bmi2_refill
+	SUBQ    R14, CX
+
+sequenceDecs_decode_bmi2_refilled:
+	MOVQ    SI, R14
+	SHRQ    $0x08, R14
+	MOVBQZX R14, R14
 	CMPQ    32(SP), $0x00
 	JZ      sequenceDecs_decode_bmi2_skip_update
-	LEAQ    (SI)(DI*1), R14
-	ADDQ    R8, R14
-	MOVBQZX R14, R14
-	LEAQ    (DX)(R14*1), CX
-	MOVQ    AX, R15
-	MOVQ    CX, DX
-	ROLQ    CL, R15
-	BZHIQ   R14, R15, R15
+	MOVBQZX R13, R13
+	SUBQ    R13, CX
+	SUBQ    R13, R12
 
 	// Update Offset State
-	BZHIQ R8, R15, CX
-	SHRXQ R8, R15, R15
-	SHRL  $0x10, R8
-	ADDQ  CX, R8
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R8*8), R8
+	SHRXQ R12, R11, R13
+	BZHIQ SI, R13, R13
+	ADDQ  SI, R12
+	SHRL  $0x10, SI
+	ADDQ  R13, SI
+	MOVQ  24(SP), R13
+	MOVQ  (R13)(SI*8), SI
 
 	// Update Match Length State
-	BZHIQ DI, R15, CX
-	SHRXQ DI, R15, R15
-	SHRL  $0x10, DI
-	ADDQ  CX, DI
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(DI*8), DI
+	SHRXQ R12, R11, R13
+	BZHIQ BX, R13, R13
+	ADDQ  BX, R12
+	SHRL  $0x10, BX
+	ADDQ  R13, BX
+	MOVQ  16(SP), R13
+	MOVQ  (R13)(BX*8), BX
 
 	// Update Literal Length State
-	BZHIQ SI, R15, CX
-	SHRL  $0x10, SI
-	ADDQ  CX, SI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(SI*8), SI
+	SHRXQ R12, R11, R11
+	BZHIQ DX, R11, R11
+	ADDQ  DX, R12
+	SHRL  $0x10, DX
+	ADDQ  R11, DX
+	MOVQ  8(SP), R11
+	MOVQ  (R11)(DX*8), DX
 
 sequenceDecs_decode_bmi2_skip_update:
 	// Adjust offset
-	MOVQ 16(R9), CX
-	CMPQ R13, $0x01
+	MOVQ 16(DI), R11
+	CMPQ R14, $0x01
 	JBE  sequenceDecs_decode_bmi2_adjust_offsetB_1_or_0
-	MOVQ R11, R12
-	MOVQ R10, R11
-	MOVQ CX, R10
+	MOVQ R10, R8
+	MOVQ R9, R10
+	MOVQ R11, R9
 	JMP  sequenceDecs_decode_bmi2_after_adjust
 
 sequenceDecs_decode_bmi2_adjust_offsetB_1_or_0:
-	CMPQ (R9), $0x00000000
+	CMPQ (DI), $0x00000000
 	JNE  sequenceDecs_decode_bmi2_adjust_offset_maybezero
-	INCQ CX
+	INCQ R11
 	JMP  sequenceDecs_decode_bmi2_adjust_offset_nonzero
 
 sequenceDecs_decode_bmi2_adjust_offset_maybezero:
-	TESTQ CX, CX
+	TESTQ R11, R11
 	JNZ   sequenceDecs_decode_bmi2_adjust_offset_nonzero
-	MOVQ  R10, CX
+	MOVQ  R9, R11
 	JMP   sequenceDecs_decode_bmi2_after_adjust
 
 sequenceDecs_decode_bmi2_adjust_offset_nonzero:
-	CMPQ CX, $0x01
+	CMPQ R11, $0x01
 	JB   sequenceDecs_decode_bmi2_adjust_zero
 	JEQ  sequenceDecs_decode_bmi2_adjust_one
-	CMPQ CX, $0x02
+	CMPQ R11, $0x02
 	JA   sequenceDecs_decode_bmi2_adjust_three
 	JMP  sequenceDecs_decode_bmi2_adjust_two
 
 sequenceDecs_decode_bmi2_adjust_zero:
-	MOVQ R10, R13
+	MOVQ R9, R12
 	JMP  sequenceDecs_decode_bmi2_adjust_test_temp_valid
 
 sequenceDecs_decode_bmi2_adjust_one:
-	MOVQ R11, R13
+	MOVQ R10, R12
 	JMP  sequenceDecs_decode_bmi2_adjust_test_temp_valid
 
 sequenceDecs_decode_bmi2_adjust_two:
-	MOVQ R12, R13
+	MOVQ R8, R12
 	JMP  sequenceDecs_decode_bmi2_adjust_test_temp_valid
 
 sequenceDecs_decode_bmi2_adjust_three:
-	LEAQ -1(R10), R13
+	LEAQ  -1(R9), R12
+	TESTQ R12, R12
+	JZ    sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_bmi2_adjust_test_temp_valid:
-	CMPQ    CX, $0x01
-	CMOVQNE R11, R12
-	MOVQ    R10, R11
-	MOVQ    R13, R10
-	MOVQ    R13, CX
+	CMPQ    R11, $0x01
+	CMOVQNE R10, R8
+	MOVQ    R9, R10
+	MOVQ    R12, R9
+	MOVQ    R12, R11
 
 sequenceDecs_decode_bmi2_after_adjust:
-	MOVQ CX, 16(R9)
+	MOVQ R11, 16(DI)
 
 	// Check values
-	MOVQ  8(R9), R13
-	MOVQ  (R9), R14
-	LEAQ  (R13)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
+	MOVQ  8(DI), R11
+	MOVQ  (DI), R12
+	LEAQ  (R11)(R12*1), R11
+	MOVQ  s+0(FP), R13
+	ADDQ  R11, 256(R13)
+	MOVQ  ctx+16(FP), R11
+	SUBQ  R12, 128(R11)
 	JS    error_not_enough_literals
-	CMPQ  R13, $0x00020002
-	JA    sequenceDecs_decode_bmi2_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_bmi2_match_len_ofs_ok
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch
+	ADDQ  $0x18, DI
+	DECQ  32(SP)
+	JNS   sequenceDecs_decode_bmi2_main_loop
+	MOVQ  s+0(FP), DX
+	MOVQ  R9, 144(DX)
+	MOVQ  R10, 152(DX)
+	MOVQ  R8, 160(DX)
+	MOVQ  (SP), DX
+	XORQ  SI, SI
+	MOVQ  CX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decode_bmi2_finish_tail
+	MOVQ  CX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), DX
+	ANDQ  $0x07, BX
 
-sequenceDecs_decode_bmi2_match_len_ofs_ok:
-	ADDQ $0x18, R9
-	DECQ 32(SP)
-	JNS  sequenceDecs_decode_bmi2_main_loop
-	MOVQ s+0(FP), CX
-	MOVQ R10, 144(CX)
-	MOVQ R11, 152(CX)
-	MOVQ R12, 160(CX)
-	MOVQ br+8(FP), CX
-	MOVQ AX, 24(CX)
-	MOVB DL, 40(CX)
-	MOVQ BX, 32(CX)
+sequenceDecs_decode_bmi2_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
+	MOVQ br+8(FP), AX
+	MOVQ DX, 24(AX)
+	MOVB BL, 40(AX)
+	MOVQ SI, 32(AX)
 
 	// Return success
 	MOVQ 32(SP), AX
@@ -878,6 +581,54 @@ sequenceDecs_decode_bmi2_match_len_ofs_ok:
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decode_bmi2_fill_tail:
+	MOVQ  (SP), R11
+	MOVQ  CX, R12
+	ADDQ  $0x39, R12
+	TESTQ R12, R12
+	JL    error_overread
+	JMP   sequenceDecs_decode_bmi2_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decode_bmi2_refill:
+	MOVQ    DX, R11
+	SHRQ    $0x08, R11
+	MOVBQZX R11, R11
+	SUBQ    R14, CX
+	ADDQ    R11, CX
+	TESTQ   CX, CX
+	JL      sequenceDecs_decode_bmi2_fill_2_tail
+	MOVQ    CX, R14
+	SHRQ    $0x03, R14
+	MOVQ    (AX)(R14*1), R12
+	MOVQ    CX, R14
+	ORQ     $0x38, R14
+	INCQ    R14
+
+sequenceDecs_decode_bmi2_fill_2_end:
+	SUBQ  R11, CX
+	MOVQ  DX, R11
+	SHRQ  $0x08, R11
+	SUBQ  R11, R14
+	SHRXQ R14, R12, R15
+	BZHIQ R11, R15, R15
+	MOVQ  DX, R11
+	SHRQ  $0x20, R11
+	ADDQ  R15, R11
+	MOVQ  R11, (DI)
+	MOVQ  R12, R11
+	MOVQ  R14, R12
+	JMP   sequenceDecs_decode_bmi2_refilled
+
+sequenceDecs_decode_bmi2_fill_2_tail:
+	MOVQ  (SP), R12
+	MOVQ  CX, R14
+	ADDQ  $0x39, R14
+	TESTQ R14, R14
+	JL    error_overread
+	JMP   sequenceDecs_decode_bmi2_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch:
@@ -885,288 +636,6 @@ sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_bmi2_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
-	// Return with match offset too long error
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000003, ret+24(FP)
-	RET
-
-	// Return with not enough literals error
-error_not_enough_literals:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000004, ret+24(FP)
-	RET
-
-	// Return with overread error
-error_overread:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000006, ret+24(FP)
-	RET
-
-// func sequenceDecs_decode_56_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext) int
-// Requires: BMI, BMI2, CMOV
-TEXT ·sequenceDecs_decode_56_bmi2(SB), $40-32
-	MOVQ    br+8(FP), BX
-	MOVQ    24(BX), AX
-	MOVBQZX 40(BX), DX
-	MOVQ    (BX), CX
-	MOVQ    32(BX), BX
-	ADDQ    BX, CX
-	MOVQ    CX, (SP)
-	MOVQ    ctx+16(FP), CX
-	MOVQ    72(CX), SI
-	MOVQ    80(CX), DI
-	MOVQ    88(CX), R8
-	MOVQ    (CX), R9
-	MOVQ    R9, 8(SP)
-	MOVQ    24(CX), R9
-	MOVQ    R9, 16(SP)
-	MOVQ    48(CX), R9
-	MOVQ    R9, 24(SP)
-	MOVQ    96(CX), R9
-	MOVQ    R9, 32(SP)
-	MOVQ    104(CX), R9
-	MOVQ    s+0(FP), CX
-	MOVQ    144(CX), R10
-	MOVQ    152(CX), R11
-	MOVQ    160(CX), R12
-	PCALIGN $0x40
-
-sequenceDecs_decode_56_bmi2_main_loop:
-	MOVQ (SP), R13
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decode_56_bmi2_fill_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R13
-	MOVQ (R13), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decode_56_bmi2_fill_end
-
-sequenceDecs_decode_56_bmi2_fill_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decode_56_bmi2_fill_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decode_56_bmi2_fill_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R13), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decode_56_bmi2_fill_byte_by_byte
-
-sequenceDecs_decode_56_bmi2_fill_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
-
-sequenceDecs_decode_56_bmi2_fill_end:
-	// Update offset
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, R8, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   R8, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, 16(R9)
-
-	// Update match length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, DI, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   DI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, 8(R9)
-
-	// Update literal length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, SI, R14
-	MOVQ   AX, R15
-	LEAQ   (DX)(R14*1), CX
-	ROLQ   CL, R15
-	BZHIQ  R14, R15, R15
-	MOVQ   CX, DX
-	MOVQ   SI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R15, CX
-	MOVQ   CX, (R9)
-
-	// Fill bitreader for state updates
-	MOVQ    R13, (SP)
-	MOVQ    $0x00000808, CX
-	BEXTRQ  CX, R8, R13
-	CMPQ    32(SP), $0x00
-	JZ      sequenceDecs_decode_56_bmi2_skip_update
-	LEAQ    (SI)(DI*1), R14
-	ADDQ    R8, R14
-	MOVBQZX R14, R14
-	LEAQ    (DX)(R14*1), CX
-	MOVQ    AX, R15
-	MOVQ    CX, DX
-	ROLQ    CL, R15
-	BZHIQ   R14, R15, R15
-
-	// Update Offset State
-	BZHIQ R8, R15, CX
-	SHRXQ R8, R15, R15
-	SHRL  $0x10, R8
-	ADDQ  CX, R8
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R8*8), R8
-
-	// Update Match Length State
-	BZHIQ DI, R15, CX
-	SHRXQ DI, R15, R15
-	SHRL  $0x10, DI
-	ADDQ  CX, DI
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(DI*8), DI
-
-	// Update Literal Length State
-	BZHIQ SI, R15, CX
-	SHRL  $0x10, SI
-	ADDQ  CX, SI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(SI*8), SI
-
-sequenceDecs_decode_56_bmi2_skip_update:
-	// Adjust offset
-	MOVQ 16(R9), CX
-	CMPQ R13, $0x01
-	JBE  sequenceDecs_decode_56_bmi2_adjust_offsetB_1_or_0
-	MOVQ R11, R12
-	MOVQ R10, R11
-	MOVQ CX, R10
-	JMP  sequenceDecs_decode_56_bmi2_after_adjust
-
-sequenceDecs_decode_56_bmi2_adjust_offsetB_1_or_0:
-	CMPQ (R9), $0x00000000
-	JNE  sequenceDecs_decode_56_bmi2_adjust_offset_maybezero
-	INCQ CX
-	JMP  sequenceDecs_decode_56_bmi2_adjust_offset_nonzero
-
-sequenceDecs_decode_56_bmi2_adjust_offset_maybezero:
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_bmi2_adjust_offset_nonzero
-	MOVQ  R10, CX
-	JMP   sequenceDecs_decode_56_bmi2_after_adjust
-
-sequenceDecs_decode_56_bmi2_adjust_offset_nonzero:
-	CMPQ CX, $0x01
-	JB   sequenceDecs_decode_56_bmi2_adjust_zero
-	JEQ  sequenceDecs_decode_56_bmi2_adjust_one
-	CMPQ CX, $0x02
-	JA   sequenceDecs_decode_56_bmi2_adjust_three
-	JMP  sequenceDecs_decode_56_bmi2_adjust_two
-
-sequenceDecs_decode_56_bmi2_adjust_zero:
-	MOVQ R10, R13
-	JMP  sequenceDecs_decode_56_bmi2_adjust_test_temp_valid
-
-sequenceDecs_decode_56_bmi2_adjust_one:
-	MOVQ R11, R13
-	JMP  sequenceDecs_decode_56_bmi2_adjust_test_temp_valid
-
-sequenceDecs_decode_56_bmi2_adjust_two:
-	MOVQ R12, R13
-	JMP  sequenceDecs_decode_56_bmi2_adjust_test_temp_valid
-
-sequenceDecs_decode_56_bmi2_adjust_three:
-	LEAQ -1(R10), R13
-
-sequenceDecs_decode_56_bmi2_adjust_test_temp_valid:
-	CMPQ    CX, $0x01
-	CMOVQNE R11, R12
-	MOVQ    R10, R11
-	MOVQ    R13, R10
-	MOVQ    R13, CX
-
-sequenceDecs_decode_56_bmi2_after_adjust:
-	MOVQ CX, 16(R9)
-
-	// Check values
-	MOVQ  8(R9), R13
-	MOVQ  (R9), R14
-	LEAQ  (R13)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  R13, $0x00020002
-	JA    sequenceDecs_decode_56_bmi2_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_bmi2_match_len_ofs_ok
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decode_56_bmi2_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_56_bmi2_match_len_ofs_ok:
-	ADDQ $0x18, R9
-	DECQ 32(SP)
-	JNS  sequenceDecs_decode_56_bmi2_main_loop
-	MOVQ s+0(FP), CX
-	MOVQ R10, 144(CX)
-	MOVQ R11, 152(CX)
-	MOVQ R12, 160(CX)
-	MOVQ br+8(FP), CX
-	MOVQ AX, 24(CX)
-	MOVB DL, 40(CX)
-	MOVQ BX, 32(CX)
-
-	// Return success
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000000, ret+24(FP)
-	RET
-
-	// Return with match length error
-sequenceDecs_decode_56_bmi2_error_match_len_ofs_mismatch:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_56_bmi2_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -2322,492 +1791,466 @@ empty_seqs:
 // func sequenceDecs_decodeSync_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
 // Requires: CMOV, SSE
 TEXT ·sequenceDecs_decodeSync_amd64(SB), $96-32
-	MOVQ    br+8(FP), CX
-	MOVQ    24(CX), DX
+	MOVQ br+8(FP), CX
+	MOVQ (CX), AX
+	MOVQ 24(CX), DX
+	MOVQ 8(CX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decodeSync_amd64_short
+	MOVQ (AX), DX
+
+sequenceDecs_decodeSync_amd64_short:
+	MOVQ    DX, (SP)
+	MOVQ    32(CX), DX
 	MOVBQZX 40(CX), BX
-	MOVQ    (CX), AX
-	MOVQ    32(CX), SI
-	ADDQ    SI, AX
-	MOVQ    AX, (SP)
-	MOVQ    ctx+16(FP), AX
-	MOVQ    72(AX), DI
-	MOVQ    80(AX), R8
-	MOVQ    88(AX), R9
-	MOVQ    (AX), CX
-	MOVQ    CX, 8(SP)
-	MOVQ    24(AX), CX
-	MOVQ    CX, 16(SP)
-	MOVQ    48(AX), CX
-	MOVQ    CX, 24(SP)
-	MOVQ    96(AX), CX
-	MOVQ    CX, 32(SP)
-	XORQ    CX, CX
-	MOVQ    CX, 40(SP)
-	MOVQ    CX, 48(SP)
-	MOVQ    CX, 56(SP)
-	MOVQ    112(AX), R10
-	MOVQ    128(AX), CX
-	MOVQ    CX, 64(SP)
-	MOVQ    144(AX), R11
-	MOVQ    136(AX), R12
-	MOVQ    200(AX), CX
-	MOVQ    CX, 88(SP)
-	MOVQ    176(AX), CX
-	MOVQ    CX, 80(SP)
-	MOVQ    184(AX), AX
-	MOVQ    AX, 72(SP)
-	MOVQ    72(SP), AX
-	ADDQ    AX, 80(SP)
+	SHLQ    $0x03, DX
+	SUBQ    BX, DX
+	ADDQ    $0x07, DX
+	MOVQ    ctx+16(FP), CX
+	MOVQ    72(CX), BX
+	MOVQ    80(CX), SI
+	MOVQ    88(CX), DI
+	MOVQ    (CX), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(CX), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(CX), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(CX), R8
+	MOVQ    R8, 32(SP)
+	XORQ    R8, R8
+	MOVQ    R8, 40(SP)
+	MOVQ    R8, 48(SP)
+	MOVQ    R8, 56(SP)
+	MOVQ    112(CX), R8
+	MOVQ    128(CX), R9
+	MOVQ    R9, 64(SP)
+	MOVQ    144(CX), R9
+	MOVQ    136(CX), R10
+	MOVQ    200(CX), R11
+	MOVQ    R11, 88(SP)
+	MOVQ    176(CX), R11
+	MOVQ    R11, 80(SP)
+	MOVQ    184(CX), CX
+	MOVQ    CX, 72(SP)
+	MOVQ    72(SP), CX
+	ADDQ    CX, 80(SP)
 
 	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R10, 64(SP)
+	ADDQ R8, 64(SP)
 
 	// outBase += outPosition
-	ADDQ    R12, R10
+	ADDQ    R10, R8
 	PCALIGN $0x40
 
 sequenceDecs_decodeSync_amd64_main_loop:
-	MOVQ (SP), R13
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decodeSync_amd64_fill_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R13
-	MOVQ (R13), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decodeSync_amd64_fill_end
-
-sequenceDecs_decodeSync_amd64_fill_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decodeSync_amd64_fill_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decodeSync_amd64_fill_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R13), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decodeSync_amd64_fill_byte_by_byte
-
-sequenceDecs_decodeSync_amd64_fill_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
+	// Fill the bit reader
+	TESTQ DX, DX
+	JL    sequenceDecs_decodeSync_amd64_fill_tail
+	MOVQ  DX, R12
+	SHRQ  $0x03, R12
+	MOVQ  (AX)(R12*1), R11
+	MOVQ  DX, R12
+	ORQ   $0x38, R12
+	INCQ  R12
 
 sequenceDecs_decodeSync_amd64_fill_end:
 	// Update offset
-	MOVQ    R9, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 40(SP)
+	MOVQ DI, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ DI, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 40(SP)
 
 	// Update match length
-	MOVQ    R8, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 48(SP)
+	MOVQ SI, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ SI, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 48(SP)
 
-	// Fill bitreader to have enough for the remaining
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decodeSync_amd64_fill_2_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R13
-	MOVQ (R13), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decodeSync_amd64_fill_2_end
-
-sequenceDecs_decodeSync_amd64_fill_2_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decodeSync_amd64_fill_2_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decodeSync_amd64_fill_2_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R13), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decodeSync_amd64_fill_2_byte_by_byte
-
-sequenceDecs_decodeSync_amd64_fill_2_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_amd64_fill_2_end:
 	// Update literal length
-	MOVQ    DI, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 56(SP)
+	MOVQ BX, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 56(SP)
 
-	// Fill bitreader for state updates
-	MOVQ    R13, (SP)
-	MOVQ    R9, AX
-	SHRQ    $0x08, AX
-	MOVBQZX AL, AX
+	// Add up the bits of all three
+	LEAQ    (BX)(SI*1), R13
+	ADDQ    DI, R13
+	MOVQ    R13, CX
+	SHRQ    $0x08, CX
+	MOVBQZX CL, CX
+	CMPQ    CX, $0x1e
+	JA      sequenceDecs_decodeSync_amd64_refill
+	SUBQ    CX, DX
+
+sequenceDecs_decodeSync_amd64_refilled:
+	MOVQ    DI, R14
+	SHRQ    $0x08, R14
+	MOVBQZX R14, R14
 	CMPQ    32(SP), $0x00
 	JZ      sequenceDecs_decodeSync_amd64_skip_update
+	MOVBQZX R13, CX
+	SUBQ    CX, DX
+	SUBQ    CX, R12
 
-	// Update Literal Length State
-	MOVBQZX DI, R13
-	SHRL    $0x10, DI
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, DI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
+	// Update Offset State
+	MOVQ R11, R13
+	MOVQ R12, CX
+	ADDQ DI, CX
+	NEGQ CX
+	SHLQ CL, R13
+	SHRQ $0x01, R13
+	MOVQ DI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R13
+	ADDQ DI, R12
+	SHRL $0x10, DI
+	ADDQ R13, DI
+	MOVQ 24(SP), CX
 	MOVQ (CX)(DI*8), DI
 
 	// Update Match Length State
-	MOVBQZX R8, R13
-	SHRL    $0x10, R8
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R8
-
-	// Load ctx.mlTable
+	MOVQ R11, R13
+	MOVQ R12, CX
+	ADDQ SI, CX
+	NEGQ CX
+	SHLQ CL, R13
+	SHRQ $0x01, R13
+	MOVQ SI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R13
+	ADDQ SI, R12
+	SHRL $0x10, SI
+	ADDQ R13, SI
 	MOVQ 16(SP), CX
-	MOVQ (CX)(R8*8), R8
+	MOVQ (CX)(SI*8), SI
 
-	// Update Offset State
-	MOVBQZX R9, R13
-	SHRL    $0x10, R9
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R9
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R9*8), R9
+	// Update Literal Length State
+	MOVQ R12, CX
+	ADDQ BX, CX
+	NEGQ CX
+	SHLQ CL, R11
+	SHRQ $0x01, R11
+	MOVQ BX, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R11
+	ADDQ BX, R12
+	SHRL $0x10, BX
+	ADDQ R11, BX
+	MOVQ 8(SP), CX
+	MOVQ (CX)(BX*8), BX
 
 sequenceDecs_decodeSync_amd64_skip_update:
 	// Adjust offset
 	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   AX, $0x01
+	MOVQ   40(SP), R11
+	CMPQ   R14, $0x01
 	JBE    sequenceDecs_decodeSync_amd64_adjust_offsetB_1_or_0
 	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
+	MOVQ   R11, 144(CX)
 	MOVUPS X0, 152(CX)
 	JMP    sequenceDecs_decodeSync_amd64_after_adjust
 
 sequenceDecs_decodeSync_amd64_adjust_offsetB_1_or_0:
 	CMPQ 56(SP), $0x00000000
 	JNE  sequenceDecs_decodeSync_amd64_adjust_offset_maybezero
-	INCQ R13
+	INCQ R11
 	JMP  sequenceDecs_decodeSync_amd64_adjust_offset_nonzero
 
 sequenceDecs_decodeSync_amd64_adjust_offset_maybezero:
-	TESTQ R13, R13
+	TESTQ R11, R11
 	JNZ   sequenceDecs_decodeSync_amd64_adjust_offset_nonzero
-	MOVQ  144(CX), R13
+	MOVQ  144(CX), R11
 	JMP   sequenceDecs_decodeSync_amd64_after_adjust
 
 sequenceDecs_decodeSync_amd64_adjust_offset_nonzero:
-	MOVQ    R13, AX
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, AX
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(AX*8), R14
-	CMPQ    R13, $0x01
+	MOVQ    R11, R12
+	XORQ    R13, R13
+	MOVQ    $-1, R14
+	CMPQ    R11, $0x03
+	CMOVQEQ R13, R12
+	CMOVQEQ R14, R13
+	ADDQ    144(CX)(R12*8), R13
+	TESTQ   R13, R13
+	JZ      sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
+	CMPQ    R11, $0x01
 	JZ      sequenceDecs_decodeSync_amd64_adjust_skip
-	MOVQ    152(CX), AX
-	MOVQ    AX, 160(CX)
+	MOVQ    152(CX), R11
+	MOVQ    R11, 160(CX)
 
 sequenceDecs_decodeSync_amd64_adjust_skip:
-	MOVQ 144(CX), AX
-	MOVQ AX, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
+	MOVQ 144(CX), R11
+	MOVQ R11, 152(CX)
+	MOVQ R13, 144(CX)
+	MOVQ R13, R11
 
 sequenceDecs_decodeSync_amd64_after_adjust:
-	MOVQ R13, 40(SP)
+	MOVQ R11, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
+	MOVQ 48(SP), CX
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R13
+	SUBQ R12, 104(R13)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
-	LEAQ 32(CX)(AX*1), R14
-	ADDQ R10, R14
-	CMPQ R14, 64(SP)
+	LEAQ 32(R12)(CX*1), R13
+	ADDQ R8, R13
+	CMPQ R13, 64(SP)
 	JA   error_not_enough_space
 
 	// Copy literals
-	MOVUPS (R11), X0
-	MOVUPS X0, (R10)
-	CMPQ   CX, $0x10
+	MOVUPS (R9), X0
+	MOVUPS X0, (R8)
+	CMPQ   R12, $0x10
 	JBE    copy_1_end
-	MOVQ   $0x00000010, R14
+	MOVQ   $0x00000010, R13
 
 copy_1:
-	MOVUPS (R11)(R14*1), X0
-	MOVUPS X0, (R10)(R14*1)
-	ADDQ   $0x10, R14
-	CMPQ   R14, CX
+	MOVUPS (R9)(R13*1), X0
+	MOVUPS X0, (R8)(R13*1)
+	ADDQ   $0x10, R13
+	CMPQ   R13, R12
 	JB     copy_1
 
 copy_1_end:
-	ADDQ CX, R11
-	ADDQ CX, R10
-	ADDQ CX, R12
+	ADDQ R12, R9
+	ADDQ R12, R8
+	ADDQ R12, R10
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVQ R12, CX
-	ADDQ 72(SP), CX
-	CMPQ R13, CX
+	MOVQ R10, R12
+	ADDQ 72(SP), R12
+	CMPQ R11, R12
 	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
+	CMPQ R11, 88(SP)
 	JG   error_match_off_too_big
 
 	// Copy match from history
-	MOVQ R13, CX
-	SUBQ R12, CX
+	MOVQ R11, R12
+	SUBQ R10, R12
 	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ CX, R14
-	CMPQ AX, CX
+	MOVQ 80(SP), R13
+	SUBQ R12, R13
+	CMPQ CX, R12
 	JG   copy_all_from_history
-	MOVQ AX, CX
-	SUBQ $0x10, CX
+	MOVQ CX, R11
+	SUBQ $0x10, R11
 	JB   copy_4_small
 
 copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, CX
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_4_loop
-	LEAQ   16(R14)(CX*1), R14
-	LEAQ   16(R10)(CX*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
+	LEAQ   16(R13)(R11*1), R13
+	LEAQ   16(R8)(R11*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_4_end
 
 copy_4_small:
-	CMPQ AX, $0x03
+	CMPQ CX, $0x03
 	JE   copy_4_move_3
-	CMPQ AX, $0x08
+	CMPQ CX, $0x08
 	JB   copy_4_move_4through7
 	JMP  copy_4_move_8through16
 
 copy_4_move_3:
-	MOVWQZX (R14), CX
-	MOVB    2(R14), R13
-	MOVW    CX, (R10)
-	MOVB    R13, 2(R10)
-	ADDQ    AX, R14
-	ADDQ    AX, R10
+	MOVWQZX (R13), R11
+	MOVB    2(R13), R12
+	MOVW    R11, (R8)
+	MOVB    R12, 2(R8)
+	ADDQ    CX, R13
+	ADDQ    CX, R8
 	JMP     copy_4_end
 
 copy_4_move_4through7:
-	MOVL (R14), CX
-	MOVL -4(R14)(AX*1), R13
-	MOVL CX, (R10)
-	MOVL R13, -4(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
+	MOVL (R13), R11
+	MOVL -4(R13)(CX*1), R12
+	MOVL R11, (R8)
+	MOVL R12, -4(R8)(CX*1)
+	ADDQ CX, R13
+	ADDQ CX, R8
 	JMP  copy_4_end
 
 copy_4_move_8through16:
-	MOVQ (R14), CX
-	MOVQ -8(R14)(AX*1), R13
-	MOVQ CX, (R10)
-	MOVQ R13, -8(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
+	MOVQ (R13), R11
+	MOVQ -8(R13)(CX*1), R12
+	MOVQ R11, (R8)
+	MOVQ R12, -8(R8)(CX*1)
+	ADDQ CX, R13
+	ADDQ CX, R8
 
 copy_4_end:
-	ADDQ AX, R12
+	ADDQ CX, R10
 	JMP  handle_loop
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVQ CX, R15
-	SUBQ $0x10, R15
+	MOVQ R12, R14
+	SUBQ $0x10, R14
 	JB   copy_5_small
 
 copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, R15
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R14
 	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R10)(R15*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
+	LEAQ   16(R13)(R14*1), R13
+	LEAQ   16(R8)(R14*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_5_end
 
 copy_5_small:
-	CMPQ CX, $0x03
+	CMPQ R12, $0x03
 	JE   copy_5_move_3
 	JB   copy_5_move_1or2
-	CMPQ CX, $0x08
+	CMPQ R12, $0x08
 	JB   copy_5_move_4through7
 	JMP  copy_5_move_8through16
 
 copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(CX*1), BP
-	MOVB R15, (R10)
-	MOVB BP, -1(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
+	MOVB (R13), R14
+	MOVB -1(R13)(R12*1), R15
+	MOVB R14, (R8)
+	MOVB R15, -1(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R10)
-	MOVB    BP, 2(R10)
-	ADDQ    CX, R14
-	ADDQ    CX, R10
+	MOVWQZX (R13), R14
+	MOVB    2(R13), R15
+	MOVW    R14, (R8)
+	MOVB    R15, 2(R8)
+	ADDQ    R12, R13
+	ADDQ    R12, R8
 	JMP     copy_5_end
 
 copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(CX*1), BP
-	MOVL R15, (R10)
-	MOVL BP, -4(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
+	MOVL (R13), R14
+	MOVL -4(R13)(R12*1), R15
+	MOVL R14, (R8)
+	MOVL R15, -4(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(CX*1), BP
-	MOVQ R15, (R10)
-	MOVQ BP, -8(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
+	MOVQ (R13), R14
+	MOVQ -8(R13)(R12*1), R15
+	MOVQ R14, (R8)
+	MOVQ R15, -8(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 
 copy_5_end:
-	ADDQ CX, R12
-	SUBQ CX, AX
+	ADDQ R12, R10
+	SUBQ R12, CX
 
 	// Copy match from the current buffer
 copy_match:
-	MOVQ R10, CX
-	SUBQ R13, CX
+	MOVQ R8, R12
+	SUBQ R11, R12
 
 	// ml <= mo
-	CMPQ AX, R13
+	CMPQ CX, R11
 	JA   copy_overlapping_match
 
 	// Copy non-overlapping match
-	ADDQ   AX, R12
-	MOVUPS (CX), X0
-	MOVUPS 16(CX), X1
-	MOVUPS X0, (R10)
-	MOVUPS X1, 16(R10)
-	CMPQ   AX, $0x20
+	ADDQ   CX, R10
+	MOVUPS (R12), X0
+	MOVUPS 16(R12), X1
+	MOVUPS X0, (R8)
+	MOVUPS X1, 16(R8)
+	CMPQ   CX, $0x20
 	JA     copy_2_long
-	ADDQ   AX, R10
+	ADDQ   CX, R8
 	JMP    handle_loop
 
 copy_2_long:
-	LEAQ 32(R10), R13
-	ADDQ AX, R10
-	ADDQ $0x20, CX
-	SUBQ $0x20, AX
+	LEAQ 32(R8), R11
+	ADDQ CX, R8
+	ADDQ $0x20, R12
+	SUBQ $0x20, CX
 
 copy_2:
-	MOVUPS (CX), X0
-	MOVUPS 16(CX), X1
-	MOVUPS X0, (R13)
-	MOVUPS X1, 16(R13)
-	ADDQ   $0x20, CX
-	ADDQ   $0x20, R13
-	SUBQ   $0x20, AX
+	MOVUPS (R12), X0
+	MOVUPS 16(R12), X1
+	MOVUPS X0, (R11)
+	MOVUPS X1, 16(R11)
+	ADDQ   $0x20, R12
+	ADDQ   $0x20, R11
+	SUBQ   $0x20, CX
 	JHI    copy_2
 	JMP    handle_loop
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADDQ AX, R12
-	CMPQ R13, $0x10
+	ADDQ CX, R10
+	CMPQ R11, $0x10
 	JB   copy_slow_3
-	MOVQ R10, R13
-	ADDQ AX, R10
+	MOVQ R8, R11
+	ADDQ CX, R8
 
 copy_3:
-	MOVUPS (CX), X0
-	MOVUPS X0, (R13)
-	ADDQ   $0x10, CX
-	ADDQ   $0x10, R13
-	SUBQ   $0x10, AX
+	MOVUPS (R12), X0
+	MOVUPS X0, (R11)
+	ADDQ   $0x10, R12
+	ADDQ   $0x10, R11
+	SUBQ   $0x10, CX
 	JHI    copy_3
 	JMP    handle_loop
 
 copy_slow_3:
-	MOVBQZX (CX), R13
-	MOVB    R13, (R10)
-	INCQ    CX
-	INCQ    R10
-	DECQ    AX
+	MOVBQZX (R12), R11
+	MOVB    R11, (R8)
+	INCQ    R12
+	INCQ    R8
+	DECQ    CX
 	JNZ     copy_slow_3
 
 handle_loop:
@@ -2815,28 +2258,95 @@ handle_loop:
 	JNS  sequenceDecs_decodeSync_amd64_main_loop
 
 loop_finished:
+	MOVQ  (SP), CX
+	XORQ  SI, SI
+	MOVQ  DX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decodeSync_amd64_finish_tail
+	MOVQ  DX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), CX
+	ANDQ  $0x07, BX
+
+sequenceDecs_decodeSync_amd64_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
 	MOVQ br+8(FP), AX
-	MOVQ DX, 24(AX)
+	MOVQ CX, 24(AX)
 	MOVB BL, 40(AX)
 	MOVQ SI, 32(AX)
 
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVQ ctx+16(FP), AX
 	MOVQ s+0(FP), CX
-	MOVQ R12, DX
+	MOVQ R10, DX
 	SUBQ 136(AX), DX
 	ADDQ DX, 256(CX)
 
 	// Update the context
 	MOVQ ctx+16(FP), AX
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ 144(AX), CX
-	SUBQ CX, R11
-	MOVQ R11, 168(AX)
+	SUBQ CX, R9
+	MOVQ R9, 168(AX)
 
 	// Return success
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decodeSync_amd64_fill_tail:
+	MOVQ  (SP), R11
+	MOVQ  DX, R12
+	ADDQ  $0x39, R12
+	TESTQ R12, R12
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_amd64_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decodeSync_amd64_refill:
+	MOVQ    BX, R11
+	SHRQ    $0x08, R11
+	MOVBQZX R11, R11
+	SUBQ    CX, DX
+	ADDQ    R11, DX
+	TESTQ   DX, DX
+	JL      sequenceDecs_decodeSync_amd64_fill_2_tail
+	MOVQ    DX, R12
+	SHRQ    $0x03, R12
+	MOVQ    (AX)(R12*1), R14
+	MOVQ    DX, R12
+	ORQ     $0x38, R12
+	INCQ    R12
+
+sequenceDecs_decodeSync_amd64_fill_2_end:
+	SUBQ R11, DX
+	MOVQ BX, R11
+	SHRQ $0x08, R11
+	SUBQ R11, R12
+	MOVQ R14, R15
+	MOVQ R12, CX
+	ADDQ R11, CX
+	NEGQ CX
+	SHLQ CL, R15
+	SHRQ $0x01, R15
+	MOVQ R11, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R15
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ R15, CX
+	MOVQ CX, 56(SP)
+	MOVQ R14, R11
+	JMP  sequenceDecs_decodeSync_amd64_refilled
+
+sequenceDecs_decodeSync_amd64_fill_2_tail:
+	MOVQ  (SP), R14
+	MOVQ  DX, R12
+	ADDQ  $0x39, R12
+	TESTQ R12, R12
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_amd64_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch:
@@ -2846,20 +2356,12 @@ sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
 	MOVQ 40(SP), CX
 	MOVQ CX, 224(AX)
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000003, ret+24(FP)
 	RET
 
@@ -2883,911 +2385,323 @@ error_not_enough_space:
 	MOVQ CX, 208(AX)
 	MOVQ 48(SP), CX
 	MOVQ CX, 216(AX)
-	MOVQ R12, 136(AX)
-	MOVQ $0x00000005, ret+24(FP)
-	RET
-
-// func sequenceDecs_decodeSync_56_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
-// Requires: CMOV, SSE
-TEXT ·sequenceDecs_decodeSync_56_amd64(SB), $96-32
-	MOVQ    br+8(FP), CX
-	MOVQ    24(CX), DX
-	MOVBQZX 40(CX), BX
-	MOVQ    (CX), AX
-	MOVQ    32(CX), SI
-	ADDQ    SI, AX
-	MOVQ    AX, (SP)
-	MOVQ    ctx+16(FP), AX
-	MOVQ    72(AX), DI
-	MOVQ    80(AX), R8
-	MOVQ    88(AX), R9
-	MOVQ    (AX), CX
-	MOVQ    CX, 8(SP)
-	MOVQ    24(AX), CX
-	MOVQ    CX, 16(SP)
-	MOVQ    48(AX), CX
-	MOVQ    CX, 24(SP)
-	MOVQ    96(AX), CX
-	MOVQ    CX, 32(SP)
-	XORQ    CX, CX
-	MOVQ    CX, 40(SP)
-	MOVQ    CX, 48(SP)
-	MOVQ    CX, 56(SP)
-	MOVQ    112(AX), R10
-	MOVQ    128(AX), CX
-	MOVQ    CX, 64(SP)
-	MOVQ    144(AX), R11
-	MOVQ    136(AX), R12
-	MOVQ    200(AX), CX
-	MOVQ    CX, 88(SP)
-	MOVQ    176(AX), CX
-	MOVQ    CX, 80(SP)
-	MOVQ    184(AX), AX
-	MOVQ    AX, 72(SP)
-	MOVQ    72(SP), AX
-	ADDQ    AX, 80(SP)
-
-	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R10, 64(SP)
-
-	// outBase += outPosition
-	ADDQ    R12, R10
-	PCALIGN $0x40
-
-sequenceDecs_decodeSync_56_amd64_main_loop:
-	MOVQ (SP), R13
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decodeSync_56_amd64_fill_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R13
-	MOVQ (R13), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decodeSync_56_amd64_fill_end
-
-sequenceDecs_decodeSync_56_amd64_fill_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decodeSync_56_amd64_fill_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decodeSync_56_amd64_fill_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R13), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decodeSync_56_amd64_fill_byte_by_byte
-
-sequenceDecs_decodeSync_56_amd64_fill_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_56_amd64_fill_end:
-	// Update offset
-	MOVQ    R9, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 40(SP)
-
-	// Update match length
-	MOVQ    R8, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 48(SP)
-
-	// Update literal length
-	MOVQ    DI, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 56(SP)
-
-	// Fill bitreader for state updates
-	MOVQ    R13, (SP)
-	MOVQ    R9, AX
-	SHRQ    $0x08, AX
-	MOVBQZX AL, AX
-	CMPQ    32(SP), $0x00
-	JZ      sequenceDecs_decodeSync_56_amd64_skip_update
-
-	// Update Literal Length State
-	MOVBQZX DI, R13
-	SHRL    $0x10, DI
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, DI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(DI*8), DI
-
-	// Update Match Length State
-	MOVBQZX R8, R13
-	SHRL    $0x10, R8
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R8
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(R8*8), R8
-
-	// Update Offset State
-	MOVBQZX R9, R13
-	SHRL    $0x10, R9
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R9
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R9*8), R9
-
-sequenceDecs_decodeSync_56_amd64_skip_update:
-	// Adjust offset
-	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   AX, $0x01
-	JBE    sequenceDecs_decodeSync_56_amd64_adjust_offsetB_1_or_0
-	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
-	MOVUPS X0, 152(CX)
-	JMP    sequenceDecs_decodeSync_56_amd64_after_adjust
-
-sequenceDecs_decodeSync_56_amd64_adjust_offsetB_1_or_0:
-	CMPQ 56(SP), $0x00000000
-	JNE  sequenceDecs_decodeSync_56_amd64_adjust_offset_maybezero
-	INCQ R13
-	JMP  sequenceDecs_decodeSync_56_amd64_adjust_offset_nonzero
-
-sequenceDecs_decodeSync_56_amd64_adjust_offset_maybezero:
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_amd64_adjust_offset_nonzero
-	MOVQ  144(CX), R13
-	JMP   sequenceDecs_decodeSync_56_amd64_after_adjust
-
-sequenceDecs_decodeSync_56_amd64_adjust_offset_nonzero:
-	MOVQ    R13, AX
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, AX
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(AX*8), R14
-	CMPQ    R13, $0x01
-	JZ      sequenceDecs_decodeSync_56_amd64_adjust_skip
-	MOVQ    152(CX), AX
-	MOVQ    AX, 160(CX)
-
-sequenceDecs_decodeSync_56_amd64_adjust_skip:
-	MOVQ 144(CX), AX
-	MOVQ AX, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
-
-sequenceDecs_decodeSync_56_amd64_after_adjust:
-	MOVQ R13, 40(SP)
-
-	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_56_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok:
-	// Check if we have enough space in s.out
-	LEAQ 32(CX)(AX*1), R14
-	ADDQ R10, R14
-	CMPQ R14, 64(SP)
-	JA   error_not_enough_space
-
-	// Copy literals
-	MOVUPS (R11), X0
-	MOVUPS X0, (R10)
-	CMPQ   CX, $0x10
-	JBE    copy_1_end
-	MOVQ   $0x00000010, R14
-
-copy_1:
-	MOVUPS (R11)(R14*1), X0
-	MOVUPS X0, (R10)(R14*1)
-	ADDQ   $0x10, R14
-	CMPQ   R14, CX
-	JB     copy_1
-
-copy_1_end:
-	ADDQ CX, R11
-	ADDQ CX, R10
-	ADDQ CX, R12
-
-	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVQ R12, CX
-	ADDQ 72(SP), CX
-	CMPQ R13, CX
-	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
-	JG   error_match_off_too_big
-
-	// Copy match from history
-	MOVQ R13, CX
-	SUBQ R12, CX
-	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ CX, R14
-	CMPQ AX, CX
-	JG   copy_all_from_history
-	MOVQ AX, CX
-	SUBQ $0x10, CX
-	JB   copy_4_small
-
-copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, CX
-	JAE    copy_4_loop
-	LEAQ   16(R14)(CX*1), R14
-	LEAQ   16(R10)(CX*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
-	JMP    copy_4_end
-
-copy_4_small:
-	CMPQ AX, $0x03
-	JE   copy_4_move_3
-	CMPQ AX, $0x08
-	JB   copy_4_move_4through7
-	JMP  copy_4_move_8through16
-
-copy_4_move_3:
-	MOVWQZX (R14), CX
-	MOVB    2(R14), R13
-	MOVW    CX, (R10)
-	MOVB    R13, 2(R10)
-	ADDQ    AX, R14
-	ADDQ    AX, R10
-	JMP     copy_4_end
-
-copy_4_move_4through7:
-	MOVL (R14), CX
-	MOVL -4(R14)(AX*1), R13
-	MOVL CX, (R10)
-	MOVL R13, -4(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
-	JMP  copy_4_end
-
-copy_4_move_8through16:
-	MOVQ (R14), CX
-	MOVQ -8(R14)(AX*1), R13
-	MOVQ CX, (R10)
-	MOVQ R13, -8(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
-
-copy_4_end:
-	ADDQ AX, R12
-	JMP  handle_loop
-	JMP loop_finished
-
-copy_all_from_history:
-	MOVQ CX, R15
-	SUBQ $0x10, R15
-	JB   copy_5_small
-
-copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, R15
-	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R10)(R15*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
-	JMP    copy_5_end
-
-copy_5_small:
-	CMPQ CX, $0x03
-	JE   copy_5_move_3
-	JB   copy_5_move_1or2
-	CMPQ CX, $0x08
-	JB   copy_5_move_4through7
-	JMP  copy_5_move_8through16
-
-copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(CX*1), BP
-	MOVB R15, (R10)
-	MOVB BP, -1(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-	JMP  copy_5_end
-
-copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R10)
-	MOVB    BP, 2(R10)
-	ADDQ    CX, R14
-	ADDQ    CX, R10
-	JMP     copy_5_end
-
-copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(CX*1), BP
-	MOVL R15, (R10)
-	MOVL BP, -4(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-	JMP  copy_5_end
-
-copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(CX*1), BP
-	MOVQ R15, (R10)
-	MOVQ BP, -8(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-
-copy_5_end:
-	ADDQ CX, R12
-	SUBQ CX, AX
-
-	// Copy match from the current buffer
-copy_match:
-	MOVQ R10, CX
-	SUBQ R13, CX
-
-	// ml <= mo
-	CMPQ AX, R13
-	JA   copy_overlapping_match
-
-	// Copy non-overlapping match
-	ADDQ   AX, R12
-	MOVUPS (CX), X0
-	MOVUPS 16(CX), X1
-	MOVUPS X0, (R10)
-	MOVUPS X1, 16(R10)
-	CMPQ   AX, $0x20
-	JA     copy_2_long
-	ADDQ   AX, R10
-	JMP    handle_loop
-
-copy_2_long:
-	LEAQ 32(R10), R13
-	ADDQ AX, R10
-	ADDQ $0x20, CX
-	SUBQ $0x20, AX
-
-copy_2:
-	MOVUPS (CX), X0
-	MOVUPS 16(CX), X1
-	MOVUPS X0, (R13)
-	MOVUPS X1, 16(R13)
-	ADDQ   $0x20, CX
-	ADDQ   $0x20, R13
-	SUBQ   $0x20, AX
-	JHI    copy_2
-	JMP    handle_loop
-
-	// Copy overlapping match
-copy_overlapping_match:
-	ADDQ AX, R12
-	CMPQ R13, $0x10
-	JB   copy_slow_3
-	MOVQ R10, R13
-	ADDQ AX, R10
-
-copy_3:
-	MOVUPS (CX), X0
-	MOVUPS X0, (R13)
-	ADDQ   $0x10, CX
-	ADDQ   $0x10, R13
-	SUBQ   $0x10, AX
-	JHI    copy_3
-	JMP    handle_loop
-
-copy_slow_3:
-	MOVBQZX (CX), R13
-	MOVB    R13, (R10)
-	INCQ    CX
-	INCQ    R10
-	DECQ    AX
-	JNZ     copy_slow_3
-
-handle_loop:
-	DECQ 32(SP)
-	JNS  sequenceDecs_decodeSync_56_amd64_main_loop
-
-loop_finished:
-	MOVQ br+8(FP), AX
-	MOVQ DX, 24(AX)
-	MOVB BL, 40(AX)
-	MOVQ SI, 32(AX)
-
-	// s.seqSize += outPosition - ctx.outPosition
-	MOVQ ctx+16(FP), AX
-	MOVQ s+0(FP), CX
-	MOVQ R12, DX
-	SUBQ 136(AX), DX
-	ADDQ DX, 256(CX)
-
-	// Update the context
-	MOVQ ctx+16(FP), AX
-	MOVQ R12, 136(AX)
-	MOVQ 144(AX), CX
-	SUBQ CX, R11
-	MOVQ R11, 168(AX)
-
-	// Return success
-	MOVQ $0x00000000, ret+24(FP)
-	RET
-
-	// Return with match length error
-sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch:
-	MOVQ 48(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 216(CX)
-	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decodeSync_56_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
-	// Return with match offset too long error
-error_match_off_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 40(SP), CX
-	MOVQ CX, 224(AX)
-	MOVQ R12, 136(AX)
-	MOVQ $0x00000003, ret+24(FP)
-	RET
-
-	// Return with not enough literals error
-error_not_enough_literals:
-	MOVQ ctx+16(FP), AX
-	MOVQ 56(SP), CX
-	MOVQ CX, 208(AX)
-	MOVQ $0x00000004, ret+24(FP)
-	RET
-
-	// Return with overread error
-error_overread:
-	MOVQ $0x00000006, ret+24(FP)
-	RET
-
-	// Return with not enough output space error
-error_not_enough_space:
-	MOVQ ctx+16(FP), AX
-	MOVQ 56(SP), CX
-	MOVQ CX, 208(AX)
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000005, ret+24(FP)
 	RET
 
 // func sequenceDecs_decodeSync_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
-// Requires: BMI, BMI2, CMOV, SSE
+// Requires: BMI2, CMOV, SSE
 TEXT ·sequenceDecs_decodeSync_bmi2(SB), $96-32
-	MOVQ    br+8(FP), BX
-	MOVQ    24(BX), AX
-	MOVBQZX 40(BX), DX
-	MOVQ    (BX), CX
-	MOVQ    32(BX), BX
-	ADDQ    BX, CX
+	MOVQ br+8(FP), DX
+	MOVQ (DX), AX
+	MOVQ 24(DX), CX
+	MOVQ 8(DX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decodeSync_bmi2_short
+	MOVQ (AX), CX
+
+sequenceDecs_decodeSync_bmi2_short:
 	MOVQ    CX, (SP)
-	MOVQ    ctx+16(FP), CX
-	MOVQ    72(CX), SI
-	MOVQ    80(CX), DI
-	MOVQ    88(CX), R8
-	MOVQ    (CX), R9
-	MOVQ    R9, 8(SP)
-	MOVQ    24(CX), R9
-	MOVQ    R9, 16(SP)
-	MOVQ    48(CX), R9
-	MOVQ    R9, 24(SP)
-	MOVQ    96(CX), R9
-	MOVQ    R9, 32(SP)
-	XORQ    R9, R9
-	MOVQ    R9, 40(SP)
-	MOVQ    R9, 48(SP)
-	MOVQ    R9, 56(SP)
-	MOVQ    112(CX), R9
-	MOVQ    128(CX), R10
-	MOVQ    R10, 64(SP)
-	MOVQ    144(CX), R10
-	MOVQ    136(CX), R11
-	MOVQ    200(CX), R12
-	MOVQ    R12, 88(SP)
-	MOVQ    176(CX), R12
-	MOVQ    R12, 80(SP)
-	MOVQ    184(CX), CX
-	MOVQ    CX, 72(SP)
-	MOVQ    72(SP), CX
-	ADDQ    CX, 80(SP)
+	MOVQ    32(DX), CX
+	MOVBQZX 40(DX), BX
+	SHLQ    $0x03, CX
+	SUBQ    BX, CX
+	ADDQ    $0x07, CX
+	MOVQ    ctx+16(FP), DI
+	MOVQ    72(DI), DX
+	MOVQ    80(DI), BX
+	MOVQ    88(DI), SI
+	MOVQ    (DI), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(DI), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(DI), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(DI), R8
+	MOVQ    R8, 32(SP)
+	XORQ    R8, R8
+	MOVQ    R8, 40(SP)
+	MOVQ    R8, 48(SP)
+	MOVQ    R8, 56(SP)
+	MOVQ    112(DI), R8
+	MOVQ    128(DI), R9
+	MOVQ    R9, 64(SP)
+	MOVQ    144(DI), R9
+	MOVQ    136(DI), R10
+	MOVQ    200(DI), R11
+	MOVQ    R11, 88(SP)
+	MOVQ    176(DI), R11
+	MOVQ    R11, 80(SP)
+	MOVQ    184(DI), DI
+	MOVQ    DI, 72(SP)
+	MOVQ    72(SP), DI
+	ADDQ    DI, 80(SP)
 
 	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R9, 64(SP)
+	ADDQ R8, 64(SP)
 
 	// outBase += outPosition
-	ADDQ    R11, R9
+	ADDQ    R10, R8
 	PCALIGN $0x40
 
 sequenceDecs_decodeSync_bmi2_main_loop:
-	MOVQ (SP), R12
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decodeSync_bmi2_fill_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R12
-	MOVQ (R12), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decodeSync_bmi2_fill_end
-
-sequenceDecs_decodeSync_bmi2_fill_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decodeSync_bmi2_fill_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decodeSync_bmi2_fill_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R12
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R12), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decodeSync_bmi2_fill_byte_by_byte
-
-sequenceDecs_decodeSync_bmi2_fill_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
+	// Fill the bit reader
+	TESTQ CX, CX
+	JL    sequenceDecs_decodeSync_bmi2_fill_tail
+	MOVQ  CX, R11
+	SHRQ  $0x03, R11
+	MOVQ  (AX)(R11*1), DI
+	MOVQ  CX, R11
+	ORQ   $0x38, R11
+	INCQ  R11
 
 sequenceDecs_decodeSync_bmi2_fill_end:
 	// Update offset
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, R8, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   R8, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 40(SP)
+	MOVQ  SI, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  SI, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 40(SP)
 
 	// Update match length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, DI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   DI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 48(SP)
+	MOVQ  BX, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  BX, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 48(SP)
 
-	// Fill bitreader to have enough for the remaining
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decodeSync_bmi2_fill_2_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R12
-	MOVQ (R12), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decodeSync_bmi2_fill_2_end
-
-sequenceDecs_decodeSync_bmi2_fill_2_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decodeSync_bmi2_fill_2_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decodeSync_bmi2_fill_2_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R12
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R12), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decodeSync_bmi2_fill_2_byte_by_byte
-
-sequenceDecs_decodeSync_bmi2_fill_2_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_bmi2_fill_2_end:
 	// Update literal length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, SI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   SI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 56(SP)
+	MOVQ  DX, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  DX, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 56(SP)
 
-	// Fill bitreader for state updates
-	MOVQ    R12, (SP)
-	MOVQ    $0x00000808, CX
-	BEXTRQ  CX, R8, R12
+	// Add up the bits of all three
+	LEAQ    (DX)(BX*1), R12
+	ADDQ    SI, R12
+	MOVQ    R12, R13
+	SHRQ    $0x08, R13
+	MOVBQZX R13, R13
+	CMPQ    R13, $0x1e
+	JA      sequenceDecs_decodeSync_bmi2_refill
+	SUBQ    R13, CX
+
+sequenceDecs_decodeSync_bmi2_refilled:
+	MOVQ    SI, R13
+	SHRQ    $0x08, R13
+	MOVBQZX R13, R13
 	CMPQ    32(SP), $0x00
 	JZ      sequenceDecs_decodeSync_bmi2_skip_update
-	LEAQ    (SI)(DI*1), R13
-	ADDQ    R8, R13
-	MOVBQZX R13, R13
-	LEAQ    (DX)(R13*1), CX
-	MOVQ    AX, R14
-	MOVQ    CX, DX
-	ROLQ    CL, R14
-	BZHIQ   R13, R14, R14
+	MOVBQZX R12, R12
+	SUBQ    R12, CX
+	SUBQ    R12, R11
 
 	// Update Offset State
-	BZHIQ R8, R14, CX
-	SHRXQ R8, R14, R14
-	SHRL  $0x10, R8
-	ADDQ  CX, R8
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R8*8), R8
+	SHRXQ R11, DI, R12
+	BZHIQ SI, R12, R12
+	ADDQ  SI, R11
+	SHRL  $0x10, SI
+	ADDQ  R12, SI
+	MOVQ  24(SP), R12
+	MOVQ  (R12)(SI*8), SI
 
 	// Update Match Length State
-	BZHIQ DI, R14, CX
-	SHRXQ DI, R14, R14
-	SHRL  $0x10, DI
-	ADDQ  CX, DI
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(DI*8), DI
+	SHRXQ R11, DI, R12
+	BZHIQ BX, R12, R12
+	ADDQ  BX, R11
+	SHRL  $0x10, BX
+	ADDQ  R12, BX
+	MOVQ  16(SP), R12
+	MOVQ  (R12)(BX*8), BX
 
 	// Update Literal Length State
-	BZHIQ SI, R14, CX
-	SHRL  $0x10, SI
-	ADDQ  CX, SI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(SI*8), SI
+	SHRXQ R11, DI, DI
+	BZHIQ DX, DI, DI
+	ADDQ  DX, R11
+	SHRL  $0x10, DX
+	ADDQ  DI, DX
+	MOVQ  8(SP), DI
+	MOVQ  (DI)(DX*8), DX
 
 sequenceDecs_decodeSync_bmi2_skip_update:
 	// Adjust offset
-	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   R12, $0x01
+	MOVQ   s+0(FP), DI
+	MOVQ   40(SP), R11
+	CMPQ   R13, $0x01
 	JBE    sequenceDecs_decodeSync_bmi2_adjust_offsetB_1_or_0
-	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
-	MOVUPS X0, 152(CX)
+	MOVUPS 144(DI), X0
+	MOVQ   R11, 144(DI)
+	MOVUPS X0, 152(DI)
 	JMP    sequenceDecs_decodeSync_bmi2_after_adjust
 
 sequenceDecs_decodeSync_bmi2_adjust_offsetB_1_or_0:
 	CMPQ 56(SP), $0x00000000
 	JNE  sequenceDecs_decodeSync_bmi2_adjust_offset_maybezero
-	INCQ R13
+	INCQ R11
 	JMP  sequenceDecs_decodeSync_bmi2_adjust_offset_nonzero
 
 sequenceDecs_decodeSync_bmi2_adjust_offset_maybezero:
-	TESTQ R13, R13
+	TESTQ R11, R11
 	JNZ   sequenceDecs_decodeSync_bmi2_adjust_offset_nonzero
-	MOVQ  144(CX), R13
+	MOVQ  144(DI), R11
 	JMP   sequenceDecs_decodeSync_bmi2_after_adjust
 
 sequenceDecs_decodeSync_bmi2_adjust_offset_nonzero:
-	MOVQ    R13, R12
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, R12
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(R12*8), R14
-	CMPQ    R13, $0x01
+	MOVQ    R11, R12
+	XORQ    R13, R13
+	MOVQ    $-1, R14
+	CMPQ    R11, $0x03
+	CMOVQEQ R13, R12
+	CMOVQEQ R14, R13
+	ADDQ    144(DI)(R12*8), R13
+	TESTQ   R13, R13
+	JZ      sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch
+	CMPQ    R11, $0x01
 	JZ      sequenceDecs_decodeSync_bmi2_adjust_skip
-	MOVQ    152(CX), R12
-	MOVQ    R12, 160(CX)
+	MOVQ    152(DI), R11
+	MOVQ    R11, 160(DI)
 
 sequenceDecs_decodeSync_bmi2_adjust_skip:
-	MOVQ 144(CX), R12
-	MOVQ R12, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
+	MOVQ 144(DI), R11
+	MOVQ R11, 152(DI)
+	MOVQ R13, 144(DI)
+	MOVQ R13, R11
 
 sequenceDecs_decodeSync_bmi2_after_adjust:
-	MOVQ R13, 40(SP)
+	MOVQ R11, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), DI
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R13
+	SUBQ R12, 104(R13)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
-	LEAQ 32(R12)(CX*1), R14
-	ADDQ R9, R14
-	CMPQ R14, 64(SP)
+	LEAQ 32(R12)(DI*1), R13
+	ADDQ R8, R13
+	CMPQ R13, 64(SP)
 	JA   error_not_enough_space
 
 	// Copy literals
-	MOVUPS (R10), X0
-	MOVUPS X0, (R9)
+	MOVUPS (R9), X0
+	MOVUPS X0, (R8)
 	CMPQ   R12, $0x10
 	JBE    copy_1_end
-	MOVQ   $0x00000010, R14
+	MOVQ   $0x00000010, R13
 
 copy_1:
-	MOVUPS (R10)(R14*1), X0
-	MOVUPS X0, (R9)(R14*1)
-	ADDQ   $0x10, R14
-	CMPQ   R14, R12
+	MOVUPS (R9)(R13*1), X0
+	MOVUPS X0, (R8)(R13*1)
+	ADDQ   $0x10, R13
+	CMPQ   R13, R12
 	JB     copy_1
 
 copy_1_end:
-	ADDQ R12, R10
 	ADDQ R12, R9
-	ADDQ R12, R11
+	ADDQ R12, R8
+	ADDQ R12, R10
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVQ R11, R12
+	MOVQ R10, R12
 	ADDQ 72(SP), R12
-	CMPQ R13, R12
+	CMPQ R11, R12
 	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
+	CMPQ R11, 88(SP)
 	JG   error_match_off_too_big
 
 	// Copy match from history
-	MOVQ R13, R12
-	SUBQ R11, R12
+	MOVQ R11, R12
+	SUBQ R10, R12
 	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ R12, R14
-	CMPQ CX, R12
+	MOVQ 80(SP), R13
+	SUBQ R12, R13
+	CMPQ DI, R12
 	JG   copy_all_from_history
-	MOVQ CX, R12
-	SUBQ $0x10, R12
+	MOVQ DI, R11
+	SUBQ $0x10, R11
 	JB   copy_4_small
 
 copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R12
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_4_loop
-	LEAQ   16(R14)(R12*1), R14
-	LEAQ   16(R9)(R12*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R11*1), R13
+	LEAQ   16(R8)(R11*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_4_end
 
 copy_4_small:
-	CMPQ CX, $0x03
+	CMPQ DI, $0x03
 	JE   copy_4_move_3
-	CMPQ CX, $0x08
+	CMPQ DI, $0x08
 	JB   copy_4_move_4through7
 	JMP  copy_4_move_8through16
 
 copy_4_move_3:
-	MOVWQZX (R14), R12
-	MOVB    2(R14), R13
-	MOVW    R12, (R9)
-	MOVB    R13, 2(R9)
-	ADDQ    CX, R14
-	ADDQ    CX, R9
+	MOVWQZX (R13), R11
+	MOVB    2(R13), R12
+	MOVW    R11, (R8)
+	MOVB    R12, 2(R8)
+	ADDQ    DI, R13
+	ADDQ    DI, R8
 	JMP     copy_4_end
 
 copy_4_move_4through7:
-	MOVL (R14), R12
-	MOVL -4(R14)(CX*1), R13
-	MOVL R12, (R9)
-	MOVL R13, -4(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVL (R13), R11
+	MOVL -4(R13)(DI*1), R12
+	MOVL R11, (R8)
+	MOVL R12, -4(R8)(DI*1)
+	ADDQ DI, R13
+	ADDQ DI, R8
 	JMP  copy_4_end
 
 copy_4_move_8through16:
-	MOVQ (R14), R12
-	MOVQ -8(R14)(CX*1), R13
-	MOVQ R12, (R9)
-	MOVQ R13, -8(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVQ (R13), R11
+	MOVQ -8(R13)(DI*1), R12
+	MOVQ R11, (R8)
+	MOVQ R12, -8(R8)(DI*1)
+	ADDQ DI, R13
+	ADDQ DI, R8
 
 copy_4_end:
-	ADDQ CX, R11
+	ADDQ DI, R10
 	JMP  handle_loop
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVQ R12, R15
-	SUBQ $0x10, R15
+	MOVQ R12, R14
+	SUBQ $0x10, R14
 	JB   copy_5_small
 
 copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R15
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R14
 	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R9)(R15*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R14*1), R13
+	LEAQ   16(R8)(R14*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_5_end
 
 copy_5_small:
@@ -3799,104 +2713,104 @@ copy_5_small:
 	JMP  copy_5_move_8through16
 
 copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(R12*1), BP
-	MOVB R15, (R9)
-	MOVB BP, -1(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVB (R13), R14
+	MOVB -1(R13)(R12*1), R15
+	MOVB R14, (R8)
+	MOVB R15, -1(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R9)
-	MOVB    BP, 2(R9)
-	ADDQ    R12, R14
-	ADDQ    R12, R9
+	MOVWQZX (R13), R14
+	MOVB    2(R13), R15
+	MOVW    R14, (R8)
+	MOVB    R15, 2(R8)
+	ADDQ    R12, R13
+	ADDQ    R12, R8
 	JMP     copy_5_end
 
 copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(R12*1), BP
-	MOVL R15, (R9)
-	MOVL BP, -4(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVL (R13), R14
+	MOVL -4(R13)(R12*1), R15
+	MOVL R14, (R8)
+	MOVL R15, -4(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(R12*1), BP
-	MOVQ R15, (R9)
-	MOVQ BP, -8(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVQ (R13), R14
+	MOVQ -8(R13)(R12*1), R15
+	MOVQ R14, (R8)
+	MOVQ R15, -8(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 
 copy_5_end:
-	ADDQ R12, R11
-	SUBQ R12, CX
+	ADDQ R12, R10
+	SUBQ R12, DI
 
 	// Copy match from the current buffer
 copy_match:
-	MOVQ R9, R12
-	SUBQ R13, R12
+	MOVQ R8, R12
+	SUBQ R11, R12
 
 	// ml <= mo
-	CMPQ CX, R13
+	CMPQ DI, R11
 	JA   copy_overlapping_match
 
 	// Copy non-overlapping match
-	ADDQ   CX, R11
+	ADDQ   DI, R10
 	MOVUPS (R12), X0
 	MOVUPS 16(R12), X1
-	MOVUPS X0, (R9)
-	MOVUPS X1, 16(R9)
-	CMPQ   CX, $0x20
+	MOVUPS X0, (R8)
+	MOVUPS X1, 16(R8)
+	CMPQ   DI, $0x20
 	JA     copy_2_long
-	ADDQ   CX, R9
+	ADDQ   DI, R8
 	JMP    handle_loop
 
 copy_2_long:
-	LEAQ 32(R9), R13
-	ADDQ CX, R9
+	LEAQ 32(R8), R11
+	ADDQ DI, R8
 	ADDQ $0x20, R12
-	SUBQ $0x20, CX
+	SUBQ $0x20, DI
 
 copy_2:
 	MOVUPS (R12), X0
 	MOVUPS 16(R12), X1
-	MOVUPS X0, (R13)
-	MOVUPS X1, 16(R13)
+	MOVUPS X0, (R11)
+	MOVUPS X1, 16(R11)
 	ADDQ   $0x20, R12
-	ADDQ   $0x20, R13
-	SUBQ   $0x20, CX
+	ADDQ   $0x20, R11
+	SUBQ   $0x20, DI
 	JHI    copy_2
 	JMP    handle_loop
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADDQ CX, R11
-	CMPQ R13, $0x10
+	ADDQ DI, R10
+	CMPQ R11, $0x10
 	JB   copy_slow_3
-	MOVQ R9, R13
-	ADDQ CX, R9
+	MOVQ R8, R11
+	ADDQ DI, R8
 
 copy_3:
 	MOVUPS (R12), X0
-	MOVUPS X0, (R13)
+	MOVUPS X0, (R11)
 	ADDQ   $0x10, R12
-	ADDQ   $0x10, R13
-	SUBQ   $0x10, CX
+	ADDQ   $0x10, R11
+	SUBQ   $0x10, DI
 	JHI    copy_3
 	JMP    handle_loop
 
 copy_slow_3:
-	MOVBQZX (R12), R13
-	MOVB    R13, (R9)
+	MOVBQZX (R12), R11
+	MOVB    R11, (R8)
 	INCQ    R12
-	INCQ    R9
-	DECQ    CX
+	INCQ    R8
+	DECQ    DI
 	JNZ     copy_slow_3
 
 handle_loop:
@@ -3904,28 +2818,89 @@ handle_loop:
 	JNS  sequenceDecs_decodeSync_bmi2_main_loop
 
 loop_finished:
-	MOVQ br+8(FP), CX
-	MOVQ AX, 24(CX)
-	MOVB DL, 40(CX)
-	MOVQ BX, 32(CX)
+	MOVQ  (SP), DX
+	XORQ  SI, SI
+	MOVQ  CX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decodeSync_bmi2_finish_tail
+	MOVQ  CX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), DX
+	ANDQ  $0x07, BX
+
+sequenceDecs_decodeSync_bmi2_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
+	MOVQ br+8(FP), AX
+	MOVQ DX, 24(AX)
+	MOVB BL, 40(AX)
+	MOVQ SI, 32(AX)
 
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVQ ctx+16(FP), AX
 	MOVQ s+0(FP), CX
-	MOVQ R11, DX
+	MOVQ R10, DX
 	SUBQ 136(AX), DX
 	ADDQ DX, 256(CX)
 
 	// Update the context
 	MOVQ ctx+16(FP), AX
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ 144(AX), CX
-	SUBQ CX, R10
-	MOVQ R10, 168(AX)
+	SUBQ CX, R9
+	MOVQ R9, 168(AX)
 
 	// Return success
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decodeSync_bmi2_fill_tail:
+	MOVQ  (SP), DI
+	MOVQ  CX, R11
+	ADDQ  $0x39, R11
+	TESTQ R11, R11
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_bmi2_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decodeSync_bmi2_refill:
+	MOVQ    DX, DI
+	SHRQ    $0x08, DI
+	MOVBQZX DI, DI
+	SUBQ    R13, CX
+	ADDQ    DI, CX
+	TESTQ   CX, CX
+	JL      sequenceDecs_decodeSync_bmi2_fill_2_tail
+	MOVQ    CX, R13
+	SHRQ    $0x03, R13
+	MOVQ    (AX)(R13*1), R11
+	MOVQ    CX, R13
+	ORQ     $0x38, R13
+	INCQ    R13
+
+sequenceDecs_decodeSync_bmi2_fill_2_end:
+	SUBQ  DI, CX
+	MOVQ  DX, DI
+	SHRQ  $0x08, DI
+	SUBQ  DI, R13
+	SHRXQ R13, R11, R14
+	BZHIQ DI, R14, R14
+	MOVQ  DX, DI
+	SHRQ  $0x20, DI
+	ADDQ  R14, DI
+	MOVQ  DI, 56(SP)
+	MOVQ  R11, DI
+	MOVQ  R13, R11
+	JMP   sequenceDecs_decodeSync_bmi2_refilled
+
+sequenceDecs_decodeSync_bmi2_fill_2_tail:
+	MOVQ  (SP), R11
+	MOVQ  CX, R13
+	ADDQ  $0x39, R13
+	TESTQ R13, R13
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_bmi2_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch:
@@ -3935,20 +2910,12 @@ sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
 	MOVQ 40(SP), CX
 	MOVQ CX, 224(AX)
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000003, ret+24(FP)
 	RET
 
@@ -3972,287 +2939,356 @@ error_not_enough_space:
 	MOVQ CX, 208(AX)
 	MOVQ 48(SP), CX
 	MOVQ CX, 216(AX)
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000005, ret+24(FP)
 	RET
 
-// func sequenceDecs_decodeSync_56_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
-// Requires: BMI, BMI2, CMOV, SSE
-TEXT ·sequenceDecs_decodeSync_56_bmi2(SB), $96-32
-	MOVQ    br+8(FP), BX
-	MOVQ    24(BX), AX
-	MOVBQZX 40(BX), DX
-	MOVQ    (BX), CX
-	MOVQ    32(BX), BX
-	ADDQ    BX, CX
-	MOVQ    CX, (SP)
+// func sequenceDecs_decodeSync_safe_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
+// Requires: CMOV, SSE
+TEXT ·sequenceDecs_decodeSync_safe_amd64(SB), $96-32
+	MOVQ br+8(FP), CX
+	MOVQ (CX), AX
+	MOVQ 24(CX), DX
+	MOVQ 8(CX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decodeSync_safe_amd64_short
+	MOVQ (AX), DX
+
+sequenceDecs_decodeSync_safe_amd64_short:
+	MOVQ    DX, (SP)
+	MOVQ    32(CX), DX
+	MOVBQZX 40(CX), BX
+	SHLQ    $0x03, DX
+	SUBQ    BX, DX
+	ADDQ    $0x07, DX
 	MOVQ    ctx+16(FP), CX
-	MOVQ    72(CX), SI
-	MOVQ    80(CX), DI
-	MOVQ    88(CX), R8
-	MOVQ    (CX), R9
-	MOVQ    R9, 8(SP)
-	MOVQ    24(CX), R9
-	MOVQ    R9, 16(SP)
-	MOVQ    48(CX), R9
-	MOVQ    R9, 24(SP)
-	MOVQ    96(CX), R9
-	MOVQ    R9, 32(SP)
-	XORQ    R9, R9
-	MOVQ    R9, 40(SP)
-	MOVQ    R9, 48(SP)
-	MOVQ    R9, 56(SP)
-	MOVQ    112(CX), R9
-	MOVQ    128(CX), R10
-	MOVQ    R10, 64(SP)
-	MOVQ    144(CX), R10
-	MOVQ    136(CX), R11
-	MOVQ    200(CX), R12
-	MOVQ    R12, 88(SP)
-	MOVQ    176(CX), R12
-	MOVQ    R12, 80(SP)
+	MOVQ    72(CX), BX
+	MOVQ    80(CX), SI
+	MOVQ    88(CX), DI
+	MOVQ    (CX), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(CX), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(CX), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(CX), R8
+	MOVQ    R8, 32(SP)
+	XORQ    R8, R8
+	MOVQ    R8, 40(SP)
+	MOVQ    R8, 48(SP)
+	MOVQ    R8, 56(SP)
+	MOVQ    112(CX), R8
+	MOVQ    128(CX), R9
+	MOVQ    R9, 64(SP)
+	MOVQ    144(CX), R9
+	MOVQ    136(CX), R10
+	MOVQ    200(CX), R11
+	MOVQ    R11, 88(SP)
+	MOVQ    176(CX), R11
+	MOVQ    R11, 80(SP)
 	MOVQ    184(CX), CX
 	MOVQ    CX, 72(SP)
 	MOVQ    72(SP), CX
 	ADDQ    CX, 80(SP)
 
 	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R9, 64(SP)
+	ADDQ R8, 64(SP)
 
 	// outBase += outPosition
-	ADDQ    R11, R9
+	ADDQ    R10, R8
 	PCALIGN $0x40
 
-sequenceDecs_decodeSync_56_bmi2_main_loop:
-	MOVQ (SP), R12
+sequenceDecs_decodeSync_safe_amd64_main_loop:
+	// Fill the bit reader
+	TESTQ DX, DX
+	JL    sequenceDecs_decodeSync_safe_amd64_fill_tail
+	MOVQ  DX, R12
+	SHRQ  $0x03, R12
+	MOVQ  (AX)(R12*1), R11
+	MOVQ  DX, R12
+	ORQ   $0x38, R12
+	INCQ  R12
 
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decodeSync_56_bmi2_fill_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R12
-	MOVQ (R12), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decodeSync_56_bmi2_fill_end
-
-sequenceDecs_decodeSync_56_bmi2_fill_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decodeSync_56_bmi2_fill_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decodeSync_56_bmi2_fill_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R12
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R12), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decodeSync_56_bmi2_fill_byte_by_byte
-
-sequenceDecs_decodeSync_56_bmi2_fill_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_56_bmi2_fill_end:
+sequenceDecs_decodeSync_safe_amd64_fill_end:
 	// Update offset
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, R8, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   R8, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 40(SP)
+	MOVQ DI, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ DI, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 40(SP)
 
 	// Update match length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, DI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   DI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 48(SP)
+	MOVQ SI, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ SI, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 48(SP)
 
 	// Update literal length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, SI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   SI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 56(SP)
+	MOVQ BX, R13
+	SHRQ $0x08, R13
+	SUBQ R13, R12
+	MOVQ R11, R14
+	MOVQ R12, CX
+	ADDQ R13, CX
+	NEGQ CX
+	SHLQ CL, R14
+	SHRQ $0x01, R14
+	MOVQ R13, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R14
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ R14, CX
+	MOVQ CX, 56(SP)
 
-	// Fill bitreader for state updates
-	MOVQ    R12, (SP)
-	MOVQ    $0x00000808, CX
-	BEXTRQ  CX, R8, R12
+	// Add up the bits of all three
+	LEAQ    (BX)(SI*1), R13
+	ADDQ    DI, R13
+	MOVQ    R13, CX
+	SHRQ    $0x08, CX
+	MOVBQZX CL, CX
+	CMPQ    CX, $0x1e
+	JA      sequenceDecs_decodeSync_safe_amd64_refill
+	SUBQ    CX, DX
+
+sequenceDecs_decodeSync_safe_amd64_refilled:
+	MOVQ    DI, R14
+	SHRQ    $0x08, R14
+	MOVBQZX R14, R14
 	CMPQ    32(SP), $0x00
-	JZ      sequenceDecs_decodeSync_56_bmi2_skip_update
-	LEAQ    (SI)(DI*1), R13
-	ADDQ    R8, R13
-	MOVBQZX R13, R13
-	LEAQ    (DX)(R13*1), CX
-	MOVQ    AX, R14
-	MOVQ    CX, DX
-	ROLQ    CL, R14
-	BZHIQ   R13, R14, R14
+	JZ      sequenceDecs_decodeSync_safe_amd64_skip_update
+	MOVBQZX R13, CX
+	SUBQ    CX, DX
+	SUBQ    CX, R12
 
 	// Update Offset State
-	BZHIQ R8, R14, CX
-	SHRXQ R8, R14, R14
-	SHRL  $0x10, R8
-	ADDQ  CX, R8
-
-	// Load ctx.ofTable
+	MOVQ R11, R13
+	MOVQ R12, CX
+	ADDQ DI, CX
+	NEGQ CX
+	SHLQ CL, R13
+	SHRQ $0x01, R13
+	MOVQ DI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R13
+	ADDQ DI, R12
+	SHRL $0x10, DI
+	ADDQ R13, DI
 	MOVQ 24(SP), CX
-	MOVQ (CX)(R8*8), R8
-
-	// Update Match Length State
-	BZHIQ DI, R14, CX
-	SHRXQ DI, R14, R14
-	SHRL  $0x10, DI
-	ADDQ  CX, DI
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
 	MOVQ (CX)(DI*8), DI
 
-	// Update Literal Length State
-	BZHIQ SI, R14, CX
-	SHRL  $0x10, SI
-	ADDQ  CX, SI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
+	// Update Match Length State
+	MOVQ R11, R13
+	MOVQ R12, CX
+	ADDQ SI, CX
+	NEGQ CX
+	SHLQ CL, R13
+	SHRQ $0x01, R13
+	MOVQ SI, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R13
+	ADDQ SI, R12
+	SHRL $0x10, SI
+	ADDQ R13, SI
+	MOVQ 16(SP), CX
 	MOVQ (CX)(SI*8), SI
 
-sequenceDecs_decodeSync_56_bmi2_skip_update:
+	// Update Literal Length State
+	MOVQ R12, CX
+	ADDQ BX, CX
+	NEGQ CX
+	SHLQ CL, R11
+	SHRQ $0x01, R11
+	MOVQ BX, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R11
+	ADDQ BX, R12
+	SHRL $0x10, BX
+	ADDQ R11, BX
+	MOVQ 8(SP), CX
+	MOVQ (CX)(BX*8), BX
+
+sequenceDecs_decodeSync_safe_amd64_skip_update:
 	// Adjust offset
 	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   R12, $0x01
-	JBE    sequenceDecs_decodeSync_56_bmi2_adjust_offsetB_1_or_0
+	MOVQ   40(SP), R11
+	CMPQ   R14, $0x01
+	JBE    sequenceDecs_decodeSync_safe_amd64_adjust_offsetB_1_or_0
 	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
+	MOVQ   R11, 144(CX)
 	MOVUPS X0, 152(CX)
-	JMP    sequenceDecs_decodeSync_56_bmi2_after_adjust
+	JMP    sequenceDecs_decodeSync_safe_amd64_after_adjust
 
-sequenceDecs_decodeSync_56_bmi2_adjust_offsetB_1_or_0:
+sequenceDecs_decodeSync_safe_amd64_adjust_offsetB_1_or_0:
 	CMPQ 56(SP), $0x00000000
-	JNE  sequenceDecs_decodeSync_56_bmi2_adjust_offset_maybezero
-	INCQ R13
-	JMP  sequenceDecs_decodeSync_56_bmi2_adjust_offset_nonzero
+	JNE  sequenceDecs_decodeSync_safe_amd64_adjust_offset_maybezero
+	INCQ R11
+	JMP  sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero
 
-sequenceDecs_decodeSync_56_bmi2_adjust_offset_maybezero:
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_bmi2_adjust_offset_nonzero
-	MOVQ  144(CX), R13
-	JMP   sequenceDecs_decodeSync_56_bmi2_after_adjust
+sequenceDecs_decodeSync_safe_amd64_adjust_offset_maybezero:
+	TESTQ R11, R11
+	JNZ   sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero
+	MOVQ  144(CX), R11
+	JMP   sequenceDecs_decodeSync_safe_amd64_after_adjust
 
-sequenceDecs_decodeSync_56_bmi2_adjust_offset_nonzero:
-	MOVQ    R13, R12
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, R12
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(R12*8), R14
-	CMPQ    R13, $0x01
-	JZ      sequenceDecs_decodeSync_56_bmi2_adjust_skip
-	MOVQ    152(CX), R12
-	MOVQ    R12, 160(CX)
+sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero:
+	MOVQ    R11, R12
+	XORQ    R13, R13
+	MOVQ    $-1, R14
+	CMPQ    R11, $0x03
+	CMOVQEQ R13, R12
+	CMOVQEQ R14, R13
+	ADDQ    144(CX)(R12*8), R13
+	TESTQ   R13, R13
+	JZ      sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
+	CMPQ    R11, $0x01
+	JZ      sequenceDecs_decodeSync_safe_amd64_adjust_skip
+	MOVQ    152(CX), R11
+	MOVQ    R11, 160(CX)
 
-sequenceDecs_decodeSync_56_bmi2_adjust_skip:
-	MOVQ 144(CX), R12
-	MOVQ R12, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
+sequenceDecs_decodeSync_safe_amd64_adjust_skip:
+	MOVQ 144(CX), R11
+	MOVQ R11, 152(CX)
+	MOVQ R13, 144(CX)
+	MOVQ R13, R11
 
-sequenceDecs_decodeSync_56_bmi2_after_adjust:
-	MOVQ R13, 40(SP)
+sequenceDecs_decodeSync_safe_amd64_after_adjust:
+	MOVQ R11, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_56_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_56_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), CX
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R13
+	SUBQ R12, 104(R13)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_56_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
-	LEAQ 32(R12)(CX*1), R14
-	ADDQ R9, R14
-	CMPQ R14, 64(SP)
+	LEAQ (R12)(CX*1), R13
+	ADDQ R8, R13
+	CMPQ R13, 64(SP)
 	JA   error_not_enough_space
 
 	// Copy literals
-	MOVUPS (R10), X0
-	MOVUPS X0, (R9)
-	CMPQ   R12, $0x10
-	JBE    copy_1_end
-	MOVQ   $0x00000010, R14
+	TESTQ R12, R12
+	JZ    check_offset
+	MOVQ  R12, R13
+	SUBQ  $0x10, R13
+	JB    copy_1_small
 
-copy_1:
-	MOVUPS (R10)(R14*1), X0
-	MOVUPS X0, (R9)(R14*1)
-	ADDQ   $0x10, R14
-	CMPQ   R14, R12
-	JB     copy_1
+copy_1_loop:
+	MOVUPS (R9), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R9
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R13
+	JAE    copy_1_loop
+	LEAQ   16(R9)(R13*1), R9
+	LEAQ   16(R8)(R13*1), R8
+	MOVUPS -16(R9), X0
+	MOVUPS X0, -16(R8)
+	JMP    copy_1_end
+
+copy_1_small:
+	CMPQ R12, $0x03
+	JE   copy_1_move_3
+	JB   copy_1_move_1or2
+	CMPQ R12, $0x08
+	JB   copy_1_move_4through7
+	JMP  copy_1_move_8through16
+
+copy_1_move_1or2:
+	MOVB (R9), R13
+	MOVB -1(R9)(R12*1), R14
+	MOVB R13, (R8)
+	MOVB R14, -1(R8)(R12*1)
+	ADDQ R12, R9
+	ADDQ R12, R8
+	JMP  copy_1_end
+
+copy_1_move_3:
+	MOVWQZX (R9), R13
+	MOVB    2(R9), R14
+	MOVW    R13, (R8)
+	MOVB    R14, 2(R8)
+	ADDQ    R12, R9
+	ADDQ    R12, R8
+	JMP     copy_1_end
+
+copy_1_move_4through7:
+	MOVL (R9), R13
+	MOVL -4(R9)(R12*1), R14
+	MOVL R13, (R8)
+	MOVL R14, -4(R8)(R12*1)
+	ADDQ R12, R9
+	ADDQ R12, R8
+	JMP  copy_1_end
+
+copy_1_move_8through16:
+	MOVQ (R9), R13
+	MOVQ -8(R9)(R12*1), R14
+	MOVQ R13, (R8)
+	MOVQ R14, -8(R8)(R12*1)
+	ADDQ R12, R9
+	ADDQ R12, R8
 
 copy_1_end:
 	ADDQ R12, R10
-	ADDQ R12, R9
-	ADDQ R12, R11
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-	MOVQ R11, R12
+check_offset:
+	MOVQ R10, R12
 	ADDQ 72(SP), R12
-	CMPQ R13, R12
+	CMPQ R11, R12
 	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
+	CMPQ R11, 88(SP)
 	JG   error_match_off_too_big
 
 	// Copy match from history
-	MOVQ R13, R12
-	SUBQ R11, R12
+	MOVQ R11, R12
+	SUBQ R10, R12
 	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ R12, R14
+	MOVQ 80(SP), R13
+	SUBQ R12, R13
 	CMPQ CX, R12
 	JG   copy_all_from_history
-	MOVQ CX, R12
-	SUBQ $0x10, R12
+	MOVQ CX, R11
+	SUBQ $0x10, R11
 	JB   copy_4_small
 
 copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R12
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_4_loop
-	LEAQ   16(R14)(R12*1), R14
-	LEAQ   16(R9)(R12*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R11*1), R13
+	LEAQ   16(R8)(R11*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_4_end
 
 copy_4_small:
@@ -4263,52 +3299,52 @@ copy_4_small:
 	JMP  copy_4_move_8through16
 
 copy_4_move_3:
-	MOVWQZX (R14), R12
-	MOVB    2(R14), R13
-	MOVW    R12, (R9)
-	MOVB    R13, 2(R9)
-	ADDQ    CX, R14
-	ADDQ    CX, R9
+	MOVWQZX (R13), R11
+	MOVB    2(R13), R12
+	MOVW    R11, (R8)
+	MOVB    R12, 2(R8)
+	ADDQ    CX, R13
+	ADDQ    CX, R8
 	JMP     copy_4_end
 
 copy_4_move_4through7:
-	MOVL (R14), R12
-	MOVL -4(R14)(CX*1), R13
-	MOVL R12, (R9)
-	MOVL R13, -4(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVL (R13), R11
+	MOVL -4(R13)(CX*1), R12
+	MOVL R11, (R8)
+	MOVL R12, -4(R8)(CX*1)
+	ADDQ CX, R13
+	ADDQ CX, R8
 	JMP  copy_4_end
 
 copy_4_move_8through16:
-	MOVQ (R14), R12
-	MOVQ -8(R14)(CX*1), R13
-	MOVQ R12, (R9)
-	MOVQ R13, -8(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVQ (R13), R11
+	MOVQ -8(R13)(CX*1), R12
+	MOVQ R11, (R8)
+	MOVQ R12, -8(R8)(CX*1)
+	ADDQ CX, R13
+	ADDQ CX, R8
 
 copy_4_end:
-	ADDQ CX, R11
+	ADDQ CX, R10
 	JMP  handle_loop
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVQ R12, R15
-	SUBQ $0x10, R15
+	MOVQ R12, R14
+	SUBQ $0x10, R14
 	JB   copy_5_small
 
 copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R15
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R14
 	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R9)(R15*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R14*1), R13
+	LEAQ   16(R8)(R14*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_5_end
 
 copy_5_small:
@@ -4320,757 +3356,141 @@ copy_5_small:
 	JMP  copy_5_move_8through16
 
 copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(R12*1), BP
-	MOVB R15, (R9)
-	MOVB BP, -1(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVB (R13), R14
+	MOVB -1(R13)(R12*1), R15
+	MOVB R14, (R8)
+	MOVB R15, -1(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R9)
-	MOVB    BP, 2(R9)
-	ADDQ    R12, R14
-	ADDQ    R12, R9
+	MOVWQZX (R13), R14
+	MOVB    2(R13), R15
+	MOVW    R14, (R8)
+	MOVB    R15, 2(R8)
+	ADDQ    R12, R13
+	ADDQ    R12, R8
 	JMP     copy_5_end
 
 copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(R12*1), BP
-	MOVL R15, (R9)
-	MOVL BP, -4(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVL (R13), R14
+	MOVL -4(R13)(R12*1), R15
+	MOVL R14, (R8)
+	MOVL R15, -4(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(R12*1), BP
-	MOVQ R15, (R9)
-	MOVQ BP, -8(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVQ (R13), R14
+	MOVQ -8(R13)(R12*1), R15
+	MOVQ R14, (R8)
+	MOVQ R15, -8(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 
 copy_5_end:
-	ADDQ R12, R11
+	ADDQ R12, R10
 	SUBQ R12, CX
 
 	// Copy match from the current buffer
 copy_match:
-	MOVQ R9, R12
-	SUBQ R13, R12
+	MOVQ R8, R12
+	SUBQ R11, R12
 
 	// ml <= mo
-	CMPQ CX, R13
+	CMPQ CX, R11
 	JA   copy_overlapping_match
 
 	// Copy non-overlapping match
-	ADDQ   CX, R11
-	MOVUPS (R12), X0
-	MOVUPS 16(R12), X1
-	MOVUPS X0, (R9)
-	MOVUPS X1, 16(R9)
-	CMPQ   CX, $0x20
-	JA     copy_2_long
-	ADDQ   CX, R9
-	JMP    handle_loop
-
-copy_2_long:
-	LEAQ 32(R9), R13
-	ADDQ CX, R9
-	ADDQ $0x20, R12
-	SUBQ $0x20, CX
-
-copy_2:
-	MOVUPS (R12), X0
-	MOVUPS 16(R12), X1
-	MOVUPS X0, (R13)
-	MOVUPS X1, 16(R13)
-	ADDQ   $0x20, R12
-	ADDQ   $0x20, R13
-	SUBQ   $0x20, CX
-	JHI    copy_2
-	JMP    handle_loop
-
-	// Copy overlapping match
-copy_overlapping_match:
-	ADDQ CX, R11
-	CMPQ R13, $0x10
-	JB   copy_slow_3
-	MOVQ R9, R13
-	ADDQ CX, R9
-
-copy_3:
-	MOVUPS (R12), X0
-	MOVUPS X0, (R13)
-	ADDQ   $0x10, R12
-	ADDQ   $0x10, R13
-	SUBQ   $0x10, CX
-	JHI    copy_3
-	JMP    handle_loop
-
-copy_slow_3:
-	MOVBQZX (R12), R13
-	MOVB    R13, (R9)
-	INCQ    R12
-	INCQ    R9
-	DECQ    CX
-	JNZ     copy_slow_3
-
-handle_loop:
-	DECQ 32(SP)
-	JNS  sequenceDecs_decodeSync_56_bmi2_main_loop
-
-loop_finished:
-	MOVQ br+8(FP), CX
-	MOVQ AX, 24(CX)
-	MOVB DL, 40(CX)
-	MOVQ BX, 32(CX)
-
-	// s.seqSize += outPosition - ctx.outPosition
-	MOVQ ctx+16(FP), AX
-	MOVQ s+0(FP), CX
-	MOVQ R11, DX
-	SUBQ 136(AX), DX
-	ADDQ DX, 256(CX)
-
-	// Update the context
-	MOVQ ctx+16(FP), AX
-	MOVQ R11, 136(AX)
-	MOVQ 144(AX), CX
-	SUBQ CX, R10
-	MOVQ R10, 168(AX)
-
-	// Return success
-	MOVQ $0x00000000, ret+24(FP)
-	RET
-
-	// Return with match length error
-sequenceDecs_decodeSync_56_bmi2_error_match_len_ofs_mismatch:
-	MOVQ 48(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 216(CX)
-	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decodeSync_56_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
-	// Return with match offset too long error
-error_match_off_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 40(SP), CX
-	MOVQ CX, 224(AX)
-	MOVQ R11, 136(AX)
-	MOVQ $0x00000003, ret+24(FP)
-	RET
-
-	// Return with not enough literals error
-error_not_enough_literals:
-	MOVQ ctx+16(FP), AX
-	MOVQ 56(SP), CX
-	MOVQ CX, 208(AX)
-	MOVQ $0x00000004, ret+24(FP)
-	RET
-
-	// Return with overread error
-error_overread:
-	MOVQ $0x00000006, ret+24(FP)
-	RET
-
-	// Return with not enough output space error
-error_not_enough_space:
-	MOVQ ctx+16(FP), AX
-	MOVQ 56(SP), CX
-	MOVQ CX, 208(AX)
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ R11, 136(AX)
-	MOVQ $0x00000005, ret+24(FP)
-	RET
-
-// func sequenceDecs_decodeSync_safe_amd64(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
-// Requires: CMOV, SSE
-TEXT ·sequenceDecs_decodeSync_safe_amd64(SB), $96-32
-	MOVQ    br+8(FP), CX
-	MOVQ    24(CX), DX
-	MOVBQZX 40(CX), BX
-	MOVQ    (CX), AX
-	MOVQ    32(CX), SI
-	ADDQ    SI, AX
-	MOVQ    AX, (SP)
-	MOVQ    ctx+16(FP), AX
-	MOVQ    72(AX), DI
-	MOVQ    80(AX), R8
-	MOVQ    88(AX), R9
-	MOVQ    (AX), CX
-	MOVQ    CX, 8(SP)
-	MOVQ    24(AX), CX
-	MOVQ    CX, 16(SP)
-	MOVQ    48(AX), CX
-	MOVQ    CX, 24(SP)
-	MOVQ    96(AX), CX
-	MOVQ    CX, 32(SP)
-	XORQ    CX, CX
-	MOVQ    CX, 40(SP)
-	MOVQ    CX, 48(SP)
-	MOVQ    CX, 56(SP)
-	MOVQ    112(AX), R10
-	MOVQ    128(AX), CX
-	MOVQ    CX, 64(SP)
-	MOVQ    144(AX), R11
-	MOVQ    136(AX), R12
-	MOVQ    200(AX), CX
-	MOVQ    CX, 88(SP)
-	MOVQ    176(AX), CX
-	MOVQ    CX, 80(SP)
-	MOVQ    184(AX), AX
-	MOVQ    AX, 72(SP)
-	MOVQ    72(SP), AX
-	ADDQ    AX, 80(SP)
-
-	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R10, 64(SP)
-
-	// outBase += outPosition
-	ADDQ    R12, R10
-	PCALIGN $0x40
-
-sequenceDecs_decodeSync_safe_amd64_main_loop:
-	MOVQ (SP), R13
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decodeSync_safe_amd64_fill_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R13
-	MOVQ (R13), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decodeSync_safe_amd64_fill_end
-
-sequenceDecs_decodeSync_safe_amd64_fill_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decodeSync_safe_amd64_fill_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decodeSync_safe_amd64_fill_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R13), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decodeSync_safe_amd64_fill_byte_by_byte
-
-sequenceDecs_decodeSync_safe_amd64_fill_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_safe_amd64_fill_end:
-	// Update offset
-	MOVQ    R9, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 40(SP)
-
-	// Update match length
-	MOVQ    R8, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 48(SP)
-
-	// Fill bitreader to have enough for the remaining
-	CMPQ SI, $0x08
-	JL   sequenceDecs_decodeSync_safe_amd64_fill_2_byte_by_byte
-	MOVQ BX, AX
-	SHRQ $0x03, AX
-	SUBQ AX, R13
-	MOVQ (R13), DX
-	SUBQ AX, SI
-	ANDQ $0x07, BX
-	JMP  sequenceDecs_decodeSync_safe_amd64_fill_2_end
-
-sequenceDecs_decodeSync_safe_amd64_fill_2_byte_by_byte:
-	CMPQ    SI, $0x00
-	JLE     sequenceDecs_decodeSync_safe_amd64_fill_2_check_overread
-	CMPQ    BX, $0x07
-	JLE     sequenceDecs_decodeSync_safe_amd64_fill_2_end
-	SHLQ    $0x08, DX
-	SUBQ    $0x01, R13
-	SUBQ    $0x01, SI
-	SUBQ    $0x08, BX
-	MOVBQZX (R13), AX
-	ORQ     AX, DX
-	JMP     sequenceDecs_decodeSync_safe_amd64_fill_2_byte_by_byte
-
-sequenceDecs_decodeSync_safe_amd64_fill_2_check_overread:
-	CMPQ BX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_safe_amd64_fill_2_end:
-	// Update literal length
-	MOVQ    DI, AX
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	MOVBLZX AH, CX
-	SHRQ    $0x20, AX
-	ADDQ    CX, BX
-	XORQ    $0x3f, CX
-	SHRQ    CL, R14
-	ADDQ    R14, AX
-	MOVQ    AX, 56(SP)
-
-	// Fill bitreader for state updates
-	MOVQ    R13, (SP)
-	MOVQ    R9, AX
-	SHRQ    $0x08, AX
-	MOVBQZX AL, AX
-	CMPQ    32(SP), $0x00
-	JZ      sequenceDecs_decodeSync_safe_amd64_skip_update
-
-	// Update Literal Length State
-	MOVBQZX DI, R13
-	SHRL    $0x10, DI
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, DI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(DI*8), DI
-
-	// Update Match Length State
-	MOVBQZX R8, R13
-	SHRL    $0x10, R8
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R8
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(R8*8), R8
-
-	// Update Offset State
-	MOVBQZX R9, R13
-	SHRL    $0x10, R9
-	MOVQ    BX, CX
-	MOVQ    DX, R14
-	SHLQ    CL, R14
-	SHRQ    $0x01, R14
-	ADDQ    R13, BX
-	XORQ    $0x3f, R13
-	MOVQ    R13, CX
-	SHRQ    CL, R14
-	ADDQ    R14, R9
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R9*8), R9
-
-sequenceDecs_decodeSync_safe_amd64_skip_update:
-	// Adjust offset
-	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   AX, $0x01
-	JBE    sequenceDecs_decodeSync_safe_amd64_adjust_offsetB_1_or_0
-	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
-	MOVUPS X0, 152(CX)
-	JMP    sequenceDecs_decodeSync_safe_amd64_after_adjust
-
-sequenceDecs_decodeSync_safe_amd64_adjust_offsetB_1_or_0:
-	CMPQ 56(SP), $0x00000000
-	JNE  sequenceDecs_decodeSync_safe_amd64_adjust_offset_maybezero
-	INCQ R13
-	JMP  sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero
-
-sequenceDecs_decodeSync_safe_amd64_adjust_offset_maybezero:
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero
-	MOVQ  144(CX), R13
-	JMP   sequenceDecs_decodeSync_safe_amd64_after_adjust
-
-sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero:
-	MOVQ    R13, AX
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, AX
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(AX*8), R14
-	CMPQ    R13, $0x01
-	JZ      sequenceDecs_decodeSync_safe_amd64_adjust_skip
-	MOVQ    152(CX), AX
-	MOVQ    AX, 160(CX)
-
-sequenceDecs_decodeSync_safe_amd64_adjust_skip:
-	MOVQ 144(CX), AX
-	MOVQ AX, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
-
-sequenceDecs_decodeSync_safe_amd64_after_adjust:
-	MOVQ R13, 40(SP)
-
-	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok:
-	// Check if we have enough space in s.out
-	LEAQ (CX)(AX*1), R14
-	ADDQ R10, R14
-	CMPQ R14, 64(SP)
-	JA   error_not_enough_space
-
-	// Copy literals
-	TESTQ CX, CX
-	JZ    check_offset
-	MOVQ  CX, R14
-	SUBQ  $0x10, R14
-	JB    copy_1_small
-
-copy_1_loop:
-	MOVUPS (R11), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R11
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, R14
-	JAE    copy_1_loop
-	LEAQ   16(R11)(R14*1), R11
-	LEAQ   16(R10)(R14*1), R10
-	MOVUPS -16(R11), X0
-	MOVUPS X0, -16(R10)
-	JMP    copy_1_end
-
-copy_1_small:
-	CMPQ CX, $0x03
-	JE   copy_1_move_3
-	JB   copy_1_move_1or2
-	CMPQ CX, $0x08
-	JB   copy_1_move_4through7
-	JMP  copy_1_move_8through16
-
-copy_1_move_1or2:
-	MOVB (R11), R14
-	MOVB -1(R11)(CX*1), R15
-	MOVB R14, (R10)
-	MOVB R15, -1(R10)(CX*1)
-	ADDQ CX, R11
 	ADDQ CX, R10
-	JMP  copy_1_end
-
-copy_1_move_3:
-	MOVWQZX (R11), R14
-	MOVB    2(R11), R15
-	MOVW    R14, (R10)
-	MOVB    R15, 2(R10)
-	ADDQ    CX, R11
-	ADDQ    CX, R10
-	JMP     copy_1_end
-
-copy_1_move_4through7:
-	MOVL (R11), R14
-	MOVL -4(R11)(CX*1), R15
-	MOVL R14, (R10)
-	MOVL R15, -4(R10)(CX*1)
-	ADDQ CX, R11
-	ADDQ CX, R10
-	JMP  copy_1_end
-
-copy_1_move_8through16:
-	MOVQ (R11), R14
-	MOVQ -8(R11)(CX*1), R15
-	MOVQ R14, (R10)
-	MOVQ R15, -8(R10)(CX*1)
-	ADDQ CX, R11
-	ADDQ CX, R10
-
-copy_1_end:
-	ADDQ CX, R12
-
-	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
-check_offset:
-	MOVQ R12, CX
-	ADDQ 72(SP), CX
-	CMPQ R13, CX
-	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
-	JG   error_match_off_too_big
-
-	// Copy match from history
-	MOVQ R13, CX
-	SUBQ R12, CX
-	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ CX, R14
-	CMPQ AX, CX
-	JG   copy_all_from_history
-	MOVQ AX, CX
-	SUBQ $0x10, CX
-	JB   copy_4_small
-
-copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, CX
-	JAE    copy_4_loop
-	LEAQ   16(R14)(CX*1), R14
-	LEAQ   16(R10)(CX*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
-	JMP    copy_4_end
-
-copy_4_small:
-	CMPQ AX, $0x03
-	JE   copy_4_move_3
-	CMPQ AX, $0x08
-	JB   copy_4_move_4through7
-	JMP  copy_4_move_8through16
-
-copy_4_move_3:
-	MOVWQZX (R14), CX
-	MOVB    2(R14), R13
-	MOVW    CX, (R10)
-	MOVB    R13, 2(R10)
-	ADDQ    AX, R14
-	ADDQ    AX, R10
-	JMP     copy_4_end
-
-copy_4_move_4through7:
-	MOVL (R14), CX
-	MOVL -4(R14)(AX*1), R13
-	MOVL CX, (R10)
-	MOVL R13, -4(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
-	JMP  copy_4_end
-
-copy_4_move_8through16:
-	MOVQ (R14), CX
-	MOVQ -8(R14)(AX*1), R13
-	MOVQ CX, (R10)
-	MOVQ R13, -8(R10)(AX*1)
-	ADDQ AX, R14
-	ADDQ AX, R10
-
-copy_4_end:
-	ADDQ AX, R12
-	JMP  handle_loop
-	JMP loop_finished
-
-copy_all_from_history:
-	MOVQ CX, R15
-	SUBQ $0x10, R15
-	JB   copy_5_small
-
-copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, R15
-	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R10)(R15*1), R10
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R10)
-	JMP    copy_5_end
-
-copy_5_small:
-	CMPQ CX, $0x03
-	JE   copy_5_move_3
-	JB   copy_5_move_1or2
-	CMPQ CX, $0x08
-	JB   copy_5_move_4through7
-	JMP  copy_5_move_8through16
-
-copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(CX*1), BP
-	MOVB R15, (R10)
-	MOVB BP, -1(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-	JMP  copy_5_end
-
-copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R10)
-	MOVB    BP, 2(R10)
-	ADDQ    CX, R14
-	ADDQ    CX, R10
-	JMP     copy_5_end
-
-copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(CX*1), BP
-	MOVL R15, (R10)
-	MOVL BP, -4(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-	JMP  copy_5_end
-
-copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(CX*1), BP
-	MOVQ R15, (R10)
-	MOVQ BP, -8(R10)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R10
-
-copy_5_end:
-	ADDQ CX, R12
-	SUBQ CX, AX
-
-	// Copy match from the current buffer
-copy_match:
-	MOVQ R10, CX
-	SUBQ R13, CX
-
-	// ml <= mo
-	CMPQ AX, R13
-	JA   copy_overlapping_match
-
-	// Copy non-overlapping match
-	ADDQ AX, R12
-	MOVQ AX, R13
-	SUBQ $0x10, R13
+	MOVQ CX, R11
+	SUBQ $0x10, R11
 	JB   copy_2_small
 
 copy_2_loop:
-	MOVUPS (CX), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, CX
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, R13
+	MOVUPS (R12), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R12
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_2_loop
-	LEAQ   16(CX)(R13*1), CX
-	LEAQ   16(R10)(R13*1), R10
-	MOVUPS -16(CX), X0
-	MOVUPS X0, -16(R10)
+	LEAQ   16(R12)(R11*1), R12
+	LEAQ   16(R8)(R11*1), R8
+	MOVUPS -16(R12), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_2_end
 
 copy_2_small:
-	CMPQ AX, $0x03
+	CMPQ CX, $0x03
 	JE   copy_2_move_3
 	JB   copy_2_move_1or2
-	CMPQ AX, $0x08
+	CMPQ CX, $0x08
 	JB   copy_2_move_4through7
 	JMP  copy_2_move_8through16
 
 copy_2_move_1or2:
-	MOVB (CX), R13
-	MOVB -1(CX)(AX*1), R14
-	MOVB R13, (R10)
-	MOVB R14, -1(R10)(AX*1)
-	ADDQ AX, CX
-	ADDQ AX, R10
+	MOVB (R12), R11
+	MOVB -1(R12)(CX*1), R13
+	MOVB R11, (R8)
+	MOVB R13, -1(R8)(CX*1)
+	ADDQ CX, R12
+	ADDQ CX, R8
 	JMP  copy_2_end
 
 copy_2_move_3:
-	MOVWQZX (CX), R13
-	MOVB    2(CX), R14
-	MOVW    R13, (R10)
-	MOVB    R14, 2(R10)
-	ADDQ    AX, CX
-	ADDQ    AX, R10
+	MOVWQZX (R12), R11
+	MOVB    2(R12), R13
+	MOVW    R11, (R8)
+	MOVB    R13, 2(R8)
+	ADDQ    CX, R12
+	ADDQ    CX, R8
 	JMP     copy_2_end
 
 copy_2_move_4through7:
-	MOVL (CX), R13
-	MOVL -4(CX)(AX*1), R14
-	MOVL R13, (R10)
-	MOVL R14, -4(R10)(AX*1)
-	ADDQ AX, CX
-	ADDQ AX, R10
+	MOVL (R12), R11
+	MOVL -4(R12)(CX*1), R13
+	MOVL R11, (R8)
+	MOVL R13, -4(R8)(CX*1)
+	ADDQ CX, R12
+	ADDQ CX, R8
 	JMP  copy_2_end
 
 copy_2_move_8through16:
-	MOVQ (CX), R13
-	MOVQ -8(CX)(AX*1), R14
-	MOVQ R13, (R10)
-	MOVQ R14, -8(R10)(AX*1)
-	ADDQ AX, CX
-	ADDQ AX, R10
+	MOVQ (R12), R11
+	MOVQ -8(R12)(CX*1), R13
+	MOVQ R11, (R8)
+	MOVQ R13, -8(R8)(CX*1)
+	ADDQ CX, R12
+	ADDQ CX, R8
 
 copy_2_end:
 	JMP handle_loop
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADDQ AX, R12
-	CMPQ R13, $0x10
+	ADDQ CX, R10
+	CMPQ R11, $0x10
 	JB   copy_slow_3
 
 copy_3_blocks:
-	MOVUPS (CX), X0
-	MOVUPS X0, (R10)
-	ADDQ   $0x10, CX
-	ADDQ   $0x10, R10
-	SUBQ   $0x10, AX
-	CMPQ   AX, $0x10
+	MOVUPS (R12), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R12
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, CX
+	CMPQ   CX, $0x10
 	JAE    copy_3_blocks
-	TESTQ  AX, AX
+	TESTQ  CX, CX
 	JZ     handle_loop
 
 copy_slow_3:
-	MOVBQZX (CX), R13
-	MOVB    R13, (R10)
-	INCQ    CX
-	INCQ    R10
-	DECQ    AX
+	MOVBQZX (R12), R11
+	MOVB    R11, (R8)
+	INCQ    R12
+	INCQ    R8
+	DECQ    CX
 	JNZ     copy_slow_3
 
 handle_loop:
@@ -5078,28 +3498,95 @@ handle_loop:
 	JNS  sequenceDecs_decodeSync_safe_amd64_main_loop
 
 loop_finished:
+	MOVQ  (SP), CX
+	XORQ  SI, SI
+	MOVQ  DX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decodeSync_safe_amd64_finish_tail
+	MOVQ  DX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), CX
+	ANDQ  $0x07, BX
+
+sequenceDecs_decodeSync_safe_amd64_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
 	MOVQ br+8(FP), AX
-	MOVQ DX, 24(AX)
+	MOVQ CX, 24(AX)
 	MOVB BL, 40(AX)
 	MOVQ SI, 32(AX)
 
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVQ ctx+16(FP), AX
 	MOVQ s+0(FP), CX
-	MOVQ R12, DX
+	MOVQ R10, DX
 	SUBQ 136(AX), DX
 	ADDQ DX, 256(CX)
 
 	// Update the context
 	MOVQ ctx+16(FP), AX
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ 144(AX), CX
-	SUBQ CX, R11
-	MOVQ R11, 168(AX)
+	SUBQ CX, R9
+	MOVQ R9, 168(AX)
 
 	// Return success
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decodeSync_safe_amd64_fill_tail:
+	MOVQ  (SP), R11
+	MOVQ  DX, R12
+	ADDQ  $0x39, R12
+	TESTQ R12, R12
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_safe_amd64_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decodeSync_safe_amd64_refill:
+	MOVQ    BX, R11
+	SHRQ    $0x08, R11
+	MOVBQZX R11, R11
+	SUBQ    CX, DX
+	ADDQ    R11, DX
+	TESTQ   DX, DX
+	JL      sequenceDecs_decodeSync_safe_amd64_fill_2_tail
+	MOVQ    DX, R12
+	SHRQ    $0x03, R12
+	MOVQ    (AX)(R12*1), R14
+	MOVQ    DX, R12
+	ORQ     $0x38, R12
+	INCQ    R12
+
+sequenceDecs_decodeSync_safe_amd64_fill_2_end:
+	SUBQ R11, DX
+	MOVQ BX, R11
+	SHRQ $0x08, R11
+	SUBQ R11, R12
+	MOVQ R14, R15
+	MOVQ R12, CX
+	ADDQ R11, CX
+	NEGQ CX
+	SHLQ CL, R15
+	SHRQ $0x01, R15
+	MOVQ R11, CX
+	XORQ $0x3f, CX
+	SHRQ CL, R15
+	MOVQ BX, CX
+	SHRQ $0x20, CX
+	ADDQ R15, CX
+	MOVQ CX, 56(SP)
+	MOVQ R14, R11
+	JMP  sequenceDecs_decodeSync_safe_amd64_refilled
+
+sequenceDecs_decodeSync_safe_amd64_fill_2_tail:
+	MOVQ  (SP), R14
+	MOVQ  DX, R12
+	ADDQ  $0x39, R12
+	TESTQ R12, R12
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_safe_amd64_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch:
@@ -5109,20 +3596,12 @@ sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
 	MOVQ 40(SP), CX
 	MOVQ CX, 224(AX)
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000003, ret+24(FP)
 	RET
 
@@ -5146,284 +3625,235 @@ error_not_enough_space:
 	MOVQ CX, 208(AX)
 	MOVQ 48(SP), CX
 	MOVQ CX, 216(AX)
-	MOVQ R12, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000005, ret+24(FP)
 	RET
 
 // func sequenceDecs_decodeSync_safe_bmi2(s *sequenceDecs, br *bitReader, ctx *decodeSyncAsmContext) int
-// Requires: BMI, BMI2, CMOV, SSE
+// Requires: BMI2, CMOV, SSE
 TEXT ·sequenceDecs_decodeSync_safe_bmi2(SB), $96-32
-	MOVQ    br+8(FP), BX
-	MOVQ    24(BX), AX
-	MOVBQZX 40(BX), DX
-	MOVQ    (BX), CX
-	MOVQ    32(BX), BX
-	ADDQ    BX, CX
+	MOVQ br+8(FP), DX
+	MOVQ (DX), AX
+	MOVQ 24(DX), CX
+	MOVQ 8(DX), BX
+	CMPQ BX, $0x08
+	JB   sequenceDecs_decodeSync_safe_bmi2_short
+	MOVQ (AX), CX
+
+sequenceDecs_decodeSync_safe_bmi2_short:
 	MOVQ    CX, (SP)
-	MOVQ    ctx+16(FP), CX
-	MOVQ    72(CX), SI
-	MOVQ    80(CX), DI
-	MOVQ    88(CX), R8
-	MOVQ    (CX), R9
-	MOVQ    R9, 8(SP)
-	MOVQ    24(CX), R9
-	MOVQ    R9, 16(SP)
-	MOVQ    48(CX), R9
-	MOVQ    R9, 24(SP)
-	MOVQ    96(CX), R9
-	MOVQ    R9, 32(SP)
-	XORQ    R9, R9
-	MOVQ    R9, 40(SP)
-	MOVQ    R9, 48(SP)
-	MOVQ    R9, 56(SP)
-	MOVQ    112(CX), R9
-	MOVQ    128(CX), R10
-	MOVQ    R10, 64(SP)
-	MOVQ    144(CX), R10
-	MOVQ    136(CX), R11
-	MOVQ    200(CX), R12
-	MOVQ    R12, 88(SP)
-	MOVQ    176(CX), R12
-	MOVQ    R12, 80(SP)
-	MOVQ    184(CX), CX
-	MOVQ    CX, 72(SP)
-	MOVQ    72(SP), CX
-	ADDQ    CX, 80(SP)
+	MOVQ    32(DX), CX
+	MOVBQZX 40(DX), BX
+	SHLQ    $0x03, CX
+	SUBQ    BX, CX
+	ADDQ    $0x07, CX
+	MOVQ    ctx+16(FP), DI
+	MOVQ    72(DI), DX
+	MOVQ    80(DI), BX
+	MOVQ    88(DI), SI
+	MOVQ    (DI), R8
+	MOVQ    R8, 8(SP)
+	MOVQ    24(DI), R8
+	MOVQ    R8, 16(SP)
+	MOVQ    48(DI), R8
+	MOVQ    R8, 24(SP)
+	MOVQ    96(DI), R8
+	MOVQ    R8, 32(SP)
+	XORQ    R8, R8
+	MOVQ    R8, 40(SP)
+	MOVQ    R8, 48(SP)
+	MOVQ    R8, 56(SP)
+	MOVQ    112(DI), R8
+	MOVQ    128(DI), R9
+	MOVQ    R9, 64(SP)
+	MOVQ    144(DI), R9
+	MOVQ    136(DI), R10
+	MOVQ    200(DI), R11
+	MOVQ    R11, 88(SP)
+	MOVQ    176(DI), R11
+	MOVQ    R11, 80(SP)
+	MOVQ    184(DI), DI
+	MOVQ    DI, 72(SP)
+	MOVQ    72(SP), DI
+	ADDQ    DI, 80(SP)
 
 	// Calculate pointer to s.out[cap(s.out)] (a past-end pointer)
-	ADDQ R9, 64(SP)
+	ADDQ R8, 64(SP)
 
 	// outBase += outPosition
-	ADDQ    R11, R9
+	ADDQ    R10, R8
 	PCALIGN $0x40
 
 sequenceDecs_decodeSync_safe_bmi2_main_loop:
-	MOVQ (SP), R12
-
-	// Fill bitreader to have enough for the offset and match length.
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decodeSync_safe_bmi2_fill_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R12
-	MOVQ (R12), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decodeSync_safe_bmi2_fill_end
-
-sequenceDecs_decodeSync_safe_bmi2_fill_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decodeSync_safe_bmi2_fill_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decodeSync_safe_bmi2_fill_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R12
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R12), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decodeSync_safe_bmi2_fill_byte_by_byte
-
-sequenceDecs_decodeSync_safe_bmi2_fill_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
+	// Fill the bit reader
+	TESTQ CX, CX
+	JL    sequenceDecs_decodeSync_safe_bmi2_fill_tail
+	MOVQ  CX, R11
+	SHRQ  $0x03, R11
+	MOVQ  (AX)(R11*1), DI
+	MOVQ  CX, R11
+	ORQ   $0x38, R11
+	INCQ  R11
 
 sequenceDecs_decodeSync_safe_bmi2_fill_end:
 	// Update offset
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, R8, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   R8, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 40(SP)
+	MOVQ  SI, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  SI, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 40(SP)
 
 	// Update match length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, DI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   DI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 48(SP)
+	MOVQ  BX, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  BX, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 48(SP)
 
-	// Fill bitreader to have enough for the remaining
-	CMPQ BX, $0x08
-	JL   sequenceDecs_decodeSync_safe_bmi2_fill_2_byte_by_byte
-	MOVQ DX, CX
-	SHRQ $0x03, CX
-	SUBQ CX, R12
-	MOVQ (R12), AX
-	SUBQ CX, BX
-	ANDQ $0x07, DX
-	JMP  sequenceDecs_decodeSync_safe_bmi2_fill_2_end
-
-sequenceDecs_decodeSync_safe_bmi2_fill_2_byte_by_byte:
-	CMPQ    BX, $0x00
-	JLE     sequenceDecs_decodeSync_safe_bmi2_fill_2_check_overread
-	CMPQ    DX, $0x07
-	JLE     sequenceDecs_decodeSync_safe_bmi2_fill_2_end
-	SHLQ    $0x08, AX
-	SUBQ    $0x01, R12
-	SUBQ    $0x01, BX
-	SUBQ    $0x08, DX
-	MOVBQZX (R12), CX
-	ORQ     CX, AX
-	JMP     sequenceDecs_decodeSync_safe_bmi2_fill_2_byte_by_byte
-
-sequenceDecs_decodeSync_safe_bmi2_fill_2_check_overread:
-	CMPQ DX, $0x40
-	JA   error_overread
-
-sequenceDecs_decodeSync_safe_bmi2_fill_2_end:
 	// Update literal length
-	MOVQ   $0x00000808, CX
-	BEXTRQ CX, SI, R13
-	MOVQ   AX, R14
-	LEAQ   (DX)(R13*1), CX
-	ROLQ   CL, R14
-	BZHIQ  R13, R14, R14
-	MOVQ   CX, DX
-	MOVQ   SI, CX
-	SHRQ   $0x20, CX
-	ADDQ   R14, CX
-	MOVQ   CX, 56(SP)
+	MOVQ  DX, R12
+	SHRQ  $0x08, R12
+	SUBQ  R12, R11
+	SHRXQ R11, DI, R13
+	BZHIQ R12, R13, R13
+	MOVQ  DX, R12
+	SHRQ  $0x20, R12
+	ADDQ  R13, R12
+	MOVQ  R12, 56(SP)
 
-	// Fill bitreader for state updates
-	MOVQ    R12, (SP)
-	MOVQ    $0x00000808, CX
-	BEXTRQ  CX, R8, R12
+	// Add up the bits of all three
+	LEAQ    (DX)(BX*1), R12
+	ADDQ    SI, R12
+	MOVQ    R12, R13
+	SHRQ    $0x08, R13
+	MOVBQZX R13, R13
+	CMPQ    R13, $0x1e
+	JA      sequenceDecs_decodeSync_safe_bmi2_refill
+	SUBQ    R13, CX
+
+sequenceDecs_decodeSync_safe_bmi2_refilled:
+	MOVQ    SI, R13
+	SHRQ    $0x08, R13
+	MOVBQZX R13, R13
 	CMPQ    32(SP), $0x00
 	JZ      sequenceDecs_decodeSync_safe_bmi2_skip_update
-	LEAQ    (SI)(DI*1), R13
-	ADDQ    R8, R13
-	MOVBQZX R13, R13
-	LEAQ    (DX)(R13*1), CX
-	MOVQ    AX, R14
-	MOVQ    CX, DX
-	ROLQ    CL, R14
-	BZHIQ   R13, R14, R14
+	MOVBQZX R12, R12
+	SUBQ    R12, CX
+	SUBQ    R12, R11
 
 	// Update Offset State
-	BZHIQ R8, R14, CX
-	SHRXQ R8, R14, R14
-	SHRL  $0x10, R8
-	ADDQ  CX, R8
-
-	// Load ctx.ofTable
-	MOVQ 24(SP), CX
-	MOVQ (CX)(R8*8), R8
+	SHRXQ R11, DI, R12
+	BZHIQ SI, R12, R12
+	ADDQ  SI, R11
+	SHRL  $0x10, SI
+	ADDQ  R12, SI
+	MOVQ  24(SP), R12
+	MOVQ  (R12)(SI*8), SI
 
 	// Update Match Length State
-	BZHIQ DI, R14, CX
-	SHRXQ DI, R14, R14
-	SHRL  $0x10, DI
-	ADDQ  CX, DI
-
-	// Load ctx.mlTable
-	MOVQ 16(SP), CX
-	MOVQ (CX)(DI*8), DI
+	SHRXQ R11, DI, R12
+	BZHIQ BX, R12, R12
+	ADDQ  BX, R11
+	SHRL  $0x10, BX
+	ADDQ  R12, BX
+	MOVQ  16(SP), R12
+	MOVQ  (R12)(BX*8), BX
 
 	// Update Literal Length State
-	BZHIQ SI, R14, CX
-	SHRL  $0x10, SI
-	ADDQ  CX, SI
-
-	// Load ctx.llTable
-	MOVQ 8(SP), CX
-	MOVQ (CX)(SI*8), SI
+	SHRXQ R11, DI, DI
+	BZHIQ DX, DI, DI
+	ADDQ  DX, R11
+	SHRL  $0x10, DX
+	ADDQ  DI, DX
+	MOVQ  8(SP), DI
+	MOVQ  (DI)(DX*8), DX
 
 sequenceDecs_decodeSync_safe_bmi2_skip_update:
 	// Adjust offset
-	MOVQ   s+0(FP), CX
-	MOVQ   40(SP), R13
-	CMPQ   R12, $0x01
+	MOVQ   s+0(FP), DI
+	MOVQ   40(SP), R11
+	CMPQ   R13, $0x01
 	JBE    sequenceDecs_decodeSync_safe_bmi2_adjust_offsetB_1_or_0
-	MOVUPS 144(CX), X0
-	MOVQ   R13, 144(CX)
-	MOVUPS X0, 152(CX)
+	MOVUPS 144(DI), X0
+	MOVQ   R11, 144(DI)
+	MOVUPS X0, 152(DI)
 	JMP    sequenceDecs_decodeSync_safe_bmi2_after_adjust
 
 sequenceDecs_decodeSync_safe_bmi2_adjust_offsetB_1_or_0:
 	CMPQ 56(SP), $0x00000000
 	JNE  sequenceDecs_decodeSync_safe_bmi2_adjust_offset_maybezero
-	INCQ R13
+	INCQ R11
 	JMP  sequenceDecs_decodeSync_safe_bmi2_adjust_offset_nonzero
 
 sequenceDecs_decodeSync_safe_bmi2_adjust_offset_maybezero:
-	TESTQ R13, R13
+	TESTQ R11, R11
 	JNZ   sequenceDecs_decodeSync_safe_bmi2_adjust_offset_nonzero
-	MOVQ  144(CX), R13
+	MOVQ  144(DI), R11
 	JMP   sequenceDecs_decodeSync_safe_bmi2_after_adjust
 
 sequenceDecs_decodeSync_safe_bmi2_adjust_offset_nonzero:
-	MOVQ    R13, R12
-	XORQ    R14, R14
-	MOVQ    $-1, R15
-	CMPQ    R13, $0x03
-	CMOVQEQ R14, R12
-	CMOVQEQ R15, R14
-	ADDQ    144(CX)(R12*8), R14
-	CMPQ    R13, $0x01
+	MOVQ    R11, R12
+	XORQ    R13, R13
+	MOVQ    $-1, R14
+	CMPQ    R11, $0x03
+	CMOVQEQ R13, R12
+	CMOVQEQ R14, R13
+	ADDQ    144(DI)(R12*8), R13
+	TESTQ   R13, R13
+	JZ      sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch
+	CMPQ    R11, $0x01
 	JZ      sequenceDecs_decodeSync_safe_bmi2_adjust_skip
-	MOVQ    152(CX), R12
-	MOVQ    R12, 160(CX)
+	MOVQ    152(DI), R11
+	MOVQ    R11, 160(DI)
 
 sequenceDecs_decodeSync_safe_bmi2_adjust_skip:
-	MOVQ 144(CX), R12
-	MOVQ R12, 152(CX)
-	MOVQ R14, 144(CX)
-	MOVQ R14, R13
+	MOVQ 144(DI), R11
+	MOVQ R11, 152(DI)
+	MOVQ R13, 144(DI)
+	MOVQ R13, R11
 
 sequenceDecs_decodeSync_safe_bmi2_after_adjust:
-	MOVQ R13, 40(SP)
+	MOVQ R11, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_safe_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_safe_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), DI
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R13
+	SUBQ R12, 104(R13)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_safe_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
-	LEAQ (R12)(CX*1), R14
-	ADDQ R9, R14
-	CMPQ R14, 64(SP)
+	LEAQ (R12)(DI*1), R13
+	ADDQ R8, R13
+	CMPQ R13, 64(SP)
 	JA   error_not_enough_space
 
 	// Copy literals
 	TESTQ R12, R12
 	JZ    check_offset
-	MOVQ  R12, R14
-	SUBQ  $0x10, R14
+	MOVQ  R12, R13
+	SUBQ  $0x10, R13
 	JB    copy_1_small
 
 copy_1_loop:
-	MOVUPS (R10), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R10
+	MOVUPS (R9), X0
+	MOVUPS X0, (R8)
 	ADDQ   $0x10, R9
-	SUBQ   $0x10, R14
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R13
 	JAE    copy_1_loop
-	LEAQ   16(R10)(R14*1), R10
-	LEAQ   16(R9)(R14*1), R9
-	MOVUPS -16(R10), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R9)(R13*1), R9
+	LEAQ   16(R8)(R13*1), R8
+	MOVUPS -16(R9), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_1_end
 
 copy_1_small:
@@ -5435,131 +3865,131 @@ copy_1_small:
 	JMP  copy_1_move_8through16
 
 copy_1_move_1or2:
-	MOVB (R10), R14
-	MOVB -1(R10)(R12*1), R15
-	MOVB R14, (R9)
-	MOVB R15, -1(R9)(R12*1)
-	ADDQ R12, R10
+	MOVB (R9), R13
+	MOVB -1(R9)(R12*1), R14
+	MOVB R13, (R8)
+	MOVB R14, -1(R8)(R12*1)
 	ADDQ R12, R9
+	ADDQ R12, R8
 	JMP  copy_1_end
 
 copy_1_move_3:
-	MOVWQZX (R10), R14
-	MOVB    2(R10), R15
-	MOVW    R14, (R9)
-	MOVB    R15, 2(R9)
-	ADDQ    R12, R10
+	MOVWQZX (R9), R13
+	MOVB    2(R9), R14
+	MOVW    R13, (R8)
+	MOVB    R14, 2(R8)
 	ADDQ    R12, R9
+	ADDQ    R12, R8
 	JMP     copy_1_end
 
 copy_1_move_4through7:
-	MOVL (R10), R14
-	MOVL -4(R10)(R12*1), R15
-	MOVL R14, (R9)
-	MOVL R15, -4(R9)(R12*1)
-	ADDQ R12, R10
+	MOVL (R9), R13
+	MOVL -4(R9)(R12*1), R14
+	MOVL R13, (R8)
+	MOVL R14, -4(R8)(R12*1)
 	ADDQ R12, R9
+	ADDQ R12, R8
 	JMP  copy_1_end
 
 copy_1_move_8through16:
-	MOVQ (R10), R14
-	MOVQ -8(R10)(R12*1), R15
-	MOVQ R14, (R9)
-	MOVQ R15, -8(R9)(R12*1)
-	ADDQ R12, R10
+	MOVQ (R9), R13
+	MOVQ -8(R9)(R12*1), R14
+	MOVQ R13, (R8)
+	MOVQ R14, -8(R8)(R12*1)
 	ADDQ R12, R9
+	ADDQ R12, R8
 
 copy_1_end:
-	ADDQ R12, R11
+	ADDQ R12, R10
 
 	// Malformed input if seq.mo > t+len(hist) || seq.mo > s.windowSize)
 check_offset:
-	MOVQ R11, R12
+	MOVQ R10, R12
 	ADDQ 72(SP), R12
-	CMPQ R13, R12
+	CMPQ R11, R12
 	JG   error_match_off_too_big
-	CMPQ R13, 88(SP)
+	CMPQ R11, 88(SP)
 	JG   error_match_off_too_big
 
 	// Copy match from history
-	MOVQ R13, R12
-	SUBQ R11, R12
+	MOVQ R11, R12
+	SUBQ R10, R12
 	JLS  copy_match
-	MOVQ 80(SP), R14
-	SUBQ R12, R14
-	CMPQ CX, R12
+	MOVQ 80(SP), R13
+	SUBQ R12, R13
+	CMPQ DI, R12
 	JG   copy_all_from_history
-	MOVQ CX, R12
-	SUBQ $0x10, R12
+	MOVQ DI, R11
+	SUBQ $0x10, R11
 	JB   copy_4_small
 
 copy_4_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R12
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_4_loop
-	LEAQ   16(R14)(R12*1), R14
-	LEAQ   16(R9)(R12*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R11*1), R13
+	LEAQ   16(R8)(R11*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_4_end
 
 copy_4_small:
-	CMPQ CX, $0x03
+	CMPQ DI, $0x03
 	JE   copy_4_move_3
-	CMPQ CX, $0x08
+	CMPQ DI, $0x08
 	JB   copy_4_move_4through7
 	JMP  copy_4_move_8through16
 
 copy_4_move_3:
-	MOVWQZX (R14), R12
-	MOVB    2(R14), R13
-	MOVW    R12, (R9)
-	MOVB    R13, 2(R9)
-	ADDQ    CX, R14
-	ADDQ    CX, R9
+	MOVWQZX (R13), R11
+	MOVB    2(R13), R12
+	MOVW    R11, (R8)
+	MOVB    R12, 2(R8)
+	ADDQ    DI, R13
+	ADDQ    DI, R8
 	JMP     copy_4_end
 
 copy_4_move_4through7:
-	MOVL (R14), R12
-	MOVL -4(R14)(CX*1), R13
-	MOVL R12, (R9)
-	MOVL R13, -4(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVL (R13), R11
+	MOVL -4(R13)(DI*1), R12
+	MOVL R11, (R8)
+	MOVL R12, -4(R8)(DI*1)
+	ADDQ DI, R13
+	ADDQ DI, R8
 	JMP  copy_4_end
 
 copy_4_move_8through16:
-	MOVQ (R14), R12
-	MOVQ -8(R14)(CX*1), R13
-	MOVQ R12, (R9)
-	MOVQ R13, -8(R9)(CX*1)
-	ADDQ CX, R14
-	ADDQ CX, R9
+	MOVQ (R13), R11
+	MOVQ -8(R13)(DI*1), R12
+	MOVQ R11, (R8)
+	MOVQ R12, -8(R8)(DI*1)
+	ADDQ DI, R13
+	ADDQ DI, R8
 
 copy_4_end:
-	ADDQ CX, R11
+	ADDQ DI, R10
 	JMP  handle_loop
 	JMP loop_finished
 
 copy_all_from_history:
-	MOVQ R12, R15
-	SUBQ $0x10, R15
+	MOVQ R12, R14
+	SUBQ $0x10, R14
 	JB   copy_5_small
 
 copy_5_loop:
-	MOVUPS (R14), X0
-	MOVUPS X0, (R9)
-	ADDQ   $0x10, R14
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R15
+	MOVUPS (R13), X0
+	MOVUPS X0, (R8)
+	ADDQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R14
 	JAE    copy_5_loop
-	LEAQ   16(R14)(R15*1), R14
-	LEAQ   16(R9)(R15*1), R9
-	MOVUPS -16(R14), X0
-	MOVUPS X0, -16(R9)
+	LEAQ   16(R13)(R14*1), R13
+	LEAQ   16(R8)(R14*1), R8
+	MOVUPS -16(R13), X0
+	MOVUPS X0, -16(R8)
 	JMP    copy_5_end
 
 copy_5_small:
@@ -5571,141 +4001,141 @@ copy_5_small:
 	JMP  copy_5_move_8through16
 
 copy_5_move_1or2:
-	MOVB (R14), R15
-	MOVB -1(R14)(R12*1), BP
-	MOVB R15, (R9)
-	MOVB BP, -1(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVB (R13), R14
+	MOVB -1(R13)(R12*1), R15
+	MOVB R14, (R8)
+	MOVB R15, -1(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_3:
-	MOVWQZX (R14), R15
-	MOVB    2(R14), BP
-	MOVW    R15, (R9)
-	MOVB    BP, 2(R9)
-	ADDQ    R12, R14
-	ADDQ    R12, R9
+	MOVWQZX (R13), R14
+	MOVB    2(R13), R15
+	MOVW    R14, (R8)
+	MOVB    R15, 2(R8)
+	ADDQ    R12, R13
+	ADDQ    R12, R8
 	JMP     copy_5_end
 
 copy_5_move_4through7:
-	MOVL (R14), R15
-	MOVL -4(R14)(R12*1), BP
-	MOVL R15, (R9)
-	MOVL BP, -4(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVL (R13), R14
+	MOVL -4(R13)(R12*1), R15
+	MOVL R14, (R8)
+	MOVL R15, -4(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 	JMP  copy_5_end
 
 copy_5_move_8through16:
-	MOVQ (R14), R15
-	MOVQ -8(R14)(R12*1), BP
-	MOVQ R15, (R9)
-	MOVQ BP, -8(R9)(R12*1)
-	ADDQ R12, R14
-	ADDQ R12, R9
+	MOVQ (R13), R14
+	MOVQ -8(R13)(R12*1), R15
+	MOVQ R14, (R8)
+	MOVQ R15, -8(R8)(R12*1)
+	ADDQ R12, R13
+	ADDQ R12, R8
 
 copy_5_end:
-	ADDQ R12, R11
-	SUBQ R12, CX
+	ADDQ R12, R10
+	SUBQ R12, DI
 
 	// Copy match from the current buffer
 copy_match:
-	MOVQ R9, R12
-	SUBQ R13, R12
+	MOVQ R8, R12
+	SUBQ R11, R12
 
 	// ml <= mo
-	CMPQ CX, R13
+	CMPQ DI, R11
 	JA   copy_overlapping_match
 
 	// Copy non-overlapping match
-	ADDQ CX, R11
-	MOVQ CX, R13
-	SUBQ $0x10, R13
+	ADDQ DI, R10
+	MOVQ DI, R11
+	SUBQ $0x10, R11
 	JB   copy_2_small
 
 copy_2_loop:
 	MOVUPS (R12), X0
-	MOVUPS X0, (R9)
+	MOVUPS X0, (R8)
 	ADDQ   $0x10, R12
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, R13
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, R11
 	JAE    copy_2_loop
-	LEAQ   16(R12)(R13*1), R12
-	LEAQ   16(R9)(R13*1), R9
+	LEAQ   16(R12)(R11*1), R12
+	LEAQ   16(R8)(R11*1), R8
 	MOVUPS -16(R12), X0
-	MOVUPS X0, -16(R9)
+	MOVUPS X0, -16(R8)
 	JMP    copy_2_end
 
 copy_2_small:
-	CMPQ CX, $0x03
+	CMPQ DI, $0x03
 	JE   copy_2_move_3
 	JB   copy_2_move_1or2
-	CMPQ CX, $0x08
+	CMPQ DI, $0x08
 	JB   copy_2_move_4through7
 	JMP  copy_2_move_8through16
 
 copy_2_move_1or2:
-	MOVB (R12), R13
-	MOVB -1(R12)(CX*1), R14
-	MOVB R13, (R9)
-	MOVB R14, -1(R9)(CX*1)
-	ADDQ CX, R12
-	ADDQ CX, R9
+	MOVB (R12), R11
+	MOVB -1(R12)(DI*1), R13
+	MOVB R11, (R8)
+	MOVB R13, -1(R8)(DI*1)
+	ADDQ DI, R12
+	ADDQ DI, R8
 	JMP  copy_2_end
 
 copy_2_move_3:
-	MOVWQZX (R12), R13
-	MOVB    2(R12), R14
-	MOVW    R13, (R9)
-	MOVB    R14, 2(R9)
-	ADDQ    CX, R12
-	ADDQ    CX, R9
+	MOVWQZX (R12), R11
+	MOVB    2(R12), R13
+	MOVW    R11, (R8)
+	MOVB    R13, 2(R8)
+	ADDQ    DI, R12
+	ADDQ    DI, R8
 	JMP     copy_2_end
 
 copy_2_move_4through7:
-	MOVL (R12), R13
-	MOVL -4(R12)(CX*1), R14
-	MOVL R13, (R9)
-	MOVL R14, -4(R9)(CX*1)
-	ADDQ CX, R12
-	ADDQ CX, R9
+	MOVL (R12), R11
+	MOVL -4(R12)(DI*1), R13
+	MOVL R11, (R8)
+	MOVL R13, -4(R8)(DI*1)
+	ADDQ DI, R12
+	ADDQ DI, R8
 	JMP  copy_2_end
 
 copy_2_move_8through16:
-	MOVQ (R12), R13
-	MOVQ -8(R12)(CX*1), R14
-	MOVQ R13, (R9)
-	MOVQ R14, -8(R9)(CX*1)
-	ADDQ CX, R12
-	ADDQ CX, R9
+	MOVQ (R12), R11
+	MOVQ -8(R12)(DI*1), R13
+	MOVQ R11, (R8)
+	MOVQ R13, -8(R8)(DI*1)
+	ADDQ DI, R12
+	ADDQ DI, R8
 
 copy_2_end:
 	JMP handle_loop
 
 	// Copy overlapping match
 copy_overlapping_match:
-	ADDQ CX, R11
-	CMPQ R13, $0x10
+	ADDQ DI, R10
+	CMPQ R11, $0x10
 	JB   copy_slow_3
 
 copy_3_blocks:
 	MOVUPS (R12), X0
-	MOVUPS X0, (R9)
+	MOVUPS X0, (R8)
 	ADDQ   $0x10, R12
-	ADDQ   $0x10, R9
-	SUBQ   $0x10, CX
-	CMPQ   CX, $0x10
+	ADDQ   $0x10, R8
+	SUBQ   $0x10, DI
+	CMPQ   DI, $0x10
 	JAE    copy_3_blocks
-	TESTQ  CX, CX
+	TESTQ  DI, DI
 	JZ     handle_loop
 
 copy_slow_3:
-	MOVBQZX (R12), R13
-	MOVB    R13, (R9)
+	MOVBQZX (R12), R11
+	MOVB    R11, (R8)
 	INCQ    R12
-	INCQ    R9
-	DECQ    CX
+	INCQ    R8
+	DECQ    DI
 	JNZ     copy_slow_3
 
 handle_loop:
@@ -5713,28 +4143,89 @@ handle_loop:
 	JNS  sequenceDecs_decodeSync_safe_bmi2_main_loop
 
 loop_finished:
-	MOVQ br+8(FP), CX
-	MOVQ AX, 24(CX)
-	MOVB DL, 40(CX)
-	MOVQ BX, 32(CX)
+	MOVQ  (SP), DX
+	XORQ  SI, SI
+	MOVQ  CX, BX
+	TESTQ BX, BX
+	JL    sequenceDecs_decodeSync_safe_bmi2_finish_tail
+	MOVQ  CX, SI
+	SHRQ  $0x03, SI
+	MOVQ  (AX)(SI*1), DX
+	ANDQ  $0x07, BX
+
+sequenceDecs_decodeSync_safe_bmi2_finish_tail:
+	NEGQ BX
+	ADDQ $0x07, BX
+	MOVQ br+8(FP), AX
+	MOVQ DX, 24(AX)
+	MOVB BL, 40(AX)
+	MOVQ SI, 32(AX)
 
 	// s.seqSize += outPosition - ctx.outPosition
 	MOVQ ctx+16(FP), AX
 	MOVQ s+0(FP), CX
-	MOVQ R11, DX
+	MOVQ R10, DX
 	SUBQ 136(AX), DX
 	ADDQ DX, 256(CX)
 
 	// Update the context
 	MOVQ ctx+16(FP), AX
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ 144(AX), CX
-	SUBQ CX, R10
-	MOVQ R10, 168(AX)
+	SUBQ CX, R9
+	MOVQ R9, 168(AX)
 
 	// Return success
 	MOVQ $0x00000000, ret+24(FP)
 	RET
+
+	// Fewer than minBits bits are left
+sequenceDecs_decodeSync_safe_bmi2_fill_tail:
+	MOVQ  (SP), DI
+	MOVQ  CX, R11
+	ADDQ  $0x39, R11
+	TESTQ R11, R11
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_safe_bmi2_fill_end
+
+	// Fill again before the literal length
+sequenceDecs_decodeSync_safe_bmi2_refill:
+	MOVQ    DX, DI
+	SHRQ    $0x08, DI
+	MOVBQZX DI, DI
+	SUBQ    R13, CX
+	ADDQ    DI, CX
+	TESTQ   CX, CX
+	JL      sequenceDecs_decodeSync_safe_bmi2_fill_2_tail
+	MOVQ    CX, R13
+	SHRQ    $0x03, R13
+	MOVQ    (AX)(R13*1), R11
+	MOVQ    CX, R13
+	ORQ     $0x38, R13
+	INCQ    R13
+
+sequenceDecs_decodeSync_safe_bmi2_fill_2_end:
+	SUBQ  DI, CX
+	MOVQ  DX, DI
+	SHRQ  $0x08, DI
+	SUBQ  DI, R13
+	SHRXQ R13, R11, R14
+	BZHIQ DI, R14, R14
+	MOVQ  DX, DI
+	SHRQ  $0x20, DI
+	ADDQ  R14, DI
+	MOVQ  DI, 56(SP)
+	MOVQ  R11, DI
+	MOVQ  R13, R11
+	JMP   sequenceDecs_decodeSync_safe_bmi2_refilled
+
+sequenceDecs_decodeSync_safe_bmi2_fill_2_tail:
+	MOVQ  (SP), R11
+	MOVQ  CX, R13
+	ADDQ  $0x39, R13
+	TESTQ R13, R13
+	JL    error_overread
+	JMP   sequenceDecs_decodeSync_safe_bmi2_fill_2_end
 
 	// Return with match length error
 sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch:
@@ -5744,20 +4235,12 @@ sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_safe_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
 	MOVQ 40(SP), CX
 	MOVQ CX, 224(AX)
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000003, ret+24(FP)
 	RET
 
@@ -5781,6 +4264,6 @@ error_not_enough_space:
 	MOVQ CX, 208(AX)
 	MOVQ 48(SP), CX
 	MOVQ CX, 216(AX)
-	MOVQ R11, 136(AX)
+	MOVQ R10, 136(AX)
 	MOVQ $0x00000005, ret+24(FP)
 	RET

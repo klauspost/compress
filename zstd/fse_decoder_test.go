@@ -39,3 +39,15 @@ func TestReadNCountShort(t *testing.T) {
 		}
 	}
 }
+
+// readNCount only accepts counts that add up to the size of the table. If it
+// ever let through a table without any, its cells must not become states.
+func TestBuildDtableNoCounts(t *testing.T) {
+	initPredefined()
+	for i := range symbolExtX {
+		s := fseDecoder{actualTableLog: 5, symbolLen: 2}
+		if err := s.buildDtable(&symbolExtX[i]); err == nil {
+			t.Errorf("table %d: no counts accepted, first cell %#x", i, uint64(s.dt[0]))
+		}
+	}
+}

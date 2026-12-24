@@ -65,9 +65,6 @@ const noError = 0
 // error reported when mo == 0 && ml > 0
 const errorMatchLenOfsMismatch = 1
 
-// error reported when ml > maxMatchLen
-const errorMatchLenTooBig = 2
-
 // error reported when mo > available history or mo > s.windowSize
 const errorMatchOffTooBig = 3
 
@@ -165,17 +162,13 @@ func (s *sequenceDecs) decodeSyncSimple(hist []byte) (bool, error) {
 	s.seqSize = 0
 	startSize := len(s.out)
 
-	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
-	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)
+	errCode := decodeSyncAsm(s, br, &ctx, useSafe)
 	switch errCode {
 	case noError:
 		break
 
 	case errorMatchLenOfsMismatch:
 		return true, fmt.Errorf("zero matchoff and matchlen (%d) > 0", ctx.ml)
-
-	case errorMatchLenTooBig:
-		return true, fmt.Errorf("match len (%d) bigger than max allowed length", ctx.ml)
 
 	case errorMatchOffTooBig:
 		return true, fmt.Errorf("match offset (%d) bigger than current history (%d)",
@@ -254,18 +247,13 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	}
 
 	s.seqSize = 0
-	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
-	errCode := decodeAsm(s, br, &ctx, lte56bits)
+	errCode := decodeAsm(s, br, &ctx)
 	if errCode != 0 {
 		i := len(seqs) - ctx.iteration - 1
 		switch errCode {
 		case errorMatchLenOfsMismatch:
 			ml := ctx.seqs[i].ml
 			return fmt.Errorf("zero matchoff and matchlen (%d) > 0", ml)
-
-		case errorMatchLenTooBig:
-			ml := ctx.seqs[i].ml
-			return fmt.Errorf("match len (%d) bigger than max allowed length", ml)
 
 		case errorNotEnoughLiterals:
 			ll := ctx.seqs[i].ll

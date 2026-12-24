@@ -111,9 +111,8 @@ build_table_main_table:
 	AND   $0x0000ffff, R9, R1
 	LSL   $0x10, R1, R1
 	ORR   R1, R8, R8
-	MOVD  R8, (R5)(R7<<3)
 	CMP   R0, R9
-	BLE   build_table_check1_ok
+	BLO   build_table_check1_ok
 	MOVD  ctx+8(FP), R1
 	MOVD  R9, 32(R1)
 	MOVD  R0, 40(R1)
@@ -122,6 +121,7 @@ build_table_main_table:
 	RET
 
 build_table_check1_ok:
+	MOVD R8, (R5)(R7<<3)
 	ADD  $1, R7, R7
 	CMP  R0, R7
 	BLT  build_table_main_table
