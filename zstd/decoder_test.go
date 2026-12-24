@@ -4356,6 +4356,9 @@ func TestDecodeFramesConcurrently(t *testing.T) {
 		{name: "reserved descriptor bit", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 1 << 3}, want: ErrReservedFrameHeaderBit},
 		{name: "oversized RLE block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeRLE, 200<<10))},
 		{name: "one-byte compressed block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeCompressed, 1))},
+		{name: "single-segment oversized compressed block", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01, 0x1d, 0x00, 0x00}, want: ErrCompressedSizeTooBig},
+		{name: "single-segment oversized raw block", sent: join([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01}, blockHeader(blockTypeRaw, 2)), want: ErrWindowSizeExceeded},
+		{name: "single-segment oversized RLE block", sent: join([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01}, blockHeader(blockTypeRLE, 2)), want: ErrWindowSizeExceeded},
 	} {
 		pr, pw := io.Pipe()
 		go pw.Write(join(small, tc.sent))
