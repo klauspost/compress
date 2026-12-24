@@ -1,0 +1,3 @@
+/.lake/
+# check/check.py generates this from the assembly.
+Code.lean
