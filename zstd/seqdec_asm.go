@@ -162,8 +162,7 @@ func (s *sequenceDecs) decodeSyncSimple(hist []byte) (bool, error) {
 	s.seqSize = 0
 	startSize := len(s.out)
 
-	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
-	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)
+	errCode := decodeSyncAsm(s, br, &ctx, useSafe)
 	switch errCode {
 	case noError:
 		break
@@ -248,8 +247,7 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 	}
 
 	s.seqSize = 0
-	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
-	errCode := decodeAsm(s, br, &ctx, lte56bits)
+	errCode := decodeAsm(s, br, &ctx)
 	if errCode != 0 {
 		i := len(seqs) - ctx.iteration - 1
 		switch errCode {
