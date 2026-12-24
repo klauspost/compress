@@ -58,8 +58,8 @@ func TestMatchLen(t *testing.T) {
 		// of src, so reading too far gives a longer match.
 		e := fastBase{maxMatchOff: maxCompressedBlockSize}
 		src := slices.Concat(y, x, y[len(x):])[:len(y)+len(x)]
-		if m := e.matchlen(len(y), 0, src); m != l {
-			t.Error("fastBase.matchlen: expected", l, "got", m)
+		if m := e.matchEnd(int32(len(y)), 0, src) - int32(len(y)); int(m) != l {
+			t.Error("fastBase.matchEnd: expected", l, "got", m)
 		}
 	}
 

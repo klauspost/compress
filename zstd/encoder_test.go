@@ -3625,3 +3625,110 @@ func TestEncoderShortWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockEncGenCodes(t *testing.T) {
+	initPredefined()
+	checkHists := func(prefix string, seqs []seq, encs [3]*fseEncoder) {
+		t.Helper()
+		var want [3][256]uint32
+		var wantMax [3]uint8
+		var wantCnt [3]int
+		for _, s := range seqs {
+			for i, c := range [3]uint8{llCode(s.litLen), ofCode(s.offset), mlCode(s.matchLen)} {
+				want[i][c]++
+				wantMax[i] = max(wantMax[i], c)
+				wantCnt[i] = max(wantCnt[i], int(want[i][c]))
+			}
+		}
+		for i, enc := range encs {
+			if enc.symbolLen != uint16(wantMax[i])+1 || enc.maxCount != wantCnt[i] {
+				t.Fatalf("%s[%d]: (symbolLen,maxCount) = (%d,%d), want (%d,%d)",
+					prefix, i, enc.symbolLen, enc.maxCount, uint16(wantMax[i])+1, wantCnt[i])
+			}
+			for s, got := range enc.count {
+				if got != want[i][s] {
+					t.Fatalf("%s[%d]: count[%d] = %d, want %d", prefix, i, s, got, want[i][s])
+				}
+			}
+		}
+	}
+
+	var blk blockEnc
+	blk.init()
+	blk.split = newBlockSplit()
+
+	// Ordered sequentially (no t.Run) so single_zero exercises reuse after max_symbols.
+	cases := []struct {
+		name    string
+		seqs    []seq
+		wantEst int
+	}{
+		{"max_symbols", []seq{{litLen: (1 << 17) - 1, matchLen: (1 << 17) - 1, offset: (1 << 31) - 1}}, 13},
+		{"single_zero", []seq{{litLen: 0, matchLen: 0, offset: 1}}, 6},
+		{"mixed_sparse_repeated", []seq{
+			{litLen: 1000, matchLen: 1 << 16, offset: 1 << 10}, {litLen: 1, matchLen: 3, offset: 4},
+			{litLen: 1, matchLen: 3, offset: 4}, {litLen: 1, matchLen: 3, offset: 4},
+		}, 17},
+	}
+	genEncs := [3]*fseEncoder{blk.coders.llEnc, blk.coders.ofEnc, blk.coders.mlEnc}
+	estEncs := [3]*fseEncoder{&blk.split.ll, &blk.split.of, &blk.split.ml}
+	for _, tc := range cases {
+		blk.sequences = append(blk.sequences[:0], tc.seqs...)
+		blk.genCodes()
+		for i, s := range blk.sequences {
+			if s.llCode != llCode(s.litLen) || s.ofCode != ofCode(s.offset) || s.mlCode != mlCode(s.matchLen) {
+				t.Fatalf("%s seq[%d] codes = (%d,%d,%d), want (%d,%d,%d)",
+					tc.name, i, s.llCode, s.ofCode, s.mlCode, llCode(s.litLen), ofCode(s.offset), mlCode(s.matchLen))
+			}
+		}
+		checkHists(tc.name, tc.seqs, genEncs)
+		gotEst := blk.estSeqs(blk.sequences)
+		checkHists(tc.name+"/estSeqs", tc.seqs, estEncs)
+		if gotEst != tc.wantEst {
+			t.Fatalf("%s/estSeqs: got %d, want %d", tc.name, gotEst, tc.wantEst)
+		}
+		if tc.name == "max_symbols" && (blk.coders.llEnc.symbolLen != maxLiteralLengthSymbol+1 ||
+			blk.coders.ofEnc.symbolLen != maxOffsetBits+1 || blk.coders.mlEnc.symbolLen != maxMatchLengthSymbol+1) {
+			t.Fatal("max_symbols did not reach max symbol bounds")
+		}
+	}
+
+	// Empty sequences after a populated block must leave histograms untouched.
+	blk.sequences = blk.sequences[:0]
+	blk.genCodes()
+	checkHists("empty_noop", cases[len(cases)-1].seqs, genEncs)
+}
+
+func TestEncoderCloseCRCAllocs(t *testing.T) {
+	if isRaceTest {
+		t.Skip("alloc counts are unreliable under -race")
+	}
+	// Exceed 64 KiB blockSize so Close writes the streaming CRC; closeJobs CRC correctness is covered by TestConcurrentBlocks_CRCCorrectness/Reset.
+	data := bytes.Repeat([]byte("zstd streaming crc allocation check "), (80<<10)/36+1)[:80<<10]
+	measure := func(crc bool) float64 {
+		enc, err := NewWriter(io.Discard, WithWindowSize(64<<10), WithEncoderConcurrency(1), WithEncoderCRC(crc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := func() {
+			t.Helper()
+			if _, err := enc.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := enc.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run()
+		if enc.state.fullFrameWritten {
+			t.Fatal("expected multi-block stream to write CRC in Close")
+		}
+		return testing.AllocsPerRun(20, func() {
+			enc.Reset(io.Discard)
+			run()
+		})
+	}
+	if withCRC, noCRC := measure(true), measure(false); withCRC > noCRC {
+		t.Fatalf("CRC Close allocated extra objects: withCRC=%.1f, noCRC=%.1f", withCRC, noCRC)
+	}
+}
