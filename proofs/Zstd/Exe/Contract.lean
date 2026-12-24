@@ -43,9 +43,10 @@ structure Pre (v : Asm.Arch) (z : Slack) (P : Addr) (mem : Mem) : Prop where
 
 structure Post (v : Asm.Arch) (P : Addr) (mem mem' : Mem) : Prop where
   result : match g.result mem with
-    /- True. The output is what the format says, as far as `ctx.outPosition` says. The literals from `ctx.litPosition` on are left, for Go to copy. -/
+    /- True. The output is what the format says, as far as `ctx.outPosition` says. The literals from `ctx.litPosition` on are left, for Go to copy, which slices
+    them there. -/
     | some (l, o) => mem' (P + 8) = 1 ∧ num mem' g.ctx 24 = g.cnt ∧ o = bytes mem g.his g.hlen ++ bytes mem' g.out (num mem' g.ctx 104) ∧
-        l = (bytes mem g.lit g.llen).drop (num mem' g.ctx 112)
+        l = (bytes mem g.lit g.llen).drop (num mem' g.ctx 112) ∧ num mem' g.ctx 112 ≤ g.llen
     /- False, and `ctx.seqIndex` is the number of a sequence, which Go puts in its error. -/
     | none => mem' (P + 8) = 0 ∧ num mem' g.ctx 24 < g.cnt
   /-- Nothing else changes: only `seqIndex`, `outPosition` and `litPosition` in `ctx`; the output, behind the bytes that were there; the frame; and the result. -/

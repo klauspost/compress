@@ -45,8 +45,8 @@ structure Decoded (mem mem' : Mem) (l : List Seq) (x : State) (l' o : List Byte)
   /-- The output is what the format says, as far as `ctx.outPosition` says. -/
   pos : num mem' g.ctx 136 = g.pos + (l.map fun e => e.ll + e.ml).sum
   out : o = bytes mem g.his g.hlen ++ bytes mem' g.out (num mem' g.ctx 136)
-  /-- The literals from `ctx.litPosition` on are left, `ctx.litRemain` of them. -/
-  lits : l' = (bytes mem g.lit g.llen).drop (num mem' g.ctx 168) ∧ num mem' g.ctx 104 = x.lits
+  /-- The literals from `ctx.litPosition` on are left, `ctx.litRemain` of them. Go slices them there. -/
+  lits : l' = (bytes mem g.lit g.llen).drop (num mem' g.ctx 168) ∧ num mem' g.ctx 168 ≤ g.llen ∧ num mem' g.ctx 104 = x.lits
   /-- `s.seqSize` grows by what the sequences make. -/
   size : num mem' g.s 256 = (num mem g.s 256 + (l.map fun e => e.ll + e.ml).sum) % 2 ^ 64
 

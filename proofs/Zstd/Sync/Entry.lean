@@ -45,7 +45,7 @@ theorem entry_ok (G : Fx W H) (B : Beg W M T0 S0) (KT : Ks W M (fls k) sz lim) (
       s'.get (rl .sync v) = W.base .k8 → s'.get (rh .sync v) = H → s'.get (rz .sync v) = W.base .k9 + H → s'.get (rw' .sync v) = win → s'.get (eo v) = W.base .k7 + W.len .k7 →
       Run (code v k) W Q (code v k .main_loop) s' := fun s' Y hz m e1 e2 e3 e4 e5 e6 e7 =>
     loop_ok G B KT hN hwin n T0 (W.base .k8) L x s' c r w l0 o hn Y hz
-      ⟨⟨e1, e2, e3, e4, e5, e6, e7, by rw [m]; exact cp, by rw [m]; exact ⟨c12, fun _ _ => rfl⟩, fun k _ _ _ => m k⟩, hx, hp, ll, by simp, Nat.le_refl _, p2, lit, hw, hr, hr', hc,
+      ⟨⟨e1, e2, e3, e4, e5, e6, e7, by rw [m]; exact cp, by rw [m]; exact ⟨c12, fun _ _ => rfl⟩, fun k _ _ _ => m k⟩, hx, hp, ll, by simp, by omega, Nat.le_refl _, p2, lit, hw, hr, hr', hc,
         by rw [m]; exact V, ol, Nat.le_refl _, t1, fun _ _ => by rw [m]⟩ go
   clear go lit cp B
   cases v <;>

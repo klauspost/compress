@@ -10,16 +10,17 @@ variable {W : World} {M : K → Nat → Asm.Byte} {Q : St → Prop} {s : St} {a 
 
 theorem loop_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) (pl : le (M .k0) (W.base .k0 + 80) 8 = W.base .k4) {T0 : Nat} {l0 : List Asm.Byte}  :
     ∀ n i T p l o s, Lp W M a cnt H win i T p s → i + (n + 1) = cnt → Can W M z H i (n + 1) T p l → Is (view (M .k3) (W.base .k3) H (s.mem .k2) (W.base .k2)) o → o.length = H + T →
-      l = l0.drop (p - W.base .k4) → T0 ≤ T → (∀ j, j < T0 → s.mem .k2 (W.base .k2 + j) = M .k2 (W.base .k2 + j)) →
+      l = l0.drop (p - W.base .k4) ∧ p - W.base .k4 ≤ l0.length → T0 ≤ T → (∀ j, j < T0 → s.mem .k2 (W.base .k2 + j) = M .k2 (W.base .k2 + j)) →
       (∀ u, Res W M cnt H T0 l0 (exec win (sqs W M i (n + 1)) l o) u → Q u) → Run (code a z) W Q (code a z .main_loop) s := by
   have h1 := G.hi .k1; have h2 := G.hi .k2; have h4 := G.hi .k4; have l1 := G.l1
   intro n
   induction n with
   | zero =>
-    intro i T p l o s I hi C V hl el hT old go
+    intro i T p l o s I hi C V hl ⟨el, pl0⟩ hT old go
+    have ln : l.length = l0.length - (p - W.base .k4) := by rw [el, List.length_drop]
     have c5 := C.o; have c4 := C.p2; have c2 := C.nl
     rw [sqs_succ, nb_cons] at c5; rw [sqs_succ, nl_cons] at c2
-    refine step_ok G hw I hi C V hl (fun e s' f1 f2 f3 m0 o' => ?_) fun l' o' e s' T' p' I' C' V' hl' ⟨k, k1, k2⟩ hT' o2 => ⟨fun h => absurd rfl h, fun _ => ?_⟩
+    refine step_ok G hw I hi C V hl (fun e s' f1 f2 f3 m0 o' => ?_) fun l' o' e s' T' p' I' C' V' hl' ⟨k, k1, k2, k3⟩ hT' o2 => ⟨fun h => absurd rfl h, fun _ => ?_⟩
     · rw [bad_eq]
       refine fin_ok G (by decide) (by omega) (by omega) f1 f2 f3 m0 pl (by have := C.p1; omega) (by omega) fun u g1 g2 g3 g4 _ _ => go u ?_
       rw [e]; exact ⟨g3, fun j hj => by rw [g2, o' j (by omega)]; exact old j hj, g1, by omega⟩
@@ -27,17 +28,18 @@ theorem loop_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) (pl : le (M .k
       have := C'.o; have := C'.p2; have := C'.p1
       refine fin_ok G (by decide) (by omega) (by omega) I'.dx I'.T I'.p (I'.m _ (by decide)) pl C'.p1 (by omega) fun u g1 g2 g3 g4 g5 g6 => go u ?_
       rw [e, show sqs W M (i + 1) 0 = [] from rfl]
-      refine ⟨g3, fun j hj => by rw [g2, o2 j (by omega)]; exact old j hj, g1, by omega, T', p' - W.base .k4, g5, g6, hl', by rw [g2]; exact V', ?_, by omega⟩
+      refine ⟨g3, fun j hj => by rw [g2, o2 j (by omega)]; exact old j hj, g1, by omega, T', p' - W.base .k4, g5, g6, hl', by rw [g2]; exact V', ⟨?_, by have := C.p1; omega⟩, by omega⟩
       rw [k1, el, List.drop_drop]; congr 1; have := C.p1; omega
   | succ n ih =>
-    intro i T p l o s I hi C V hl el hT old go
+    intro i T p l o s I hi C V hl ⟨el, pl0⟩ hT old go
+    have ln : l.length = l0.length - (p - W.base .k4) := by rw [el, List.length_drop]
     have c5 := C.o; have c4 := C.p2; have c2 := C.nl
     rw [sqs_succ, nb_cons] at c5; rw [sqs_succ, nl_cons] at c2
-    refine step_ok G hw I hi C V hl (fun e s' f1 f2 f3 m0 o' => ?_) fun l' o' e s' T' p' I' C' V' hl' ⟨k, k1, k2⟩ hT' o2 => ⟨fun _ => ?_, fun h => by omega⟩
+    refine step_ok G hw I hi C V hl (fun e s' f1 f2 f3 m0 o' => ?_) fun l' o' e s' T' p' I' C' V' hl' ⟨k, k1, k2, k3⟩ hT' o2 => ⟨fun _ => ?_, fun h => by omega⟩
     · rw [bad_eq]
       refine fin_ok G (by decide) (by omega) (by omega) f1 f2 f3 m0 pl (by have := C.p1; omega) (by omega) fun u g1 g2 g3 g4 _ _ => go u ?_
       rw [e]; exact ⟨g3, fun j hj => by rw [g2, o' j (by omega)]; exact old j hj, g1, by omega⟩
-    · refine ih (i + 1) T' p' l' o' s' I' (by omega) C' V' hl' ?_ (by omega) (fun j hj => by rw [o2 j (by omega)]; exact old j hj) (by rw [← e]; exact go)
+    · refine ih (i + 1) T' p' l' o' s' I' (by omega) C' V' hl' ⟨?_, by have := C.p1; omega⟩ (by omega) (fun j hj => by rw [o2 j (by omega)]; exact old j hj) (by rw [← e]; exact go)
       rw [k1, el, List.drop_drop]; congr 1; have := C.p1; omega
 
 /-- What the argument leads to in memory. -/
@@ -96,7 +98,7 @@ theorem entry_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) {T : Nat} (C 
     have fin : ∀ u : St, u.rt = 1 → (∀ k, u.mem k = s'.mem k) → Q u := by
       refine fun u r mu => go u ?_
       subst hc
-      refine ⟨fun i _ => by rw [mu, m], fun i _ => by rw [mu, m], r, by rw [mu, m]; exact e3, T, 0, by rw [mu, m]; exact e8, by rw [mu, m]; exact e9, hl, by rw [mu, m]; exact V, rfl, by omega⟩
+      refine ⟨fun i _ => by rw [mu, m], fun i _ => by rw [mu, m], r, by rw [mu, m]; exact e3, T, 0, by rw [mu, m]; exact e8, by rw [mu, m]; exact e9, hl, by rw [mu, m]; exact V, ⟨rfl, Nat.zero_le _⟩, by omega⟩
     rw [show code a z .empty_seqs = match a with | .amd64 => [.i (.retb (.i 1)), .ret] | .arm64 => [.i (.mov .t2 (.i 1)), .i (.retb (.r .t2)), .ret] by cases a <;> cases z <;> rfl]
     clear go
     cases a
@@ -111,7 +113,7 @@ theorem entry_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) {T : Nat} (C 
       intro t I mt
       refine I.hint G (by decide) (by omega) fun t' b e => hints_ok G (by omega) (fun t2 I2 m2 => ?_) 7 0 t' rfl (I.same b) (e.trans mt)
       obtain ⟨n, rfl⟩ : ∃ n, cnt = n + 1 := ⟨cnt - 1, by omega⟩
-      exact loop_ok G hw e7 n 0 T _ l0 o t2 I2 (by omega) K (by rw [m2]; exact V) hl (by simp) (Nat.le_refl _) (fun _ _ => by rw [m2]) go
+      exact loop_ok G hw e7 n 0 T _ l0 o t2 I2 (by omega) K (by rw [m2]; exact V) hl ⟨by simp, by simp⟩ (Nat.le_refl _) (fun _ _ => by rw [m2]) go
     have m0 := m .k0
     clear go empty
     rw [off_eq]

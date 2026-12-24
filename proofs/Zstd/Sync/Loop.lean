@@ -32,7 +32,7 @@ def Res (W : World) (M : K → Nat → Asm.Byte) (z : Slack) (H T0 win S0 N : Na
   | some (qs, x) => match exec win qs l o with
     | none => Err u
     | some (l', o') => if T + total qs + z.n ≤ W.len .k7 then
-        ∃ c r P, Fin W N c r T0 S0 (T + total qs) P x.lits x.r u ∧ (r ≤ 64 ∧ (r < 64 ∨ c = 0)) ∧ x.p = 8 * c + 64 - r ∧ l' = l0.drop P ∧ o'.length = H + (T + total qs) ∧
+        ∃ c r P, Fin W N c r T0 S0 (T + total qs) P x.lits x.r u ∧ (r ≤ 64 ∧ (r < 64 ∨ c = 0)) ∧ x.p = 8 * c + 64 - r ∧ (l' = l0.drop P ∧ P ≤ l0.length) ∧ o'.length = H + (T + total qs) ∧
           Is (view (M .k9) (W.base .k9) H (u.mem .k7) (W.base .k7)) o'
       else u.rt = 5
 
@@ -80,6 +80,7 @@ structure Lp (W : World) (M : K → Nat → Asm.Byte) (v : V) (k : Kind) (sz lim
   hp : x.r1 < 9223372036854775808 ∧ x.r2 < 9223372036854775808 ∧ x.r3 < 9223372036854775808
   ll : l.length = L
   ld : l = l0.drop (p - W.base .k8)
+  pl : p - W.base .k8 + L = l0.length
   p1 : W.base .k8 ≤ p
   p2 : p + L + (slk k).n ≤ W.base .k8 + W.len .k8
   lit : ∀ j, j < L → l.getD j 0 = M .k8 (p + j)
@@ -102,7 +103,7 @@ theorem step_ok (G : Fx W H) (KT : Ks W M (fls k) sz lim) (hN : N = le (M .k6) (
     (next : ∀ T' p' L' c' r' w' x' l' o' s', Rdy W M .sync v N n w' c' r' s' → s'.get (uz .sync v) = W.base .k6 + c' → Lp W M v k sz lim H T0 win N n T' p' L' c' r' w' x' l0 l' o' s' →
       T' + (slk k).n ≤ W.len .k7 → r' < 64 ∨ c' = 0 → (∀ u, Res W M (slk k) H T0 win S0 N l0 (left W M N n c' r' L' w' x') T' l' o' u → Q u) → Run (code v k) W Q (code v k .handle_loop) s') :
     Run (code v k) W Q (code v k .main_loop) s := by
-  obtain ⟨B, hx, hp, hl, ld, p1, p2, lit, hw, hr, hr', hc, V, len, t0, t1, old⟩ := I
+  obtain ⟨B, hx, hp, hl, ld, pl, p1, p2, lit, hw, hr, hr', hc, V, len, t0, t1, old⟩ := I
   have h7 := G.hi .k7; have h8 := G.hi .k8; have h9 := G.hi .k9; have l9 := G.l9
   have none' : ∀ u, left W M N (n + 1) c r L w x = none → Fr W M T0 u → Err u → Q u := fun u e f E => go u (by rw [e]; exact ⟨f, .inl E⟩)
   have ne := @one_eq (tab W M) N (n == 0) (at' w x L (8 * c + 64 - r))
@@ -190,7 +191,7 @@ theorem step_ok (G : Fx W H) (KT : Ks W M (fls k) sz lim) (hN : N = le (M .k6) (
     have ex : ¬ (l.length < ll ∨ off = 0 ∨ win < off ∨ o.length + ll < off) := by omega
     have dl : (l.drop ll).length = l.length - ll := List.length_drop
     refine next (T + (ll + ml)) (p + ll) (L - ll) c1 r1 w1 x1 (l.drop ll) (Seq.copy off ml (o ++ l.take ll)) s5 (Y4.out b' fun j h => b.m _ (by revert j; decide))
-      ((b.r _ (by cases v <;> decide)).trans z4) ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, o1, ol.2, by omega, ?_, by omega, by omega, fun j hj => ?_, hw1, ?_, by omega, hc1, ?_, ?_, by omega, by omega,
+      ((b.r _ (by cases v <;> decide)).trans z4) ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, o1, ol.2, by omega, ?_, by omega, by omega, by omega, fun j hj => ?_, hw1, ?_, by omega, hc1, ?_, ?_, by omega, by omega,
         fun i hi => (f4 i (by omega)).trans (old i hi)⟩ (by omega) (by omega) fun u R => go u (.next ex (by exact R))
     · exact f0.trans (by show W.base .k7 + _ = _; omega)
     · exact f1.trans (by omega)
@@ -228,7 +229,7 @@ theorem loop_ok (G : Fx W H) (C : Beg W M T0 S0) (KT : Ks W M (fls k) sz lim) (h
     by_cases r64 : r' ≤ 64
     · rw [ite_eq_left r64]
       simp only [Seq.all, exec, total, List.map_nil, List.sum_nil, Nat.add_zero, ite_eq_left room]
-      exact ⟨c', r', _, F, ⟨r64, r3⟩, rfl, I'.ld, I'.ol, by rw [e, m2]; exact I'.V⟩
+      exact ⟨c', r', _, F, ⟨r64, r3⟩, rfl, ⟨I'.ld, by have := I'.pl; omega⟩, I'.ol, by rw [e, m2]; exact I'.V⟩
     · rw [ite_eq_right r64]
       have c0 := I'.r1
       exact .inr ⟨F.rt, by rw [F.cur]; omega, by rw [F.bits]; omega⟩

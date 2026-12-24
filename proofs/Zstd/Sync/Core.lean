@@ -102,12 +102,13 @@ theorem Pre.post (h : Pre g v k P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem
           rw [ite_eq_left rm]
           obtain ⟨c, b, p, F, b64, xp, e1, e2, e3⟩ := f
           have oT : num mem' g.ctx 136 = g.pos + (l.map fun e => e.ll + e.ml).sum := (w2 136 rfl).trans F.T
-          refine ⟨ret.trans F.rt, Src.left_of r X rfl rfl rfl rfl F.toBack b64 xp, oT, ?_, ⟨?_, ?_⟩, ?_⟩
+          refine ⟨ret.trans F.rt, Src.left_of r X rfl rfl rfl rfl F.toBack b64 xp, oT, ?_, ⟨?_, ?_, ?_⟩, ?_⟩
           · rw [oT]
             refine is_eq e3 e2 (fun j hj => ?_) fun j hj => ?_
             · simp only [view]; rw [ite_eq_left hj, ← flat_at mem]; congr 1; show g.his.toNat + j = _; bv_omega
             · rw [view_at]; exact (r.byte X .k7 (a := g.out) rfl (show j < g.room by omega)).symm
-          · rw [e1]; exact congrArg (List.drop · _) ((w2 168 rfl).trans F.P).symm
+          · rw [e1.1]; exact congrArg (List.drop · _) ((w2 168 rfl).trans F.P).symm
+          · rw [w2 168 rfl, show _ = p from F.P]; have := e1.2; rwa [bytes_len] at this
           · exact (w2 104 rfl).trans F.L
           · refine ((w0 256 rfl).trans F.S).trans ?_
             rw [Nat.add_sub_cancel_left]

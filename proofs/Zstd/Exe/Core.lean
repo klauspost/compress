@@ -83,7 +83,7 @@ theorem Pre.post (h : Pre g v z P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem
     rw [q] at f2
     obtain ⟨e1, e2, T, p, e3, e4, e5, e6, e7, e8⟩ := f2
     have e8 : T ≤ g.room := e8
-    refine ⟨ret 1 (by decide) e1, (w 24 (by decide)).trans e2, ?_, by rw [w 112 (by decide), show le (u.mem .k0) (g.ctx.toNat + 112) 8 = p from e4]; exact e7⟩
+    refine ⟨ret 1 (by decide) e1, (w 24 (by decide)).trans e2, ?_, by rw [w 112 (by decide), show le (u.mem .k0) (g.ctx.toNat + 112) 8 = p from e4]; rw [bytes_len] at e7; exact e7⟩
     rw [w 104 (by decide), show le (u.mem .k0) (g.ctx.toNat + 104) 8 = T from e3]
     refine is_eq e6 e5 (fun j hj => ?_) fun j hj => ?_
     · simp only [view]; rw [ite_eq_left hj, ← flat_at mem]; congr 1; show g.his.toNat + j = _; bv_omega

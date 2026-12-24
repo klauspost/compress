@@ -80,7 +80,8 @@ class Amd64:
         u=sorted({r for b in B.values() for k,r in b if k=='i'})
         d=[t for _,t in s.dis(assemble(s.gas,s.objdump,'.intel_syntax noprefix\n'+''.join(x+'\n' for x in u))) if t]; assert len(d)==len(u),(len(d),len(u))
         s.X=dict(zip(u,map(s.clean,d)))
-    def nop(s,a): c=s.clean(s.M[a]) if a in s.M else ''; return bool(re.match(r'nop|cs nopw|data16',c)) or c=='xchg %ax,%ax'
+    # data16 is a prefix, also of instructions that do something.
+    def nop(s,a): return bool(re.fullmatch(r'(data16 )*(nop|(cs )?nop[wl] \S+|xchg %ax,%ax)',s.clean(s.M.get(a,''))))
     pad=lambda s,a:False
     def seq(s,a,W,what):
         for w in W:

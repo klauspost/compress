@@ -33,7 +33,7 @@ structure Res (W : World) (M : K → Nat → Asm.Byte) (cnt H T0 : Nat) (l0 : Li
   res : match y with
     | none => u.rt = 0 ∧ le (u.mem .k0) (W.base .k0 + 24) 8 < cnt
     | some (l, o) => u.rt = 1 ∧ le (u.mem .k0) (W.base .k0 + 24) 8 = cnt ∧ ∃ T P, le (u.mem .k0) (W.base .k0 + 104) 8 = T ∧ le (u.mem .k0) (W.base .k0 + 112) 8 = P ∧
-        o.length = H + T ∧ Is (view (M .k3) (W.base .k3) H (u.mem .k2) (W.base .k2)) o ∧ l = l0.drop P ∧ T ≤ W.len .k2
+        o.length = H + T ∧ Is (view (M .k3) (W.base .k3) H (u.mem .k2) (W.base .k2)) o ∧ (l = l0.drop P ∧ P ≤ l0.length) ∧ T ≤ W.len .k2
 
 variable {W : World} {M : K → Nat → Asm.Byte} {Q : St → Prop} {s : St} {a : Arch} {z : Slack} {cnt H win : Nat}
 
@@ -112,7 +112,7 @@ theorem step_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) {i T p n : Nat
     (bad : exec win (sqs W M i (n + 1)) l o = none → ∀ s', s'.get .dx = i → s'.get .di = T + (sq W M i).ll → s'.get .si = p + (sq W M i).ll → s'.mem .k0 = M .k0 →
       (∀ j, j < T → s'.mem .k2 (W.base .k2 + j) = s.mem .k2 (W.base .k2 + j)) → Run (code a z) W Q (code a z .error_match_off_too_big) s')
     (go : ∀ l' o', exec win (sqs W M i (n + 1)) l o = exec win (sqs W M (i + 1) n) l' o' → ∀ s' T' p', Lp W M a cnt H win (i + 1) T' p' s' → Can W M z H (i + 1) n T' p' l' →
-      Is (view (M .k3) (W.base .k3) H (s'.mem .k2) (W.base .k2)) o' → o'.length = H + T' → (∃ k, l' = l.drop k ∧ p' = p + k) → T ≤ T' →
+      Is (view (M .k3) (W.base .k3) H (s'.mem .k2) (W.base .k2)) o' → o'.length = H + T' → (∃ k, l' = l.drop k ∧ p' = p + k ∧ k ≤ l.length) → T ≤ T' →
       (∀ j, j < T → s'.mem .k2 (W.base .k2 + j) = s.mem .k2 (W.base .k2 + j)) →
       (n ≠ 0 → Run (code a z) W Q (code a z .main_loop) s') ∧ (n = 0 → Run (code a z) W Q (code a z .loop_finished) s')) :
     Run (code a z) W Q (code a z .main_loop) s := by
@@ -172,7 +172,7 @@ theorem step_ok (G : Fx W cnt H) (hw : win < 9223372036854775808) {i T p n : Nat
     have key : ∀ s', Lp W M a cnt H win (i + 1) (T + ll + ml) (p + ll) s' → s'.mem .k2 = s2.mem .k2 → _ := fun s' I' e =>
       go _ _ ex s' (T + ll + ml) (p + ll) I' ⟨fun j h h' => c1 j (by omega) (by omega), by rw [dl]; omega, by omega, by rw [dl]; omega, by omega, fun j hj => by
         rw [List.getD_eq_getElem?_getD, List.getElem?_drop, ← List.getD_eq_getElem?_getD, c6 _ (by omega)]; congr 1; omega⟩
-        (by rw [e]; exact old o l V hl (by omega) fun j hj => c6 j (by omega)) (by rw [copy_len, List.length_append, List.length_take]; omega) ⟨ll, rfl, rfl⟩ (by omega)
+        (by rw [e]; exact old o l V hl (by omega) fun j hj => c6 j (by omega)) (by rw [copy_len, List.length_append, List.length_take]; omega) ⟨ll, rfl, rfl, by omega⟩ (by omega)
         (fun j hj => by rw [e]; exact pre j hj)
     show Run (code a z) W Q (code a z .handle_loop) s2
     rw [nxt_eq]
