@@ -17,7 +17,7 @@ MODULE='github.com/klauspost/compress/'
 def die(*a): print('FAIL:',*a); sys.exit(1)
 
 # Git names a commit by a hash of its files, so this fixes what the models say.
-VG='42a92ed0118a0099d7dc3d3e533e9edfc73100bf'
+VG='5dc5451069df4f38adb965d7b678796b816e373a'
 def git(*a): return subprocess.run(['git','-C','.lake/verified-garbage',*a],check=True,capture_output=True,text=True).stdout.strip()
 def have():
     try: return git('rev-parse','--show-prefix','HEAD').split()==[VG] and not git('status','--porcelain')

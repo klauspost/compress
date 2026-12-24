@@ -43,7 +43,8 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   code for a length, in Go's tables would not break a proof.
 - What the instructions do: the models of x86-64 and arm64 in
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names. The
-  instructions that they lack are ours, in each `Vg.lean`. So are the rules for jumps, at the top of `Zstd/Link.lean`.
+  instructions that they lack are ours, in each `Vg.lean`: prefetches, and reads of a Go variable (xxhash's `primes`). So are the rules for jumps, at the
+  top of `Zstd/Link.lean`.
 - That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
   systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
   what it should be, but no proof covers it.

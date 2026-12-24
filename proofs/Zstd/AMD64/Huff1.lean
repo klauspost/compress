@@ -5,11 +5,11 @@ namespace Zstd.AMD64
 open Zstd.Huff Zstd.Huff1 Zstd.Asm
 
 /-- The code of `decompress1x_…main_loop_bmi2` or `…_amd64` in the instructions of the architecture, which check/check.py compares with what Go links. -/
-def huff1 (bmi2 : Bool) (z : Z) : Lab → List (Vn VI VC Lab) := vcode lay (Huff1.code (if bmi2 then .bmi2 else .amd64) z)
+def huff1 (bmi2 : Bool) (z : Z) : Lab → List (Vn VI VG.X86_64.Cond Lab) := vcode lay (Huff1.code (if bmi2 then .bmi2 else .amd64) z)
 /-- Called as `Pre` says, and allowed to touch only `rd` and `wr`, a loop returns without a fault, `Post` holds, and the stack pointer is as it was. -/
 theorem decompress1x_vg {g : Given} {z : Z} (bmi2 : Bool) {P : VG.Addr} {v : VG.X86_64.State} (h : Pre g z P v.mem) (rd : v.rd = g.rd P) (wr : v.wr = g.wr)
     (sp : (v.gpr .rsp).toNat + 8 = P.toNat) :
-    VRun vexec veval (huff1 bmi2 z) (fun t => Post g z v.mem t.mem ∧ t.gpr .rsp = v.gpr .rsp) (huff1 bmi2 z .entry) v := by
+    VRun vexec VG.X86_64.eval (huff1 bmi2 z) (fun t => Post g z v.mem t.mem ∧ t.gpr .rsp = v.gpr .rsp) (huff1 bmi2 z .entry) v := by
   have p8 : 8 ≤ P.toNat := by omega
   have X := h.fixed p8
   rw [← rd, ← wr] at X

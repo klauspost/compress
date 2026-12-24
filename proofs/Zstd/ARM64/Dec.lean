@@ -5,11 +5,11 @@ namespace Zstd.ARM64
 open Zstd.Huff Zstd.Dec Zstd.Asm
 
 /-- The code of `sequenceDecs_decode_…` in the instructions of the architecture, which check/check.py compares with what Go links. -/
-def dec (z : Fills) : Lab → List (Vn VI VC Lab) := vcode (Dec.lay .arm64) (Dec.code .arm64 z)
+def dec (z : Fills) : Lab → List (Vn VI VG.AArch64.Cond Lab) := vcode (Dec.lay .arm64) (Dec.code .arm64 z)
 /-- Called as `Pre` says, and allowed to touch only `rd` and `wr`, a decoder returns without a fault, `Post` holds, and the registers in `Kept` are as they were. -/
 theorem decode_vg {g : Dec.Given} (z : Fills) {P : VG.Addr} {v : VG.AArch64.State} (h : Dec.Pre g .arm64 z P v.mem) (rd : v.rd = g.rd P) (wr : v.wr = g.wr .arm64 P)
     (sp : v.sp.toNat + 72 = P.toNat) :
-    VRun vexec veval (dec z) (fun t => Dec.Post g .arm64 P v.mem t.mem ∧ Kept v t) (dec z .entry) v := by
+    VRun vexec VG.AArch64.eval (dec z) (fun t => Dec.Post g .arm64 P v.mem t.mem ∧ Kept v t) (dec z .entry) v := by
   have p8 : (Dec.lay .arm64).sp ≤ P.toNat := by show 72 ≤ _; omega
   have X := h.fixed p8
   rw [← rd, ← wr] at X

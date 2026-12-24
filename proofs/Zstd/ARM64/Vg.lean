@@ -11,29 +11,10 @@ open VG.AArch64 hiding Cond
 /-- Verified Garbage's instructions, and the ones it lacks. Each is written as GNU as has it. -/
 inductive VI
   | vg (i : Instr)
-  /-- `eor xd, xn, #imm`: EOR (immediate), 64-bit, of the bitmask that the fields encode, as for AND. -/
-  | eorImm (d n : Reg) (bitN immr imms : Nat)
-  /-- `ldrsh xt, [xn, xm, lsl #1]`: LDRSH (register), 64-bit. "Load register signed halfword (register) calculates an address from a base
-  register value and an offset register value, loads a halfword from memory, sign-extends it, and writes it to a register." -/
-  | ldrshR (t n m : Reg)
-  /-- `ldrsh xt, [xn, #o]`: LDRSH (immediate), 64-bit, unsigned offset, which is a multiple of 2, below 8192. "Load register signed halfword
-  (immediate) loads a halfword from memory, sign-extends it to 32 bits or 64 bits, and writes the result to a register. The address that is used
-  for the load is calculated from a base register and an immediate offset." -/
-  | ldrshU (t n : Reg) (o : Nat)
   /-- `prfm pldl1keep, [xn, #o]`: PRFM (immediate), an offset that is a multiple of 8, below 32768. "Prefetch memory (immediate) signals the memory
   system that data memory accesses from a specified address are likely to occur in the near future." It changes no register and no memory, and an
   address that cannot be read is no fault. -/
   | prfm (n : Reg) (o : Nat)
-  /-- `strb wt, [sp, #o]`: STRB (immediate), unsigned offset, below 4096, from the stack pointer. "Store register byte (immediate) stores the least
-  significant byte of a 32-bit register to memory." It faults if the stack pointer is no multiple of 16. As in Verified Garbage's model, we take it to be one, as
-  the calling convention says. -/
-  | strbSp (t : Reg) (o : Nat)
-  /-- `ldp xt1, xt2, [xn], #o`: LDP, 64-bit, post-index: the load of Verified Garbage's `ldp` at `n`, then `n := n + o`. The three registers differ. -/
-  | ldpPost (t1 t2 n : Reg) (o : Nat)
-  /-- `ldp xt1, xt2, [sp, #o]`: Verified Garbage's `ldp` from the stack pointer, which is a multiple of 16, as for `strbSp`. -/
-  | ldpSp (t1 t2 : Reg) (o : Nat)
-  /-- `csel xd, xn, xzr, c`: CSEL with the zero register as the second source. -/
-  | cselz (d n : Reg) (c : CondCode)
   /-- `adrp x27, a; add x27, x27, :lo12:a`, where `a` is `o` bytes into the variable `name`, whose address is `State.syms name`, as for Verified Garbage's
   `adrSym`; and `adrp x27, a; ldr xt, [x27, :lo12:a]`, which leaves the first address of a's page of 4096 bytes in `x27`. -/
   | adrSym (name : String) (o : Nat) | ldrSym (t : Reg) (name : String) (o : Nat)
@@ -41,25 +22,9 @@ inductive VI
 abbrev tmp : Reg := .x27
 def vexec : VI → State → Option State
   | .vg i, s => exec i s
-  | .eorImm d n b r i, s => if decodeBitMaskValid b r i then some (s.write .x d (s.read .x n ^^^ decodeBitMask b r i)) else none
-  | .ldrshR t n m, s => (s.load (addrR s .h n m true) 2).map fun a => s.write .x t (a.signExtend 64)
-  | .ldrshU t n o, s => if o % 2 = 0 ∧ o < 8192 then (s.load (s.gpr n + BitVec.ofNat 64 o) 2).map fun a => s.write .x t (a.signExtend 64) else none
-  | .strbSp t o, s => if o < 4096 then s.store (s.sp + BitVec.ofNat 64 o) 1 ((s.read .x t).setWidth 8) else none
-  | .ldpPost t1 t2 n o, s => if t1 ≠ t2 ∧ t1 ≠ n ∧ t2 ≠ n ∧ o % 8 = 0 ∧ o ≤ 504 then
-      (s.load (s.gpr n) 8).bind fun a => (s.load (s.gpr n + 8) 8).map fun b => ((s.write .x t1 (a.setWidth 64)).write .x t2 (b.setWidth 64)).write .x n (s.gpr n + BitVec.ofNat 64 o)
-    else none
-  | .ldpSp t1 t2 o, s => if t1 ≠ t2 ∧ o % 8 = 0 ∧ o ≤ 504 then
-      (s.load (s.sp + BitVec.ofNat 64 o) 8).bind fun a => (s.load (s.sp + BitVec.ofNat 64 o + 8) 8).map fun b => (s.write .x t1 (a.setWidth 64)).write .x t2 (b.setWidth 64)
-    else none
-  | .cselz d n c, s => some (s.write .x d (if c.holds s then s.read .x n else 0))
   | .adrSym x o, s => some (s.write .x tmp (s.syms x + BitVec.ofNat 64 o))
   | .ldrSym t x o, s => (s.load (s.syms x + BitVec.ofNat 64 o) 8).map fun a => (s.write .x tmp ((s.syms x + BitVec.ofNat 64 o) &&& ~~~4095)).write .x t (a.setWidth 64)
   | .prfm _ o, s => if o % 8 = 0 ∧ o < 32768 then some s else none
-
-/-- Verified Garbage's conditions of branches, and two that it lacks: `b.mi` and `b.pl`, as its `CondCode` has them. -/
-inductive VC | vg (c : AArch64.Cond) | mi | pl
-def veval : VC → State → Option Bool
-  | .vg c, s => eval c s | .mi, s => some (CondCode.holds s .mi) | .pl, s => some (CondCode.holds s .pl)
 
 /-- `f8` to `f11` are slots, `v0` and `v1` vector registers, and `bp` is only amd64's. -/
 def reg : R → Option Reg
@@ -117,11 +82,11 @@ def cond : Asm.Cond → Option CondCode
   | .e => some .eq | .ne => some .ne | .b => some .lo | .ae => some .hs | .a => some .hi | .be => some .ls
   | .lt => some .lt | .ge => some .ge | .gt => some .gt | .le => some .le | .s => some .mi | .ns => some .pl | .bit0 .. | .nz _ => none
 /-- The conditions of branches. -/
-def ctrans : Asm.Cond → Option VC
-  | .bit0 r k => do if k < 64 then some (.vg (.bitClear (← reg r) k)) else none
-  | .nz r => do some (.vg (.nonzero .x (← reg r)))
-  | .e => some (.vg .eq) | .ne => some (.vg .ne) | .b => some (.vg .lo) | .ae => some (.vg .hs) | .a => some (.vg .hi) | .be => some (.vg .ls)
-  | .lt => some (.vg .lt) | .ge => some (.vg .ge) | .gt => some (.vg .gt) | .le => some (.vg .le) | .s => some .mi | .ns => some .pl
+def ctrans : Asm.Cond → Option AArch64.Cond
+  | .bit0 r k => do if k < 64 then some (.bitClear (← reg r) k) else none
+  | .nz r => do some (.nonzero .x (← reg r))
+  | .e => some .eq | .ne => some .ne | .b => some .lo | .ae => some .hs | .a => some .hi | .be => some .ls
+  | .lt => some .lt | .ge => some .ge | .gt => some .gt | .le => some .le | .s => some .mi | .ns => some .pl
 
 /-- What the instruction is, in a function whose arguments are where `L` says. -/
 def trans (L : Lay) : I → Option VI
@@ -135,7 +100,7 @@ def trans (L : Lay) : I → Option VI
   | .prefetch a => do match ← acc 8 a with | .u o => some (.prfm (← reg a.b) o) | _ => none
   | .ldp d e a => do match ← acc 16 a with | .u o => if o ≤ 1008 ∧ d ≠ e then some (.vg (.ldpq (← vreg d) (← vreg e) (← reg a.b) o)) else none | _ => none
   | .stp a d e => do match ← acc 16 a with | .u o => if o ≤ 1008 then some (.vg (.stpq (← vreg d) (← vreg e) (← reg a.b) o)) else none | _ => none
-  | .retb (.r n) => do if L.res = 1 ∧ L.sp + 8 * L.args < 4096 then some (.strbSp (← reg n) (L.sp + 8 * L.args)) else none
+  | .retb (.r n) => do if L.res = 1 ∧ L.sp + 8 * L.args < 4096 then some (.vg (.strbSp (← reg n) (L.sp + 8 * L.args))) else none
   | .mov d (.i n) => do const (← reg d) n
   | .add d n (.r m) => do some (.vg (.add .x (← reg d) (← reg n) (← reg m)))
   | .add d n (.i k) => do if k < 4096 then some (.vg (.addImm .x (← reg d) (← reg n) k)) else none
@@ -147,7 +112,7 @@ def trans (L : Lay) : I → Option VI
   | .or d n (.r m) => do some (.vg (.logic .orr .x (← reg d) (← reg n) (← reg m)))
   | .or d n (.i k) => do if mask k then some (.vg (.orrImm (← reg d) (← reg n) 1 (rot k) (top k))) else none
   | .xor d n (.r m) => do some (.vg (.logic .eor .x (← reg d) (← reg n) (← reg m)))
-  | .xor d n (.i k) => do if mask k then some (.eorImm (← reg d) (← reg n) 1 (rot k) (top k)) else none
+  | .xor d n (.i k) => do if mask k then some (.vg (.eorImm (← reg d) (← reg n) 1 (rot k) (top k))) else none
   | .shl d n k => do if k < 64 then some (.vg (.lsl .x (← reg d) (← reg n) k)) else none
   | .shr d n k => do if k < 64 then some (.vg (.lsr .x (← reg d) (← reg n) k)) else none
   | .shlv d n m => do some (.vg (.shiftv .lsl .x (← reg d) (← reg n) (← reg m)))
@@ -159,17 +124,17 @@ def trans (L : Lay) : I → Option VI
   | .shr32 d n k => do if k < 32 then some (.vg (.lsr .w (← reg d) (← reg n) k)) else none
   | .bic d n m => do some (.vg (.bic .x (← reg d) (← reg n) (← reg m)))
   | .csel c d n m => do some (.vg (.cselc .x (← reg d) (← reg n) (← reg m) (← cond c)))
-  | .selz c d n => do some (.cselz (← reg d) (← reg n) (← cond c))
+  | .selz c d n => do some (.vg (.cselz (← reg d) (← reg n) (← cond c)))
   | .rol d n k => do if 1 ≤ k ∧ k < 64 then some (.vg (.ror .x (← reg d) (← reg n) (64 - k))) else none
   | .xrol d n m k => do if 1 ≤ k ∧ k < 64 then some (.vg (.logicRor .eor .x (← reg d) (← reg n) (← reg m) (64 - k))) else none
   | .xshr d n m k => do if k < 64 then some (.vg (.logicShift .eor .lsr .x (← reg d) (← reg n) (← reg m) k)) else none
   | .madd d n m a => do some (.vg (.madd .x (← reg d) (← reg n) (← reg m) (← reg a)))
   | .ldp8 d e a => do match ← acc 8 a with | .u o => if o ≤ 504 ∧ d ≠ e then some (.vg (.ldp (← reg d) (← reg e) (← reg a.b) o)) else none | _ => none
   | .stp8 a d e => do match ← acc 8 a with | .u o => if o ≤ 504 then some (.vg (.stp (← reg d) (← reg e) (← reg a.b) o)) else none | _ => none
-  | .ldpp d e _ b => do if d ≠ e ∧ d ≠ b ∧ e ≠ b then some (.ldpPost (← reg d) (← reg e) (← reg b) 16) else none
+  | .ldpp d e _ b => do if d ≠ e ∧ d ≠ b ∧ e ≠ b then some (.vg (.ldpPost (← reg d) (← reg e) (← reg b) 16)) else none
   | .ldi w d _ b => do if d ≠ b then some (.vg (.ldrPost (← msize w) (← reg d) (← reg b) w)) else none
   | .glob d o => do some (.ldrSym (← reg d) (← L.glob) o)
-  | .argp d e i => do if d ≠ e ∧ i + 1 < L.args ∧ L.sp + 8 * i ≤ 504 then some (.ldpSp (← reg d) (← reg e) (L.sp + 8 * i)) else none
+  | .argp d e i => do if d ≠ e ∧ i + 1 < L.args ∧ L.sp + 8 * i ≤ 504 then some (.vg (.ldpSp (← reg d) (← reg e) (L.sp + 8 * i))) else none
   | .clz d n => do some (.vg (.clz .x (← reg d) (← reg n)))
   | .cmp a (.r b) => do some (.vg (.cmp (← reg a) (← reg b)))
   | .cmp a (.i k) => do if k < 4096 then some (.vg (.cmpImm (← reg a) k)) else none
@@ -178,7 +143,7 @@ def trans (L : Lay) : I → Option VI
   | .st 16 a n => do stV (← vreg n) (← reg a.b) (← acc 16 a)
   | .ld w d a => do ldI w (← reg d) (← reg a.b) (← acc w a)
   | .st w a n => do stI w (← reg n) (← reg a.b) (← acc w a)
-  | .ldsw d a => do match ← acc 2 a with | .r m 1 => some (.ldrshR (← reg d) (← reg a.b) m) | .u o => some (.ldrshU (← reg d) (← reg a.b) o) | _ => none
+  | .ldsw d a => do match ← acc 2 a with | .r m 1 => some (.vg (.ldrshR (← reg d) (← reg a.b) m)) | .u o => some (.vg (.ldrsh (← reg d) (← reg a.b) o)) | _ => none
   | .arg d i => do if i < L.args then some (.vg (.ldrSp (← reg d) (L.sp + 8 * i))) else none
   | .ret (.r n) => do if L.res = 8 then some (.vg (.strSp (← reg n) (L.sp + 8 * L.args))) else none
   | _ => none
@@ -194,5 +159,5 @@ def multi (L : Lay) : I → Option (List VI)
   | .globp d e o => do if d ≠ e then some [.adrSym (← L.glob) o, .vg (.ldp (← reg d) (← reg e) tmp 0)] else none
   | i => (trans L i).map ([·])
 /-- A listing in Verified Garbage's instructions. -/
-def vcode {Lab : Type} (L : Lay) (code : Lab → List (Ln Lab)) (l : Lab) : List (Vn VI VC Lab) := trs (multi L) ctrans (code l)
+def vcode {Lab : Type} (L : Lay) (code : Lab → List (Ln Lab)) (l : Lab) : List (Vn VI AArch64.Cond Lab) := trs (multi L) ctrans (code l)
 end Zstd.ARM64

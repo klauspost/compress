@@ -5,11 +5,11 @@ namespace Zstd.AMD64
 open Zstd.Huff Zstd.Dec Zstd.Asm
 
 /-- The code of `sequenceDecs_decode_…` in the instructions of the architecture, which check/check.py compares with what Go links. -/
-def dec (bmi2 : Bool) (z : Fills) : Lab → List (Vn VI VC Lab) := vcode (Dec.lay (kind bmi2)) (Dec.code (kind bmi2) z)
+def dec (bmi2 : Bool) (z : Fills) : Lab → List (Vn VI VG.X86_64.Cond Lab) := vcode (Dec.lay (kind bmi2)) (Dec.code (kind bmi2) z)
 /-- Called as `Pre` says, and allowed to touch only `rd` and `wr`, a decoder returns without a fault, `Post` holds, and the stack pointer is as it was. -/
 theorem decode_vg {g : Dec.Given} (bmi2 : Bool) (z : Fills) {P : VG.Addr} {v : VG.X86_64.State} (h : Dec.Pre g (kind bmi2) z P v.mem) (rd : v.rd = g.rd P)
     (wr : v.wr = g.wr (kind bmi2) P) (sp : (v.gpr .rsp).toNat + 56 = P.toNat) :
-    VRun vexec veval (dec bmi2 z) (fun t => Dec.Post g (kind bmi2) P v.mem t.mem ∧ t.gpr .rsp = v.gpr .rsp) (dec bmi2 z .entry) v := by
+    VRun vexec VG.X86_64.eval (dec bmi2 z) (fun t => Dec.Post g (kind bmi2) P v.mem t.mem ∧ t.gpr .rsp = v.gpr .rsp) (dec bmi2 z .entry) v := by
   have e : (Dec.lay (kind bmi2)).sp = 56 := by cases bmi2 <;> rfl
   have p8 : (Dec.lay (kind bmi2)).sp ≤ P.toNat := by omega
   have X := h.fixed p8

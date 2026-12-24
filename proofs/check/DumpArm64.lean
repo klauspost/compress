@@ -14,26 +14,19 @@ variable {L : Type} [Repr L]
 def name (l : L) : String := ((reprStr l).splitOn ".").getLast!
 def words : VI → Option (List Nat)
   | .vg i => i.encode
-  | .eorImm d n b r i => some [0xD2000000 + b * 2 ^ 22 + r * 2 ^ 16 + i * 2 ^ 10 + n.index * 2 ^ 5 + d.index]
-  | .ldrshR t n m => some [0x78A07800 + m.index * 2 ^ 16 + n.index * 2 ^ 5 + t.index]
-  | .ldrshU t n o => some [0x79800000 + o / 2 * 2 ^ 10 + n.index * 2 ^ 5 + t.index]
   | .prfm n o => some [0xF9800000 + o / 8 * 2 ^ 10 + n.index * 2 ^ 5]
-  | .strbSp t o => some [0x390003E0 + o * 2 ^ 10 + t.index]
-  | .ldpPost t u n o => some [0xA8C00000 + o / 8 * 2 ^ 15 + u.index * 2 ^ 10 + n.index * 2 ^ 5 + t.index]
-  | .ldpSp t u o => some [0xA94003E0 + o / 8 * 2 ^ 15 + u.index * 2 ^ 10 + t.index]
-  | .cselz d n c => some [0x9A9F0000 + Enc.cond c * 2 ^ 12 + n.index * 2 ^ 5 + d.index]
   | .adrSym .. | .ldrSym .. => none
 /-- Verified Garbage encodes no branches. -/
-def cc : VC → String
-  | .vg (.bitClear r k) => s!"tbz:{r.index}:{k}" | .vg (.nonzero .x r) => s!"cbnz:{r.index}"
-  | .vg .eq => n .eq | .vg .ne => n .ne | .vg .hs => n .hs | .vg .lo => n .lo | .vg .hi => n .hi | .vg .ls => n .ls
-  | .vg .ge => n .ge | .vg .lt => n .lt | .vg .gt => n .gt | .vg .le => n .le | .mi => n .mi | .pl => n .pl | _ => "BAD"
+def cc : VG.AArch64.Cond → String
+  | .bitClear r k => s!"tbz:{r.index}:{k}" | .nonzero .x r => s!"cbnz:{r.index}"
+  | .eq => n .eq | .ne => n .ne | .hs => n .hs | .lo => n .lo | .hi => n .hi | .ls => n .ls
+  | .ge => n .ge | .lt => n .lt | .gt => n .gt | .le => n .le | .mi => n .mi | .pl => n .pl | _ => "BAD"
 where n (c : CondCode) : String := s!"{Enc.cond c}"
-def line : Vn VI VC L → String
+def line : Vn VI VG.AArch64.Cond L → String
   | .i (.adrSym x o) => s!"g {x} {o}" | .i (.ldrSym t x o) => s!"g {x} {o} {t.index}"
   | .i x => match words x with | some ws => "i " ++ " ".intercalate (ws.map toString) | none => "BAD"
   | .jcc c l => s!"jcc {cc c} {name l}" | .jmp l => s!"jmp {name l}" | .ret => "ret"
-def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit :=
+def dump (f : String) (all : List L) (code : L → List (Vn VI VG.AArch64.Cond L)) : IO Unit :=
   IO.print (s!"== {f}\n" ++ String.join (all.map fun l => s!"L {name l}\n" ++ String.join ((code l).map (line · ++ "\n"))))
 #eval dump "zstd.buildDtable_asm" Zstd.Fse.Lab.all fse
 #eval dump "huff0.decompress1x_main_loop_arm64" Zstd.Huff1.Lab.all (huff1 .n5)

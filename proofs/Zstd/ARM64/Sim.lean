@@ -219,21 +219,21 @@ theorem csim (h : Rel W L P v0 v s) {k : Asm.Cond} {c b} (e : holds s k = some b
   · obtain ⟨z, e, rfl⟩ := e; simp [CondCode.holds, h.sf _ e]
 
 /-- The same of a branch, which can also have a condition on a register. -/
-theorem bsim (h : Rel W L P v0 v s) {k : Asm.Cond} {c b} (e : holds s k = some b) (t : ctrans k = some c) : veval c v = some b := by
+theorem bsim (h : Rel W L P v0 v s) {k : Asm.Cond} {c b} (e : holds s k = some b) (t : ctrans k = some c) : eval c v = some b := by
   unfold ctrans at t; split at t
   · next r i =>
     split at t
     · next i64 =>
       untr ⟨q, hq, rfl⟩
       simp only [holds, Option.some.injEq] at e; subst e
-      simp only [veval, eval, i64, ite_true, Option.some.injEq]
+      simp only [eval, i64, ite_true, Option.some.injEq]
       rw [rx, ← h.g hq, BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, ← decide_not]
       exact decide_eq_decide.mpr (by omega)
     · cases t
   · next r =>
     untr ⟨q, hq, rfl⟩
     simp only [holds, Option.some.injEq] at e; subst e
-    simp only [veval, eval, Option.some.injEq]; rw [rx, ← h.g hq, bne, Bool.beq_eq_decide_eq, ← decide_not]
+    simp only [eval, Option.some.injEq]; rw [rx, ← h.g hq, bne, Bool.beq_eq_decide_eq, ← decide_not]
     exact decide_eq_decide.mpr (not_congr ⟨fun e => by rw [e]; rfl, fun e => BitVec.eq_of_toNat_eq e⟩)
   all_goals cases t; exact congrArg some (csim h e rfl)
 
@@ -438,7 +438,7 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
       have ne : q ≠ p := fun e => c.1 ((reg_inj hq hp).mp e)
       obtain ⟨p1, r1⟩ := h.mr.get X' (i := i) (by omega) (a := v.sp + BitVec.ofNat 64 (L.sp + 8 * i)) (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
       obtain ⟨p2, r2⟩ := h.mr.get X' (i := i + 1) c.2.1 (a := v.sp + BitVec.ofNat 64 (L.sp + 8 * i) + 8) (by bv_omega)
-      refine ⟨_, by simp only [vexec, ne, ne_eq, not_false_eq_true, show (L.sp + 8 * i) % 8 = 0 ∧ L.sp + 8 * i ≤ 504 from ⟨by omega, c.2.2⟩, and_self, State.load, p1, p2, ite_true, Option.bind_some, Option.map_some]; rfl,
+      refine ⟨_, by simp only [vexec, exec, ne, ne_eq, not_false_eq_true, show (L.sp + 8 * i) % 8 = 0 ∧ L.sp + 8 * i ≤ 504 from ⟨by omega, c.2.2⟩, and_self, State.load, p1, p2, ite_true, Option.bind_some, Option.map_some]; rfl,
         (h.set (z := .x) hq ?_).set (z := .x) hp ?_⟩
       · rw [BitVec.toNat_setWidth, r1]; exact Nat.mod_eq_of_lt (r1 ▸ BitVec.isLt _)
       · rw [BitVec.toNat_setWidth, r2]; exact Nat.mod_eq_of_lt (r2 ▸ BitVec.isLt _)
@@ -469,7 +469,7 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
       have n2 : q ≠ p := fun e => c.2.1 ((reg_inj hq hp).mp e)
       have n3 : r ≠ p := fun e => c.2.2 ((reg_inj hr hp).mp e)
       obtain ⟨p1, r1, p2, r2⟩ := pair8 X' h (h.g hp) o
-      refine ⟨_, by simp only [vexec, n1, n2, n3, ne_eq, not_false_eq_true, and_self, ite_true, State.load, p1, p2, Option.bind_some, Option.map_some, show 16 % 8 = 0 ∧ 16 ≤ 504 by decide]; rfl,
+      refine ⟨_, by simp only [vexec, exec, n1, n2, n3, ne_eq, not_false_eq_true, and_self, ite_true, State.load, p1, p2, Option.bind_some, Option.map_some, show 16 % 8 = 0 ∧ 16 ≤ 504 by decide]; rfl,
         ((h.set (z := .x) hq ?_).set (z := .x) hr ?_).set (z := .x) hp ?_⟩
       · rw [BitVec.toNat_setWidth, r1]; exact Nat.mod_eq_of_lt (le_lt8 ..)
       · rw [BitVec.toNat_setWidth, r2]; exact Nat.mod_eq_of_lt (le_lt8 ..)
@@ -724,7 +724,7 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
       nm t; obtain ⟨q, hq, p, hp, rfl⟩ := t
       obtain ⟨pr, r⟩ := h.mr.ld X' (acc_eq h hp hc).1 o (by decide)
       simp only [Acc.at] at pr r
-      refine ⟨_, by simp only [vexec, addrR, MemSize.log, State.load, pr, ite_true, Option.map_some]; rfl, h.set (z := .x) hq ?_⟩
+      refine ⟨_, by simp only [vexec, exec, addrR, MemSize.log, State.load, pr, ite_true, Option.map_some]; rfl, h.set (z := .x) hq ?_⟩
       exact (sx16_link _).trans (congrArg sx16 r)
     · next k =>
       nm t; obtain ⟨q, hq, p, hp, rfl⟩ := t
@@ -732,7 +732,7 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
       have hu := hu.1 k rfl
       obtain ⟨pr, r⟩ := h.mr.ld X' ha o (by decide)
       simp only [Acc.at] at pr r
-      refine ⟨_, by simp only [vexec, show k % 2 = 0 ∧ k < 8192 by omega, and_self, State.load, pr, ite_true, Option.map_some]; rfl, h.set (z := .x) hq ?_⟩
+      refine ⟨_, by simp only [vexec, exec, addr, show k % 2 = 0 ∧ k < 4096 * 2 by omega, and_self, State.load, pr, ite_true, Option.bind_some, Option.map_some]; rfl, h.set (z := .x) hq ?_⟩
       exact (sx16_link _).trans (congrArg sx16 r)
     · cases t
   | st w a n =>
@@ -813,7 +813,7 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
       have ho : L.sp + 8 * L.args < 4096 := hr.2
       obtain ⟨p, r⟩ := h.mr.ret X' hr.1 (by decide) (a := v.sp + BitVec.ofNat 64 (L.sp + 8 * L.args)) (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega) ((v.gpr q).setWidth 8)
       rw [BitVec.toNat_setWidth, h.g hq] at r
-      refine ⟨_, by simp only [vexec, ho, State.store, p, ite_true]; rfl, ?_⟩
+      refine ⟨_, by simp only [vexec, exec, ho, State.store, p, ite_true]; rfl, ?_⟩
       simp only [rx]
       exact h.setrt r
 
@@ -953,7 +953,7 @@ theorem run_vg {Lab : Type} {code : Lab → List (Ln Lab)} (all : Whole (multi L
     (args : ∀ i, i < L.args → (v.mem.read (BitVec.ofNat 64 (P + 8 * i)) 8).toNat = W.arg i)
     (r : ∀ s : St, s.mem = (fun _ => flat v.mem) → Run code W Q (code l) s)
     (gl : ∀ x, L.glob = some x → (v.syms x).toNat = W.base .k9 := by intro x h; cases h) :
-    VRun vexec veval (vcode L code) (fun t => ∃ u, Q u ∧ (∃ sl, MRel W L P v.mem t.mem u.mem u.rt sl) ∧ Kept v t) (vcode L code l) v := by
+    VRun vexec eval (vcode L code) (fun t => ∃ u, Q u ∧ (∃ sl, MRel W L P v.mem t.mem u.mem u.rt sl) ∧ Kept v t) (vcode L code l) v := by
   have h : Rel W L P v v (absSt v (v.mem.read (BitVec.ofNat 64 (P + 8 * L.args)) L.res).toNat fun i => (v.mem.read (BitVec.ofNat 64 (P - L.sp + L.low + 8 * i)) 8).toNat) :=
     ⟨fun {r q} hr => by cases r <;> cases hr <;> rfl, fun {r q} hr => by cases r <;> cases hr <;> rfl, by
       have m := MRel.start (P := P) args
