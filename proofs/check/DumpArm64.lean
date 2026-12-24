@@ -3,6 +3,7 @@ import Zstd.ARM64.Huff1
 import Zstd.ARM64.Huff4
 import Zstd.ARM64.Enc
 import Zstd.ARM64.Dec
+import Zstd.ARM64.Exe
 import VerifiedGarbage.TCB.AArch64.Encode
 /-! The encoding of each proved instruction, by Verified Garbage but for the ones that it lacks, for check/match.py. -/
 open Zstd.ARM64 VG.AArch64
@@ -38,3 +39,5 @@ def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit 
 #eval dump "zstd.encodeSeqs_arm64" Zstd.Enc.Lab.all enc
 #eval dump "zstd.sequenceDecs_decode_arm64" Zstd.Dec.Lab.all (dec .two)
 #eval dump "zstd.sequenceDecs_decode_56_arm64" Zstd.Dec.Lab.all (dec .one)
+#eval dump "zstd.sequenceDecs_executeSimple_arm64" Zstd.Exe.Lab.all (exe .over)
+#eval dump "zstd.sequenceDecs_executeSimple_safe_arm64" Zstd.Exe.Lab.all (exe .exact)

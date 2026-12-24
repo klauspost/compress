@@ -3,6 +3,7 @@ import Zstd.AMD64.Huff1
 import Zstd.AMD64.Huff4
 import Zstd.AMD64.Enc
 import Zstd.AMD64.Dec
+import Zstd.AMD64.Exe
 import VerifiedGarbage.TCB.X86_64.Print
 /-! The Intel text of each proved instruction, by Verified Garbage but for the ones that it lacks, for check/match.py. -/
 open Zstd.AMD64 VG.X86_64
@@ -51,3 +52,5 @@ def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit 
 #eval dump "zstd.sequenceDecs_decode_bmi2" Zstd.Dec.Lab.all (dec true .two)
 #eval dump "zstd.sequenceDecs_decode_56_amd64" Zstd.Dec.Lab.all (dec false .one)
 #eval dump "zstd.sequenceDecs_decode_56_bmi2" Zstd.Dec.Lab.all (dec true .one)
+#eval dump "zstd.sequenceDecs_executeSimple_amd64" Zstd.Exe.Lab.all (exe .over)
+#eval dump "zstd.sequenceDecs_executeSimple_safe_amd64" Zstd.Exe.Lab.all (exe .exact)
