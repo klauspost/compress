@@ -175,9 +175,11 @@ func (r *Reader) init(rdr io.ReaderAt, size int64) error {
 	// Gloss over this by reading headers until we encounter
 	// a bad one, and then only report an ErrFormat or UnexpectedEOF if
 	// the file count modulo 65536 is incorrect.
+	var hdrBuf [directoryHeaderLen]byte
+	var scratch []byte
 	for {
 		f := &File{zip: r, zipr: rdr}
-		err = readDirectoryHeader(f, buf)
+		err = readDirectoryHeaderBuf(f, buf, &hdrBuf, &scratch)
 		if err == ErrFormat || err == io.ErrUnexpectedEOF {
 			break
 		}
@@ -386,11 +388,16 @@ func (f *File) findBodyOffset() (int64, error) {
 // It returns io.ErrUnexpectedEOF if it cannot read a complete header,
 // and ErrFormat if it doesn't find a valid header signature.
 func readDirectoryHeader(f *File, r io.Reader) error {
-	var buf [directoryHeaderLen]byte
-	if _, err := io.ReadFull(r, buf[:]); err != nil {
+	var hdrBuf [directoryHeaderLen]byte
+	var scratch []byte
+	return readDirectoryHeaderBuf(f, r, &hdrBuf, &scratch)
+}
+
+func readDirectoryHeaderBuf(f *File, r io.Reader, hdrBuf *[directoryHeaderLen]byte, scratch *[]byte) error {
+	if _, err := io.ReadFull(r, hdrBuf[:]); err != nil {
 		return err
 	}
-	b := readBuf(buf[:])
+	b := readBuf(hdrBuf[:])
 	if sig := b.uint32(); sig != directoryHeaderSignature {
 		return ErrFormat
 	}
@@ -411,13 +418,38 @@ func readDirectoryHeader(f *File, r io.Reader) error {
 	b = b[4:] // skipped start disk number and internal attributes (2x uint16)
 	f.ExternalAttrs = b.uint32()
 	f.headerOffset = int64(b.uint32())
-	d := make([]byte, filenameLen+extraLen+commentLen)
-	if _, err := io.ReadFull(r, d); err != nil {
-		return err
+	need := filenameLen + extraLen + commentLen
+	var d []byte
+	if need > 0 {
+		if cap(*scratch) >= need {
+			d = (*scratch)[:need]
+		} else {
+			newCap := min(max(need, cap(*scratch)*2), 3*uint16max)
+			d = make([]byte, need, newCap)
+		}
+		if _, err := io.ReadFull(r, d); err != nil {
+			return err
+		}
+		if cap(d) > cap(*scratch) {
+			*scratch = d
+		}
 	}
-	f.Name = string(d[:filenameLen])
-	f.Extra = d[filenameLen : filenameLen+extraLen]
-	f.Comment = string(d[filenameLen+extraLen:])
+	if filenameLen > 0 {
+		f.Name = string(d[:filenameLen])
+	} else {
+		f.Name = ""
+	}
+	if extraLen > 0 {
+		f.Extra = make([]byte, extraLen)
+		copy(f.Extra, d[filenameLen:filenameLen+extraLen])
+	} else {
+		f.Extra = []byte{}
+	}
+	if commentLen > 0 {
+		f.Comment = string(d[filenameLen+extraLen:])
+	} else {
+		f.Comment = ""
+	}
 
 	// Allow the user to rewrite Name/Comment from a legacy encoding into
 	// UTF-8 before encoding detection runs.
