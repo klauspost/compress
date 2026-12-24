@@ -4790,6 +4790,43 @@ func TestDecodeRLEBlocks(t *testing.T) {
 	}
 }
 
+// TestDecodeAllInputSpareCapacity checks that DecodeAll does not read what lies
+// behind its input, even if the input's capacity includes it. The sequence
+// decoder may copy more literals than it needs, and the extra bytes stay in
+// dst's spare capacity.
+func TestDecodeAllInputSpareCapacity(t *testing.T) {
+	// A block with raw literals and one sequence: all the literals, and then
+	// a match of 3 bytes at offset 1. The 6 bytes after the literals end the input.
+	frame := func(lits string) []byte {
+		block := append([]byte{byte(len(lits) << 3)}, lits...)
+		block = append(block, 1, 0x54, byte(len(lits)), 0, 0, 1)
+		f := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, byte(len(lits) + 3), byte(len(block)<<3 | 5), 0, 0}
+		return append(f, block...)
+	}
+	const spare = 4 * compressedBlockOverAlloc
+	dec, err := NewReader(nil, WithDecoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	for _, lits := range []string{"a", "abcdefgh"} {
+		in := frame(lits)
+		n := len(in)
+		in = append(in, bytes.Repeat([]byte{0xee}, spare)...)
+		want := lits + strings.Repeat(lits[len(lits)-1:], 3)
+		got, err := dec.DecodeAll(in[:n], make([]byte, 0, len(want)+spare))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if i := bytes.IndexByte(got[:cap(got)], 0xee); i >= 0 {
+			t.Errorf("%d literals: dst[%d] has a byte from behind the input", len(lits), i)
+		}
+	}
+}
+
 func TestDecoderReservedFrameHeaderBit(t *testing.T) {
 	frame := append([]byte(frameMagic), 1<<3)
 	var h Header

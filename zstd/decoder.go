@@ -424,7 +424,10 @@ func (d *Decoder) decodeAll(input, dst []byte, o decoderOptions) ([]byte, error)
 		frame.o.dicts = nil
 		d.decoders.Put(block)
 	}()
-	frame.bBuf = input
+	// Drop the spare capacity. Raw literals are used where they are in the input,
+	// and the sequence decoder may copy more of them than it needs if their
+	// capacity allows it, but dst or another goroutine may use that memory.
+	frame.bBuf = input[:len(input):len(input)]
 
 	for {
 		frame.history.reset()
