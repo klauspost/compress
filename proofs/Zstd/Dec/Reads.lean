@@ -13,6 +13,14 @@ structure Upd (m m0 : Nat → Byte) (a x : Nat) : Prop where
   rest : ∀ i, i < a ∨ a + 8 ≤ i → m i = m0 i
 theorem Upd.put {m m0 : Nat → Byte} {a x y : Nat} (h : Upd m m0 a x) (hy : y < W64) : Upd (put m a 8 (byteOf y)) m0 a y :=
   ⟨le_put hy, fun i hi => by simp only [Asm.put]; rw [ite_eq_right (by omega)]; exact h.rest i hi⟩
+/-- What a function leaves in the end of the reader, which is at byte `c` of the stream with `r` bits used, and of the repeated offsets. -/
+structure Back (W : World) (N c r : Nat) (x : Prev) (u : St) : Prop where
+  p1 : le (u.mem .k0) (W.base .k0 + 144) 8 = x.r1
+  p2 : le (u.mem .k0) (W.base .k0 + 152) 8 = x.r2
+  p3 : le (u.mem .k0) (W.base .k0 + 160) 8 = x.r3
+  val : le (u.mem .k1) (W.base .k1 + 24) 8 = word N c
+  cur : le (u.mem .k1) (W.base .k1 + 32) 8 = c
+  bits : le (u.mem .k1) (W.base .k1 + 40) 1 = r
 
 /-! More registers: how many sequences are left after this one; the number of extra bits of its offset; and where the reader is in memory, between two
 sequences. -/

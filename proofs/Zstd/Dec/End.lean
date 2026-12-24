@@ -29,17 +29,11 @@ structure Fr (W : World) (M : K → Nat → Byte) (u : St) : Prop where
 /-- What it leaves if it stops at a sequence that is not valid. -/
 def Err (W : World) (cnt : Nat) (u : St) : Prop := (u.rt = 1 ∨ u.rt = 4 ∨ u.rt = 6) ∧ le u.m2 (W.base .k2 + 96) 8 < cnt
 /-- What it leaves in the end. -/
-structure Fin (W : World) (N c r S L : Nat) (x : Prev) (m : Nat → Byte) (u : St) : Prop where
+structure Fin (W : World) (N c r S L : Nat) (x : Prev) (m : Nat → Byte) (u : St) : Prop extends Back W N c r x u where
   rt : u.rt = 0
   m6 : u.m6 = m
-  p1 : le u.m0 (W.base .k0 + 144) 8 = x.r1
-  p2 : le u.m0 (W.base .k0 + 152) 8 = x.r2
-  p3 : le u.m0 (W.base .k0 + 160) 8 = x.r3
   S : le u.m0 (W.base .k0 + 256) 8 = S
   L : le u.m2 (W.base .k2 + 128) 8 = L
-  val : le u.m1 (W.base .k1 + 24) 8 = word N c
-  cur : le u.m1 (W.base .k1 + 32) 8 = c
-  bits : le u.m1 (W.base .k1 + 40) 1 = r
 
 variable {W : World} {M : K → Nat → Byte} {v : V} {z : Fills} {cnt n q S L : Nat} {w : Part → Nat} {x : Prev} {m : Nat → Byte} {Q : St → Prop} {s : St} {N c r : Nat}
 
@@ -121,7 +115,7 @@ theorem match_ok (G : Fx W cnt) (E : Env W M v n q S L w x m s) (R : Rdr v N c r
         u.m1 = put (put (put (M .k1) (W.base .k1 + 24) 8 (byteOf (word N c))) (W.base .k1 + 40) 1 (byteOf r)) (W.base .k1 + 32) 8 (byteOf c) →
         (∃ y, u.m2 = put s.m2 (W.base .k2 + 96) 8 y) → Q u := by
       intro u r0 g6 g0 g1 ⟨y, g2⟩
-      refine fin n0 u ⟨fun i hi => ?_, fun i hi => ?_, fun i hi => ?_⟩ ⟨r0, g6.trans e6, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> first | rw [g0] | rw [g1] | rw [g2]
+      refine fin n0 u ⟨fun i hi => ?_, fun i hi => ?_, fun i hi => ?_⟩ ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, r0, g6.trans e6, ?_, ?_⟩ <;> (try dsimp only [St.mem]) <;> first | rw [g0] | rw [g1] | rw [g2]
       · simp only [put]; repeat rw [ite_eq_right (by omega)]
         exact e0.rest i (by omega)
       · simp only [put]; repeat rw [ite_eq_right (by omega)]
@@ -133,14 +127,14 @@ theorem match_ok (G : Fx W cnt) (E : Env W M v n q S L w x m s) (R : Rdr v N c r
         exact le_put lx.2.1
       · exact le_put lx.2.2
       · repeat rw [le_put_ne (by omega)]
-        exact e0.val
-      · repeat rw [le_put_ne (by omega)]
-        exact e2.val
-      · repeat rw [le_put_ne (by omega)]
         exact le_put (word_lt N c)
       · exact le_put hc
       · repeat rw [le_put_ne (by omega)]
         exact le_put hr
+      · repeat rw [le_put_ne (by omega)]
+        exact e0.val
+      · repeat rw [le_put_ne (by omega)]
+        exact e2.val
     clear go fin
     obtain ⟨v1, v2, v3⟩ := R
     cases v <;> cases z <;> dsimp only [rq, ri, r1, r2, r3, rv, rr, rc, St.get] at * <;>

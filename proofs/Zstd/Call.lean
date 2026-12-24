@@ -96,19 +96,53 @@ theorem at16 (mem : Mem) (a : Addr) (d : Nat) : (mem.readW (a + BitVec.ofNat 64 
   rw [← at_read]; simp only [Mem.readW, BitVec.setWidth_eq]
 theorem at8 (mem : Mem) (a : Addr) (d : Nat) : (mem (a + BitVec.ofNat 64 d)).toNat = le (flat mem) (a.toNat + d) 1 := by
   rw [le_one]; simp only [flat, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+theorem flat_at (mem : Mem) (a : Addr) : flat mem a.toNat = mem a := by simp only [flat, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 theorem num_eq (mem : Mem) (a : Addr) (d : Nat) : num mem a d = le (flat mem) (a.toNat + d) 8 := at64 ..
 theorem num_lt (mem : Mem) (a : Addr) (d : Nat) : num mem a d < W64 := (mem.readW (a + BitVec.ofNat 64 d) 64).isLt
 theorem read_of {mem : Mem} {a : Addr} {b : BitVec 64} (e : mem.readW a 64 = b) : le (flat mem) a.toNat 8 = b.toNat := by rw [← flat64, e]
 theorem read_at {mem : Mem} {a : Addr} {d : Nat} {b : BitVec 64} (e : mem.readW (a + BitVec.ofNat 64 d) 64 = b) : le (flat mem) (a.toNat + d) 8 = b.toNat := by rw [← at64, e]
+/-- The argument of a function that has one. -/
+theorem arg_ok {mem : Mem} {P : Addr} {b : BitVec 64} (e : mem.readW P 64 = b) : ∀ i, i < 1 → (mem.read (BitVec.ofNat 64 (P.toNat + 8 * i)) 8).toNat = b.toNat := by
+  intro i hi
+  obtain rfl : i = 0 := Nat.lt_one_iff.mp hi
+  rw [show BitVec.ofNat 64 (P.toNat + 8 * 0) = P by simp only [Nat.mul_zero, Nat.add_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq], flat_read]; exact read_of e
 /-- And after a run. -/
 theorem MRel.at {W : World} {L : Lay} {P : Nat} {rd wr : List Region} {mem0 mem : Mem} {m : K → Nat → Byte} {rt : Nat} {sl : Nat → Nat}
     (h : MRel W L P mem0 mem m rt sl) (X : Fixed W L P rd wr) (k : K) {a : Addr} (e : a.toNat = W.base k) {d w : Nat} (o : d + w ≤ W.len k) (hw : 0 < w) :
     (mem.read (a + BitVec.ofNat 64 d) w).toNat = le (m k) (W.base k + d) w := by
   have := X.hi k
   exact (h.ld X (n := W.base k + d) (by bv_omega) ⟨by omega, by omega⟩ hw).2
+theorem MRel.num {W : World} {L : Lay} {P : Nat} {rd wr : List Region} {mem0 mem : Mem} {m : K → Nat → Byte} {rt : Nat} {sl : Nat → Nat}
+    (h : MRel W L P mem0 mem m rt sl) (X : Fixed W L P rd wr) (k : K) {a : Addr} (e : a.toNat = W.base k) {d : Nat} (o : d + 8 ≤ W.len k) :
+    num mem a d = le (m k) (W.base k + d) 8 := by
+  simp only [Zstd.num, Mem.readW, BitVec.setWidth_eq]; exact h.at X k e o (by decide)
+theorem MRel.byte {W : World} {L : Lay} {P : Nat} {rd wr : List Region} {mem0 mem : Mem} {m : K → Nat → Byte} {rt : Nat} {sl : Nat → Nat}
+    (h : MRel W L P mem0 mem m rt sl) (X : Fixed W L P rd wr) (k : K) {a : Addr} (e : a.toNat = W.base k) {d : Nat} (o : d < W.len k) :
+    mem (a + BitVec.ofNat 64 d) = m k (W.base k + d) := by
+  have := X.hi k
+  have q : (a + BitVec.ofNat 64 d).toNat = W.base k + d := by bv_omega
+  rw [← h.bytes k _ (by omega) (by omega), q]
+/-- A result of 8 bytes. -/
+theorem MRel.res {W : World} {L : Lay} {P : Addr} {mem0 mem : Mem} {m : K → Nat → Byte} {rt : Nat} {sl : Nat → Nat}
+    (h : MRel W L P.toNat mem0 mem m rt sl) {d : Nat} (e : 8 * L.args = d ∧ L.res = 8) : Zstd.num mem P d = rt := by
+  have := h.rt
+  rw [e.1, e.2, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq] at this
+  simp only [Zstd.num, Mem.readW, BitVec.setWidth_eq]; exact this
+/-- A byte is as it was if it is in no region that changed there, nor in the result or a slot. -/
+theorem MRel.kept {W : World} {L : Lay} {P : Nat} {mem0 mem : Mem} {m : K → Nat → Byte} {rt : Nat} {sl : Nat → Nat} (h : MRel W L P mem0 mem m rt sl) {a : Addr}
+    (all : ∀ k, W.wr k = true → W.base k ≤ a.toNat → a.toNat < W.base k + W.len k → m k a.toNat = flat mem0 a.toNat)
+    (r : ¬ (P + 8 * L.args ≤ a.toNat ∧ a.toNat < P + 8 * L.args + L.res)) (f : ¬ (P - L.sp + L.low ≤ a.toNat ∧ a.toNat < P - L.sp + L.low + 8 * L.slots)) : mem a = mem0 a := by
+  by_cases c : ∃ k, W.wr k = true ∧ W.base k ≤ a.toNat ∧ a.toNat < W.base k + W.len k
+  · obtain ⟨k, w, l, u⟩ := c; rw [← h.bytes k a l u, all k w l u, flat_at]
+  · exact h.same a (fun k w q => c ⟨k, w, q⟩) r f
 /-- A byte in none of `l`. -/
 theorem out_of {l : List Region} {a : Addr} (h : ¬ InRegions l a 1) {b : Addr} {n : Nat} (m : ⟨b, n⟩ ∈ l) (hi : b.toNat + n < 281474976710656) :
     ¬ (b.toNat ≤ a.toNat ∧ a.toNat < b.toNat + n) := fun _ => h ⟨_, m, by simp only [Region.Contains]; bv_omega⟩
+theorem out_at {l : List Region} {a : Addr} (h : ¬ InRegions l a 1) {b : Addr} {d n : Nat} (m : ⟨b + BitVec.ofNat 64 d, n⟩ ∈ l) (hi : b.toNat + d + n < 281474976710656) :
+    ¬ (b.toNat + d ≤ a.toNat ∧ a.toNat < b.toNat + d + n) := by
+  have e : (b + BitVec.ofNat 64 d).toNat = b.toNat + d := by bv_omega
+  have := out_of h m (by rw [e]; exact hi)
+  rwa [e] at this
 /-- A byte that is in none of `l`, which has the slots, is not in one. -/
 theorem not_frame {W : World} {L : Lay} {P : Addr} {rd wr : List Region} (X : Fixed W L P.toNat rd wr) {l : List Region} {a : Addr} (h : ¬ InRegions l a 1)
     (sub : ∀ r ∈ stack (frame L) P, r ∈ l) : ¬ (P.toNat - L.sp + L.low ≤ a.toNat ∧ a.toNat < P.toNat - L.sp + L.low + 8 * L.slots) := by

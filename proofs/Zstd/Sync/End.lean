@@ -82,18 +82,12 @@ structure Beg (W : World) (M : K → Nat → Asm.Byte) (T0 S0 : Nat) : Prop wher
   l : le (M .k2) (W.base .k2 + 144) 8 = W.base .k8
   S : le (M .k0) (W.base .k0 + 256) 8 = S0
 /-- What is left in the end, when `T` bytes of the output are there and `P` literals are used. -/
-structure Fin (W : World) (N c r T0 S0 T P L : Nat) (x : Prev) (u : St) : Prop where
+structure Fin (W : World) (N c r T0 S0 T P L : Nat) (x : Prev) (u : St) : Prop extends Dec.Back W N c r x u where
   rt : u.rt = 0
-  p1 : le (u.mem .k0) (W.base .k0 + 144) 8 = x.r1
-  p2 : le (u.mem .k0) (W.base .k0 + 152) 8 = x.r2
-  p3 : le (u.mem .k0) (W.base .k0 + 160) 8 = x.r3
   S : le (u.mem .k0) (W.base .k0 + 256) 8 = (S0 + (T - T0)) % W64
   L : le (u.mem .k2) (W.base .k2 + 104) 8 = L
   T : le (u.mem .k2) (W.base .k2 + 136) 8 = T
   P : le (u.mem .k2) (W.base .k2 + 168) 8 = P
-  val : le (u.mem .k1) (W.base .k1 + 24) 8 = word N c
-  cur : le (u.mem .k1) (W.base .k1 + 32) 8 = c
-  bits : le (u.mem .k1) (W.base .k1 + 40) 1 = r
 
 variable {N n c r win T p L S0 : Nat} {w : Part → Nat} {x : Prev}
 theorem Bas.mid (B : Bas W M v H win T p L x s) (o : ∀ i, i < T0 → s.mem .k7 (W.base .k7 + i) = M .k7 (W.base .k7 + i)) : Mid W M T0 s :=
@@ -114,20 +108,20 @@ theorem fin_ok (G : Fx W H) (C : Beg W M T0 S0) (R : Rdr v N c r s) (B : Bas W M
       u.mem .k1 = put (put (put (M .k1) (W.base .k1 + 24) 8 (byteOf (word N c))) (W.base .k1 + 40) 1 (byteOf r)) (W.base .k1 + 32) 8 (byteOf c) →
       u.mem .k2 = put (put (s.mem .k2) (W.base .k2 + 136) 8 (byteOf T)) (W.base .k2 + 168) 8 (byteOf (p - W.base .k8)) → Q u := by
     intro u r0 g7 g0 g1 g2
-    refine go u ⟨fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => by rw [g7]; exact o i hi⟩ ⟨r0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ g7 <;> first | rw [g0] | rw [g1] | rw [g2]
+    refine go u ⟨fun i hi => ?_, fun i hi => ?_, fun i hi => ?_, fun i hi => by rw [g7]; exact o i hi⟩ ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, r0, ?_, ?_, ?_, ?_⟩ g7 <;> first | rw [g0] | rw [g1] | rw [g2]
     · rw [put_ne (by omega)]; exact B.m0.rest i (by omega)
     · simp (disch := omega) only [put_ne]
     · simp (disch := omega) only [put_ne]; exact B.m2.rest i (by omega)
     · rw [le_put_ne (by omega)]; exact B.m0.p1
     · rw [le_put_ne (by omega)]; exact B.m0.p2
     · rw [le_put_ne (by omega)]; exact B.m0.p3
+    · rw [le_put_ne (by omega), le_put_ne (by omega)]; exact le_put wd
+    · exact le_put hc
+    · rw [le_put_ne (by omega)]; exact le_put hr
     · exact le_put (Nat.mod_lt _ (by decide))
     · rw [le_put_ne (by omega), le_put_ne (by omega)]; exact B.m2.val
     · rw [le_put_ne (by omega)]; exact le_put t1
     · exact le_put (by omega)
-    · rw [le_put_ne (by omega), le_put_ne (by omega)]; exact le_put wd
-    · exact le_put hc
-    · rw [le_put_ne (by omega)]; exact le_put hr
   clear go
   obtain ⟨v1, v2, v3⟩ := R
   have bT := B.T; have bp := B.p

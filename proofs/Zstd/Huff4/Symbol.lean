@@ -128,11 +128,6 @@ theorem reload (i : S) (G : Fx W T z N n e lim cap M2 M4) (hc : c i < 64) (ho : 
 
 /-- Symbol `j` of all four streams. -/
 def row (v : V) (j : Nat) : List (Ln Lab) := symc v j .s0 ++ (symc v j .s1 ++ (symc v j .s2 ++ symc v j .s3))
-theorem fits (h : T.L ≤ z.log) {j : Nat} (hj : j < z.n) : j * T.L + T.L ≤ 56 := by
-  have : (j + 1) * T.L ≤ z.n * z.log := Nat.mul_le_mul hj h
-  rw [Nat.succ_mul] at this
-  have : z.n * z.log ≤ 56 := by cases z <;> decide
-  omega
 
 /-- The rows of a group from `j` on. -/
 theorem group (G : Fx W T z N n e lim cap M2 M4) (room : k + z.n ≤ lim) {I : Nat}

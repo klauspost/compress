@@ -60,12 +60,6 @@ def symc (v : V) (j : Nat) : List (Ln Lab) := match v with
 
 variable {W : World} {T : Table} {z : Z} {N n cap p : Nat} {M0 M1 M2 M3 M4 : Nat → Byte} {k j o c : Nat} {Q : St → Prop} {code : Lab → List (Ln Lab)}
 
-theorem fits (h : T.L ≤ z.log) (hj : j < z.n) : j * T.L + T.L ≤ 56 := by
-  have : (j + 1) * T.L ≤ z.n * z.log := Nat.mul_le_mul hj h
-  rw [Nat.succ_mul] at this
-  have : z.n * z.log ≤ 56 := by cases z <;> decide
-  omega
-
 theorem symbol (v : V) (G : Fx W T z N n cap M2 M4) (hj : j < z.n) (room : k + j < cap) {rest : List (Ln Lab)} {s : St}
     (h : At W T N n cap p M0 M1 M2 M3 M4 k j o c (vw v s) s)
     (go : ∀ c' s', At W T N n cap p M0 M1 M2 M3 M4 k (j + 1) o c' (vw v s') s' → (vw v s').inner = (vw v s).inner → Run code W Q rest s') :

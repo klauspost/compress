@@ -36,25 +36,21 @@ theorem Pre.run (h : Pre g v P mem) (sp : (lay v).sp ≤ P.toNat) :
     ∀ s : St, s.mem = (fun _ => flat mem) → Run (code v) (world g) (Done g mem) (code v .entry) s := by
   have X := h.fixed sp
   have l1 : g.seqs.toNat + 16 * g.cnt < 281474976710656 := X.hi .k1
-  have pr : ∀ {a : Addr} {b : BitVec 64}, mem.readW a 64 = b → le (flat mem) a.toNat 8 = b.toNat := fun e => by rw [← flat64, e]
-  have pd : ∀ {d : Nat} {b : BitVec 64}, mem.readW (g.ctx + BitVec.ofNat 64 d) 64 = b → le (flat mem) (g.ctx.toNat + d) 8 = b.toNat := fun e => by rw [← at64, e]
   obtain ⟨n1, n2, n3⟩ := h.n
   obtain ⟨ok, o1, o2⟩ := h.good
-  refine ⟨fun i hi => ?_, fun s hs => ?_⟩
-  · obtain rfl : i = 0 := Nat.lt_one_iff.mp hi
-    rw [show BitVec.ofNat 64 (P.toNat + 8 * 0) = P by bv_omega, flat_read]; exact pr h.arg
-  · refine entry (M := fun _ => flat mem) (cnt := g.cnt) (pos := g.pos) (cap := g.cap) (lim := g.n + 89 * g.cnt) (en := g.en) (ok := fun p s => ok p s ∧ s < 65536)
-      (st := (g.start mem).2) (b := (g.start mem).1) (n0 := g.n)
-      ⟨rfl, rfl, rfl, fun p => by cases p <;> rfl, fun p => by cases p <;> rfl, rfl, rfl, X.hi, h.room, fun p s j q hj => ?_⟩
-      ⟨rfl, fun c => ?_, (at64 ..).symm.trans h.cnt, pd h.out, (at64 ..).symm.trans h.pos, (at64 ..).symm, (at64 ..).symm.trans n1, rfl, fun p => ?_, fun p => ?_, fun p => (at16 ..).symm⟩
-      n2 n3 (fun _ p => ⟨o1 p, (mem.readW (g.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16).isLt⟩) (Nat.le_refl _) (fun k n u c l f => ⟨k, n, c, l, by rw [run_eq] at f; exact f⟩) (congrFun hs)
-    · have := o2 p s j q.1 hj
-      simp only [table_eq, seq_eq]
-      exact ⟨q.2, this.1, this.2.1, this.2.2.1, ⟨this.2.2.2.1, (mem.readW _ 16).isLt⟩, this.2.2.2.2⟩
-    · refine (pr (h.seqs c)).trans ?_
-      show (g.seqs + BitVec.ofNat 64 (16 * (g.cnt - 1))).toNat = g.seqs.toNat + 16 * (g.cnt - 1); bv_omega
-    · refine (pd (h.tt p)).trans ?_; cases p <;> rfl
-    · refine (pd (h.tb p)).trans ?_; cases p <;> rfl
+  refine ⟨arg_ok h.arg, fun s hs => ?_⟩
+  refine entry (M := fun _ => flat mem) (cnt := g.cnt) (pos := g.pos) (cap := g.cap) (lim := g.n + 89 * g.cnt) (en := g.en) (ok := fun p s => ok p s ∧ s < 65536)
+    (st := (g.start mem).2) (b := (g.start mem).1) (n0 := g.n)
+    ⟨rfl, rfl, rfl, fun p => by cases p <;> rfl, fun p => by cases p <;> rfl, rfl, rfl, X.hi, h.room, fun p s j q hj => ?_⟩
+    ⟨rfl, fun c => ?_, (at64 ..).symm.trans h.cnt, read_at h.out, (at64 ..).symm.trans h.pos, (at64 ..).symm, (at64 ..).symm.trans n1, rfl, fun p => ?_, fun p => ?_, fun p => (at16 ..).symm⟩
+    n2 n3 (fun _ p => ⟨o1 p, (mem.readW (g.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16).isLt⟩) (Nat.le_refl _) (fun k n u c l f => ⟨k, n, c, l, by rw [run_eq] at f; exact f⟩) (congrFun hs)
+  · have := o2 p s j q.1 hj
+    simp only [table_eq, seq_eq]
+    exact ⟨q.2, this.1, this.2.1, this.2.2.1, ⟨this.2.2.2.1, (mem.readW _ 16).isLt⟩, this.2.2.2.2⟩
+  · refine (read_of (h.seqs c)).trans ?_
+    show (g.seqs + BitVec.ofNat 64 (16 * (g.cnt - 1))).toNat = g.seqs.toNat + 16 * (g.cnt - 1); bv_omega
+  · refine (read_at (h.tt p)).trans ?_; cases p <;> rfl
+  · refine (read_at (h.tb p)).trans ?_; cases p <;> rfl
 
 theorem Pre.post (h : Pre g v P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem} {u : St} (f : Done g mem u)
     {sl : Nat → Nat} (r : MRel (world g) (lay v) P.toNat mem mem' u.mem u.rt sl) : Post g v P mem mem' := by
@@ -62,25 +58,18 @@ theorem Pre.post (h : Pre g v P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem} 
   have X := h.fixed sp
   have l0 : g.ctx.toNat + 120 < 281474976710656 := X.hi .k0
   have l2 : g.out.toNat + g.cap < 281474976710656 := X.hi .k2
-  have w : ∀ (d : Nat), d + 8 ≤ 120 → (mem'.readW (g.ctx + BitVec.ofNat 64 d) 64).toNat = le u.m0 (g.ctx.toNat + d) 8 := fun d hd => by
-    simp only [Mem.readW, BitVec.setWidth_eq]; exact r.at X .k0 rfl hd (by decide)
+  have w := fun d (hd : d + 8 ≤ 120) => r.num X .k0 (a := g.ctx) rfl (d := d) hd
   have room : g.pos + k + 8 ≤ g.cap := by have := h.room; omega
-  have fl : ∀ a : Addr, flat mem a.toNat = mem a := fun a => by simp only [flat, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   refine ⟨k, n, ⟨f.len, c⟩, fun i hi => ?_, (w 48 (by decide)).trans f.c, (w 56 (by decide)).trans f.n, (w 40 (by decide)).trans f.pos, fun p => ?_, fun a ha => ?_, room⟩
-  · have e : (g.out + BitVec.ofNat 64 (g.pos + i)).toNat = g.out.toNat + g.pos + i := by bv_omega
-    rw [← r.bytes .k2 _ (by show g.out.toNat ≤ _; omega) (by show _ < g.out.toNat + g.cap; omega), e]; exact f.mem i hi
+  · refine (r.byte X .k2 (a := g.out) rfl (show g.pos + i < g.cap by omega)).trans ?_
+    rw [← Nat.add_assoc]; exact f.mem i hi
   · refine Eq.trans ?_ (f.s p)
     simp only [Mem.readW, BitVec.setWidth_eq]; exact r.at X .k0 rfl (by show _ ≤ 120; cases p <;> decide) (by decide)
-  · have n1 := out_of ha (b := g.ctx + 40) (n := 24) (by simp) (by bv_omega)
-    have n2 := out_of ha (b := g.ctx + 112) (n := 6) (by simp) (by bv_omega)
-    have n3 := out_of ha (b := g.out + BitVec.ofNat 64 g.pos) (n := k + 8) (by simp) (by bv_omega)
-    rw [show (g.ctx + 40).toNat = g.ctx.toNat + 40 by bv_omega] at n1
-    rw [show (g.ctx + 112).toNat = g.ctx.toNat + 112 by bv_omega] at n2
-    rw [show (g.out + BitVec.ofNat 64 g.pos).toNat = g.out.toNat + g.pos by bv_omega] at n3
-    by_cases c0 : g.ctx.toNat ≤ a.toNat ∧ a.toNat < g.ctx.toNat + 120
-    · rw [← r.bytes .k0 a c0.1 c0.2, ← fl a]; exact f.m0 _ (by show _ < g.ctx.toNat + 40 ∨ (g.ctx.toNat + 64 ≤ _ ∧ _ < g.ctx.toNat + 112) ∨ g.ctx.toNat + 118 ≤ _; omega)
-    by_cases c2 : g.out.toNat ≤ a.toNat ∧ a.toNat < g.out.toNat + g.cap
-    · rw [← r.bytes .k2 a c2.1 c2.2, ← fl a]; exact f.rest _ (by show _ < g.out.toNat + g.pos ∨ g.out.toNat + g.pos + k + 8 ≤ _; omega)
-    refine r.same a (fun j w => ?_) (by simp only [lay]; omega) (not_frame X ha fun r h => by simp only [List.mem_cons]; exact .inr (.inr (.inr h)))
-    cases j <;> first | exact c0 | exact c2 | exact absurd w Bool.false_ne_true
+  · have n1 := out_at ha (b := g.ctx) (d := 40) (n := 24) (by simp) (by omega)
+    have n2 := out_at ha (b := g.ctx) (d := 112) (n := 6) (by simp) (by omega)
+    have n3 := out_at ha (b := g.out) (d := g.pos) (n := k + 8) (by simp) (by omega)
+    refine r.kept (fun j w _ _ => ?_) (by simp only [lay]; omega) (not_frame X ha fun r h => by simp only [List.mem_cons]; exact .inr (.inr (.inr h)))
+    cases j <;> first | exact absurd w Bool.false_ne_true | skip
+    · exact f.m0 _ (by show _ < g.ctx.toNat + 40 ∨ (g.ctx.toNat + 64 ≤ _ ∧ _ < g.ctx.toNat + 112) ∨ g.ctx.toNat + 118 ≤ _; omega)
+    · exact f.rest _ (by show _ < g.out.toNat + g.pos ∨ g.out.toNat + g.pos + k + 8 ≤ _; omega)
 end Zstd.Enc

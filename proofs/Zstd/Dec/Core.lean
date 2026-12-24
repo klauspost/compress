@@ -70,24 +70,16 @@ theorem Pre.post (h : Pre g v z P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem
   have h6 : g.seqs.toNat + 24 * g.cnt < 281474976710656 := X.hi .k6
   have lp : P.toNat + 32 < 281474976710656 := X.top
   obtain ⟨F, f⟩ := f
-  have w : ∀ {k} {a : Addr}, a.toNat = (world g).base k → ∀ d, d + 8 ≤ (world g).len k → num mem' a d = le (u.mem k) ((world g).base k + d) 8 := fun e d hd => by
-    simp only [num, Mem.readW, BitVec.setWidth_eq]; exact r.at X _ e hd (by decide)
-  have ret : num mem' P 24 = u.rt := by
-    have := r.rt
-    rw [show BitVec.ofNat 64 (P.toNat + 8 * (lay v).args) = P + BitVec.ofNat 64 24 by simp only [lay]; bv_omega] at this
-    simp only [num, Mem.readW, BitVec.setWidth_eq]; exact this
-  have bits : g.bitsRead mem' = le u.m1 (g.br.toNat + 40) 1 := by
-    have := r.at X .k1 (a := g.br) rfl (d := 40) (w := 1) (Nat.le_of_ble_eq_true rfl) (by decide)
-    refine Eq.trans ?_ this
-    rw [at_read, ← at8]; rfl
+  have ret : num mem' P 24 = u.rt := r.res ⟨rfl, rfl⟩
+  obtain ⟨cur, bits⟩ := Src.reader_of (g := g.toSrc) r X rfl rfl
   refine ⟨?_, fun a ha => ?_⟩
   · cases q : g.result mem with
     | none =>
       rw [q] at f; dsimp only at f
       rw [ret]
       rcases f with ⟨e, i⟩ | ⟨e, i, j⟩
-      · exact .inl ⟨e, by rw [w (k := .k2) rfl 96 (Nat.le_of_ble_eq_true rfl)]; exact i⟩
-      · exact .inr ⟨e, (w (k := .k1) rfl 32 (Nat.le_of_ble_eq_true rfl)).trans i, by rw [bits]; exact j⟩
+      · exact .inl ⟨e, by rw [r.num X .k2 (a := g.ctx) rfl (d := 96) (Nat.le_of_ble_eq_true rfl)]; exact i⟩
+      · exact .inr ⟨e, cur.trans i, by rw [bits]; exact j⟩
     | some y =>
       rw [q] at f
       obtain ⟨c, b, m, F, b64, xp, wr, _⟩ := f
@@ -96,9 +88,8 @@ theorem Pre.post (h : Pre g v z P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem
         by_cases q0 : 64 < g.bitsRead mem
         · rw [ite_eq_left q0] at q; cases q
         · rw [ite_eq_right q0] at q; exact all_len (y := y.2) q
-      have cu : g.cursor mem' = c := (w (k := .k1) rfl 32 (Nat.le_of_ble_eq_true rfl)).trans F.cur
-      have bi : g.bitsRead mem' = b := bits.trans F.bits
-      refine ⟨ret.trans F.rt, ?_, ⟨⟨by rw [bi]; exact b64, by rw [cu, bi]; exact xp.symm⟩, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+      refine ⟨ret.trans F.rt, ?_, Src.left_of r X rfl rfl rfl rfl F.toBack b64 xp, (r.num X .k2 rfl (Nat.le_of_ble_eq_true rfl)).trans F.L,
+        (r.num X .k0 rfl (Nat.le_of_ble_eq_true rfl)).trans F.S⟩
       · refine List.ext_getElem? fun i => ?_
         by_cases hi : i < g.cnt
         · have e : y.1[i]? = some y.1[i] := List.getElem?_eq_getElem (by omega)
@@ -107,37 +98,21 @@ theorem Pre.post (h : Pre g v z P mem) (sp : (lay v).sp ≤ P.toNat) {mem' : Mem
           refine congrArg some ?_
           rw [← F.m6] at e1 e2 e3
           simp only [Given.seq]
-          rw [w (k := .k6) rfl (24 * i) (by show _ ≤ 24 * g.cnt; omega), w (k := .k6) rfl (24 * i + 8) (by show _ ≤ 24 * g.cnt; omega),
-            w (k := .k6) rfl (24 * i + 16) (by show _ ≤ 24 * g.cnt; omega)]
+          have w := fun d (hd : d + 8 ≤ 24 * g.cnt) => r.num X .k6 (a := g.seqs) rfl (d := d) hd
+          rw [w (24 * i) (by omega), w (24 * i + 8) (by omega), w (24 * i + 16) (by omega)]
           exact (congr (congr (congrArg Zstd.Seq.Seq.mk e1) e2) e3).symm
         · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by simp; omega)]
-      · rw [cu]; exact (w (k := .k1) rfl 24 (Nat.le_of_ble_eq_true rfl)).trans F.val
-      · exact (w (k := .k0) rfl 144 (Nat.le_of_ble_eq_true rfl)).trans F.p1
-      · exact (w (k := .k0) rfl 152 (Nat.le_of_ble_eq_true rfl)).trans F.p2
-      · exact (w (k := .k0) rfl 160 (Nat.le_of_ble_eq_true rfl)).trans F.p3
-      · exact (w (k := .k2) rfl 128 (Nat.le_of_ble_eq_true rfl)).trans F.L
-      · exact (w (k := .k0) rfl 256 (Nat.le_of_ble_eq_true rfl)).trans F.S
-  · have fl : ∀ a : Addr, flat mem a.toNat = mem a := fun a => by simp only [flat, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    have n1 := out_of ha (b := g.s + 144) (n := 24) (by simp) (by bv_omega)
-    have n2 := out_of ha (b := g.s + 256) (n := 8) (by simp) (by bv_omega)
-    have n3 := out_of ha (b := g.br + 24) (n := 17) (by simp) (by bv_omega)
-    have n4 := out_of ha (b := g.ctx + 96) (n := 8) (by simp) (by bv_omega)
-    have n5 := out_of ha (b := g.ctx + 128) (n := 8) (by simp) (by bv_omega)
+  · have n1 := out_at ha (b := g.s) (d := 144) (n := 24) (by simp) (by omega)
+    have n2 := out_at ha (b := g.s) (d := 256) (n := 8) (by simp) (by omega)
+    have n3 := out_at ha (b := g.br) (d := 24) (n := 17) (by simp) (by omega)
+    have n4 := out_at ha (b := g.ctx) (d := 96) (n := 8) (by simp) (by omega)
+    have n5 := out_at ha (b := g.ctx) (d := 128) (n := 8) (by simp) (by omega)
     have n6 := out_of ha (b := g.seqs) (n := 24 * g.cnt) (by simp) h6
-    have n7 := out_of ha (b := P + 24) (n := 8) (by simp) (by bv_omega)
-    rw [show (g.s + 144).toNat = g.s.toNat + 144 by bv_omega] at n1
-    rw [show (g.s + 256).toNat = g.s.toNat + 256 by bv_omega] at n2
-    rw [show (g.br + 24).toNat = g.br.toNat + 24 by bv_omega] at n3
-    rw [show (g.ctx + 96).toNat = g.ctx.toNat + 96 by bv_omega] at n4
-    rw [show (g.ctx + 128).toNat = g.ctx.toNat + 128 by bv_omega] at n5
-    rw [show (P + 24).toNat = P.toNat + 24 by bv_omega] at n7
-    by_cases c0 : g.s.toNat ≤ a.toNat ∧ a.toNat < g.s.toNat + 264
-    · rw [← r.bytes .k0 a c0.1 c0.2, ← fl a]; exact F.m0 _ (by show _ < g.s.toNat + 144 ∨ (g.s.toNat + 168 ≤ _ ∧ _ < g.s.toNat + 256) ∨ g.s.toNat + 264 ≤ _; omega)
-    by_cases c1 : g.br.toNat ≤ a.toNat ∧ a.toNat < g.br.toNat + 41
-    · rw [← r.bytes .k1 a c1.1 c1.2, ← fl a]; exact F.m1 _ (by show _ < g.br.toNat + 24 ∨ g.br.toNat + 41 ≤ _; omega)
-    by_cases c2 : g.ctx.toNat ≤ a.toNat ∧ a.toNat < g.ctx.toNat + 136
-    · rw [← r.bytes .k2 a c2.1 c2.2, ← fl a]
-      exact F.m2 _ (by show _ < g.ctx.toNat + 96 ∨ (g.ctx.toNat + 104 ≤ _ ∧ _ < g.ctx.toNat + 128) ∨ g.ctx.toNat + 136 ≤ _; omega)
-    refine r.same a (fun j w => ?_) (by simp only [lay]; omega) (not_frame X ha fun r h => by simp only [List.mem_cons, List.mem_append]; exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
-    cases j <;> first | exact c0 | exact c1 | exact c2 | exact n6 | exact absurd w Bool.false_ne_true
+    have n7 := out_at ha (b := P) (d := 24) (n := 8) (by simp) (by omega)
+    refine r.kept (fun j w l t => ?_) (by simp only [lay]; omega) (not_frame X ha fun r h => by simp only [List.mem_cons, List.mem_append]; exact .inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))
+    cases j <;> first | exact absurd w Bool.false_ne_true | skip
+    · exact F.m0 _ (by show _ < g.s.toNat + 144 ∨ (g.s.toNat + 168 ≤ _ ∧ _ < g.s.toNat + 256) ∨ g.s.toNat + 264 ≤ _; omega)
+    · exact F.m1 _ (by show _ < g.br.toNat + 24 ∨ g.br.toNat + 41 ≤ _; omega)
+    · exact F.m2 _ (by show _ < g.ctx.toNat + 96 ∨ (g.ctx.toNat + 104 ≤ _ ∧ _ < g.ctx.toNat + 128) ∨ g.ctx.toNat + 136 ≤ _; omega)
+    · exact absurd ⟨l, t⟩ n6
 end Zstd.Dec

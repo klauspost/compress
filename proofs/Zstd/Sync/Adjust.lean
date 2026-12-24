@@ -90,18 +90,8 @@ theorem adjust_ok (G : Fx W H) (P : Prv (s.mem .k0) (M .k0) (W.base .k0) x) {o l
     have nz : ∀ s' : St, But (adl v) .k0 s s' → s'.mem .k0 = s.mem .k0 → s'.cx = W.base .k0 → l = 0 ∧ s'.get (no .sync v) = o + 1 ∨ l ≠ 0 ∧ s'.get (no .sync v) = o ∧ o ≠ 0 →
         Run (code v k) W Q (code v k .adjust_offset_nonzero) s' := by
       intro s' K a1 a2 h
-      have go' := go.keep K
-      refine nonzero_ok G (x := x) (by rw [a1]; exact P) a2 p1.1 p1.2 l2 l3 rfl ?_
-      have oc : o = 0 ∨ o = 1 ∨ o = 2 := by omega
-      rcases h with ⟨h, e⟩ | ⟨h, e, z⟩ <;> rw [e] <;> rcases oc with rfl | rfl | rfl <;> simp only [offset, h, ite_true, ite_false] at go'
-      · exact .inl ⟨rfl, go'⟩
-      · exact .inr (.inl ⟨rfl, go'⟩)
-      · exact .inr (.inr ⟨rfl, go'⟩)
-      · exact absurd rfl z
-      · exact .inl ⟨rfl, go'⟩
-      · exact .inr (.inl ⟨rfl, go'⟩)
-    have zr : l ≠ 0 → o = 0 → Adj W M Q v k s (x.r1, x) := by
-      intro h h'; subst h'; simp only [offset, h, ite_false] at go; exact go
+      exact nonzero_ok G (x := x) (by rw [a1]; exact P) a2 p1.1 p1.2 l2 l3 rfl ((Dec.offset_old o2 (go.keep K)).1 _ h)
+    have zr : l ≠ 0 → o = 0 → Adj W M Q v k s (x.r1, x) := (Dec.offset_old o2 go).2
     clear go
     cases v <;> dsimp only [ue, Dec.rp, nv, no, St.get, St.mem] at * <;>
     · ub
@@ -123,8 +113,7 @@ theorem adjust_ok (G : Fx W H) (P : Prv (s.mem .k0) (M .k0) (W.base .k0) x) {o l
         · refine Run.br true (by simp only [holds, ho]; simp [o0]) (fun _ => ?_) fun q => by cases q
           exact nz _ (by kb) rfl rfl (.inr ⟨z, ho, o0⟩)
   · have o1 := h2 (by omega)
-    rw [ite_eq_right c] at go
-    simp only [offset, show 3 < o + 3 by omega, ite_true, Nat.add_sub_cancel] at go
+    rw [ite_eq_right c, Dec.offset_new o1] at go
     have P' := P.two (z := o) (by omega)
     subst ho
     cases v <;> dsimp only [ue, Dec.rp, nv, no, St.get, St.mem] at * <;>

@@ -55,6 +55,18 @@ theorem offset_ok {V l : Nat} {x : Prev} (h : Prev.Ok x) (hV : V < W64) (h0 : (o
     · exact fun _ => ⟨h2, h1, h3⟩
     · exact fun _ => ⟨h3, h1, h2⟩
     · exact fun h0 => ⟨⟨by dsimp only at h0 ⊢; omega, by dsimp only; omega⟩, h1, h2⟩
+/-- The offset that a sequence gets if Go has the number `o` for it, and `l` literals. With at most one extra bit, it is among the last three. `A` is what is to be shown of
+it: the code sees the number `c`, or takes the last offset. -/
+theorem offset_old {A : Nat × Prev → Prop} {o l : Nat} {x : Prev} (o2 : o ≤ 2) (go : A (offset (o + 1) l x)) :
+    (∀ c, l = 0 ∧ c = o + 1 ∨ l ≠ 0 ∧ c = o ∧ o ≠ 0 →
+      c = 1 ∧ A (x.r2, ⟨x.r2, x.r1, x.r3⟩) ∨ c = 2 ∧ A (x.r3, ⟨x.r3, x.r1, x.r2⟩) ∨ c = 3 ∧ A (x.r1 - 1, ⟨x.r1 - 1, x.r1, x.r2⟩)) ∧ (l ≠ 0 → o = 0 → A (x.r1, x)) := by
+  have oc : o = 0 ∨ o = 1 ∨ o = 2 := by omega
+  refine ⟨fun c h => ?_, fun h z => ?_⟩
+  · rcases h with ⟨h, rfl⟩ | ⟨h, rfl, z⟩ <;> rcases oc with rfl | rfl | rfl <;> simp [offset, h] at go ⊢ <;> first | exact go | exact absurd rfl z
+  · subst z; simpa [offset, h] using go
+/-- With more, it is a new one. -/
+theorem offset_new {o l : Nat} {x : Prev} (h : 1 ≤ o) : offset (o + 3) l x = (o, ⟨o, x.r1, x.r2⟩) := by
+  simp only [offset, show 3 < o + 3 by omega, ite_true, Nat.add_sub_cancel]
 
 /-- Before a sequence, as the format has it: `p` bits of the stream are left. -/
 def at' (w : Part → Nat) (x : Prev) (L p : Nat) : State := ⟨p, fun p => cell p (w p), x, L⟩

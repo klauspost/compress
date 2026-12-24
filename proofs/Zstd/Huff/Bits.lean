@@ -1,4 +1,4 @@
-import Zstd.Tac
+import Zstd.Call
 import Zstd.Spec.Huff
 /-! The arithmetic of huff0's bit container: a window of 64 bits of the stream, shifted left by the bits that are consumed. -/
 namespace Zstd.Huff
@@ -87,4 +87,15 @@ theorem le_win {m : Nat → Byte} {a n o : Nat} (h : o + 8 ≤ n) : le m (a + o)
   rw [le_split m a o, le_split m (a + o) 8, win, Nat.pow_mul, show 2 ^ 8 = 256 from rfl,
     Nat.add_mul_div_left _ _ (Nat.pow_pos (by decide)), Nat.div_eq_of_lt l, Nat.zero_add, show 256 ^ 8 = W64 from rfl, Nat.add_mul_mod_self_left,
     Nat.mod_eq_of_lt l8]
+theorem win_at {mem : VG.Mem} {a : VG.Addr} {n o : Nat} (h : o + 8 ≤ n) : (mem.readW (a + BitVec.ofNat 64 o) 64).toNat = win (mem.read a n).toNat o := by
+  rw [at64, le_win h, flat_read]
+theorem cont_at {mem : VG.Mem} {a : VG.Addr} {n o c : Nat} (h : o + 8 ≤ n) : (mem.readW (a + BitVec.ofNat 64 o) 64 <<< c).toNat = cont (mem.read a n).toNat o c := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, win_at h]; rfl
+
+/-- The codes of a group fit in the container. -/
+theorem fits {T : Table} {z : Z} (h : T.L ≤ z.log) {j : Nat} (hj : j < z.n) : j * T.L + T.L ≤ 56 := by
+  have : (j + 1) * T.L ≤ z.n * z.log := Nat.mul_le_mul hj h
+  rw [Nat.succ_mul] at this
+  have : z.n * z.log ≤ 56 := by cases z <;> decide
+  omega
 end Zstd.Huff

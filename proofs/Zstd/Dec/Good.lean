@@ -1,10 +1,10 @@
 import Zstd.Call
 import Zstd.Dec.Source
-import Zstd.Dec.Table
+import Zstd.Dec.Reads
 /-! What `Source.lean` assumes, as the proofs about both decoders need it. -/
 namespace Zstd.Dec
 open Zstd.Asm Zstd.Seq
-open VG (Mem Addr)
+open VG (Mem Addr Region)
 variable {g : Src} {mem : Mem} {z : Fills} {W : World}
 
 theorem stream_eq : g.stream mem = le (flat mem) g.inp.toNat g.len := by
@@ -42,4 +42,16 @@ theorem args_ok {P : Addr} {arg : Nat → Nat} (h : mem.readW P 64 = g.s ∧ mem
   · rw [show BitVec.ofNat 64 (P.toNat + 8 * 1) = P + 8 by bv_omega, flat_read, a1]; exact read_of h.2.1
   · rw [show BitVec.ofNat 64 (P.toNat + 8 * 2) = P + 16 by bv_omega, flat_read, a2]; exact read_of h.2.2
 theorem Src.Good.tab0 (h : g.Good z mem) : le (flat mem) g.ctx.toNat 8 = (g.dt .ll).toNat := by simpa only [Part.n, Nat.mul_zero, Nat.add_zero] using read_at (h.tabs .ll)
+
+/-! What a run leaves of the reader and the repeated offsets. -/
+variable {F : Lay} {P : Nat} {rd wr : List Region} {mem' : Mem} {u : St} {rt : Nat} {sl : Nat → Nat}
+theorem Src.reader_of (r : MRel W F P mem mem' u.mem rt sl) (X : Fixed W F P rd wr) (e : g.br.toNat = W.base .k1) (l : W.len .k1 = 41) :
+    g.cursor mem' = le (u.mem .k1) (W.base .k1 + 32) 8 ∧ g.bitsRead mem' = le (u.mem .k1) (W.base .k1 + 40) 1 :=
+  ⟨r.num X .k1 e (by omega), by rw [← r.at X .k1 e (d := 40) (w := 1) (by omega) (by decide), at_read, ← at8]; rfl⟩
+theorem Src.left_of (r : MRel W F P mem mem' u.mem rt sl) (X : Fixed W F P rd wr) (e0 : g.s.toNat = W.base .k0) (l0 : W.len .k0 = 264) (e1 : g.br.toNat = W.base .k1) (l1 : W.len .k1 = 41)
+    {c b : Nat} {x : State} (B : Back W (g.stream mem) c b x.r u) (b64 : b ≤ 64) (xp : x.p = 8 * c + 64 - b) : g.Left mem mem' x := by
+  obtain ⟨cu, bi⟩ := Src.reader_of r X e1 l1
+  replace cu := cu.trans B.cur; replace bi := bi.trans B.bits
+  exact ⟨⟨by rw [bi]; exact b64, by rw [cu, bi]; exact xp.symm⟩, by rw [cu]; exact (r.num X .k1 e1 (d := 24) (by omega)).trans B.val,
+    (r.num X .k0 e0 (by omega)).trans B.p1, (r.num X .k0 e0 (by omega)).trans B.p2, (r.num X .k0 e0 (by omega)).trans B.p3⟩
 end Zstd.Dec

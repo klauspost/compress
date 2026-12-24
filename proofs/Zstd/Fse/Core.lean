@@ -45,24 +45,19 @@ theorem Pre.fixed (h : Pre g P mem) (sp : 8 ≤ P.toNat) : Fixed (world g) lay P
 theorem Pre.run (h : Pre g P mem) (sp : 8 ≤ P.toNat) (a : Arch) : (∀ i, i < lay.args → (mem.read (BitVec.ofNat 64 (P.toNat + 8 * i)) 8).toNat = (world g).arg i) ∧
     ∀ s : St, s.mem = (fun _ => flat mem) → Run (code a) (world g) (O3 (world g) g.L g.c (flat mem)) (code a .entry) s := by
   have X := h.fixed sp
-  have pr : ∀ {a : Addr} {b : BitVec 64}, mem.readW a 64 = b → le (flat mem) a.toNat 8 = b.toNat := fun e => by rw [← flat64, e]
   have lc : g.ctx.toNat + 32 < 281474976710656 := X.hi .k0
   have ln : g.norm.toNat + 2 * g.c.length < 281474976710656 := X.hi .k3
   have ls : (g.s + 4096).toNat + 3 < 281474976710656 := X.hi .k1
   have lp : P.toNat + 24 < 281474976710656 := X.top
   have l0 := h.low
   obtain ⟨q0, q1⟩ := h.args; obtain ⟨p2, p3, p4, p5⟩ := h.ptrs
-  have p2 := pr p2; have p3 := pr p3; have p4 := pr p4; have p5 := pr p5
-  rw [show (g.ctx + 8).toNat = g.ctx.toNat + 8 by bv_omega] at p3
-  rw [show (g.ctx + 16).toNat = g.ctx.toNat + 16 by bv_omega] at p4
-  rw [show (g.ctx + 24).toNat = g.ctx.toNat + 24 by bv_omega] at p5
   have n := h.symbolLen; have l := h.log
   rw [flat16] at n; rw [flat8, show (g.s + 4098).toNat = (g.s + 4096).toNat + 2 by bv_omega] at l
   refine ⟨fun i hi => ?_, fun s hs => ?_⟩
   · obtain rfl | rfl : i = 0 ∨ i = 1 := by simp only [lay] at hi; omega
-    · rw [show BitVec.ofNat 64 (P.toNat + 8 * 0) = P by bv_omega, flat_read]; exact pr q0
-    · rw [show BitVec.ofNat 64 (P.toNat + 8 * 1) = P + 8 by bv_omega, flat_read]; exact pr q1
-  · refine entry a ⟨h.valid, h.few, rfl, rfl, rfl, rfl, rfl, rfl, X.hi, rfl, rfl, fun k hk => ?_⟩ ?_ rfl p2 p3 p4 p5 n l (fun t h => h) s
+    · rw [show BitVec.ofNat 64 (P.toNat + 8 * 0) = P by bv_omega, flat_read]; exact read_of q0
+    · rw [show BitVec.ofNat 64 (P.toNat + 8 * 1) = P + 8 by bv_omega, flat_read]; exact read_of q1
+  · refine entry a ⟨h.valid, h.few, rfl, rfl, rfl, rfl, rfl, rfl, X.hi, rfl, rfl, fun k hk => ?_⟩ ?_ rfl (read_of p2) (read_at p3) (read_at p4) (read_at p5) n l (fun t h => h) s
       (congrFun hs .k0) (congrFun hs .k1) (congrFun hs .k3) (congrFun hs .k5)
     · have e := h.norm k hk
       have f := flat16 mem (g.norm + BitVec.ofNat 64 (2 * k))
@@ -102,11 +97,8 @@ theorem Pre.post (h : Pre g P mem) (sp : 8 ≤ P.toNat) {mem' : Mem} {u : St} (o
     rw [e, a, Given.word, word, BitVec.toNat_or, BitVec.toNat_or, e2, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
       show (cell g.L g.c j).bits % 2 ^ 64 = (cell g.L g.c j).bits by omega,
       show (cell g.L g.c j).base % 2 ^ 64 * 2 ^ 16 % 2 ^ 64 = (cell g.L g.c j).base * 65536 by omega]
-  · have n : ∀ {b : Addr} {n : Nat}, ⟨b, n⟩ ∈ g.wr P → b.toNat + n < 281474976710656 → ¬ (b.toNat ≤ a.toNat ∧ a.toNat < b.toNat + n) :=
-      fun m l c => ha ⟨_, m, by simp only [Region.Contains]; bv_omega⟩
-    refine r.same a (fun k w => ?_) ?_ (by simp only [lay]; omega)
+  · refine r.same a (fun k w => ?_) ?_ (by simp only [lay]; omega)
     · cases k <;> first | exact absurd w Bool.false_ne_true | skip
-      all_goals simp only [world]; first | exact n (by simp [Given.wr]) lt | exact n (by simp [Given.wr]) ld
-    · have := n (b := P + 16) (n := 8) (by simp [Given.wr]) (by bv_omega)
-      rwa [show (P + 16).toNat = P.toNat + 8 * lay.args by simp only [lay]; bv_omega] at this
+      all_goals simp only [world]; first | exact out_of ha (by simp [Given.wr]) lt | exact out_of ha (by simp [Given.wr]) ld
+    · exact out_at ha (b := P) (d := 16) (n := 8) (by simp [Given.wr]) (by omega)
 end Zstd.Fse

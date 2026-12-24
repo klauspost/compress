@@ -50,18 +50,8 @@ theorem adjust_ok (E : Env W M v n q S L w x m s) (hq : W.base .k6 ≤ q ∧ q +
     have nz : ∀ s' : St, Keep (adl v) s s' → s'.get (r1 v) = x.r1 → s'.get (r2 v) = x.r2 → s'.get (r3 v) = x.r3 → l = 0 ∧ s'.cx = o + 1 ∨ l ≠ 0 ∧ s'.cx = o ∧ o ≠ 0 →
         Run (code v z) W Q (code v z .adjust_offset_nonzero) s' := by
       intro s' K a1 a2 a3 h
-      have go' := go.keep K
-      refine nonzero_ok a1 a2 a3 p l1 rfl ?_
-      have oc : o = 0 ∨ o = 1 ∨ o = 2 := by omega
-      rcases h with ⟨h, e⟩ | ⟨h, e, z⟩ <;> rw [e] <;> rcases oc with rfl | rfl | rfl <;> simp only [offset, h, if_true, if_false] at go'
-      · exact .inl ⟨rfl, go'⟩
-      · exact .inr (.inl ⟨rfl, go'⟩)
-      · exact .inr (.inr ⟨rfl, go'⟩)
-      · exact absurd rfl z
-      · exact .inl ⟨rfl, go'⟩
-      · exact .inr (.inl ⟨rfl, go'⟩)
-    have zr : l ≠ 0 → o = 0 → Adj W Q v z s (x.r1, x) := by
-      intro h h'; subst h'; simp only [offset, h, if_false] at go; exact go
+      exact nonzero_ok a1 a2 a3 p l1 rfl ((offset_old o2 (go.keep K)).1 _ h)
+    have zr : l ≠ 0 → o = 0 → Adj W Q v z s (x.r1, x) := (offset_old o2 go).2
     have ol : o + 1 < W64 := by omega
     have ov : le s.m6 (s.get (rq v) + 16) 8 + 1 < W64 := by rw [m6, ho]; exact ol
     clear go
@@ -85,8 +75,7 @@ theorem adjust_ok (E : Env W M v n q S L w x m s) (hq : W.base .k6 ≤ q ∧ q +
         · refine Run.br true (by simp only [holds, m6, ho]; simp [o0]) (fun _ => ?_) fun q => by cases q
           exact nz _ (by kp) q1 q2 q3 (.inr ⟨l0, by dsimp only; rw [m6, ho], o0⟩)
   · have o1 := h2 (by omega)
-    rw [ite_eq_right c] at go
-    simp only [offset, show 3 < o + 3 by omega, if_true, Nat.add_sub_cancel] at go
+    rw [ite_eq_right c, offset_new o1] at go
     cases v <;> cases z <;> dsimp only [re, rq, r1, r2, r3, St.get] at * <;>
     · uc
       iterate 2 x1
