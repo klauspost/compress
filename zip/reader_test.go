@@ -2185,3 +2185,314 @@ func TestReaderDirectorySizePlaceholder(t *testing.T) {
 		t.Fatalf("got %d files, want 1 of %d bytes", len(r.File), fh.UncompressedSize64)
 	}
 }
+
+func TestReaderDirectoryHeaderExtraAndAliasing(t *testing.T) {
+	makeExtra := func(payload string) []byte {
+		b := make([]byte, 4+len(payload))
+		le.PutUint16(b[0:2], 0x9999)
+		le.PutUint16(b[2:4], uint16(len(payload)))
+		copy(b[4:], payload)
+		return b
+	}
+
+	entries := []struct {
+		name    string
+		extra   []byte
+		comment string
+	}{
+		{
+			name:    strings.Repeat("a", 120),
+			extra:   nil,
+			comment: strings.Repeat("c", 50),
+		},
+		{
+			name:    "short.txt",
+			extra:   makeExtra("EXTRA_01"),
+			comment: "",
+		},
+		{
+			name:    strings.Repeat("b/", 125) + "deep.bin",
+			extra:   makeExtra("EX_02"),
+			comment: strings.Repeat("d", 80),
+		},
+		{
+			name:    "reused-scratch.txt",
+			extra:   nil,
+			comment: "",
+		},
+		{
+			name:    "dir/file-with-all-fields.dat",
+			extra:   makeExtra("0123456789abcdef"),
+			comment: strings.Repeat("e", 60),
+		},
+		{
+			name:    "",
+			extra:   nil,
+			comment: "",
+		},
+	}
+
+	var buf bytes.Buffer
+	zw := NewWriter(&buf)
+	for _, e := range entries {
+		fh := &FileHeader{
+			Name:    e.name,
+			Extra:   append([]byte(nil), e.extra...),
+			Comment: e.comment,
+			Method:  Store,
+		}
+		if _, err := zw.CreateHeader(fh); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	zr, err := NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	if len(zr.File) != len(entries) {
+		t.Fatalf("len(File) = %d, want %d", len(zr.File), len(entries))
+	}
+
+	for i, want := range entries {
+		f := zr.File[i]
+		if f.Name != want.name {
+			t.Errorf("entry %d: Name = %q, want %q", i, f.Name, want.name)
+		}
+		if f.Comment != want.comment {
+			t.Errorf("entry %d: Comment = %q, want %q", i, f.Comment, want.comment)
+		}
+		if f.Extra == nil {
+			t.Errorf("entry %d: Extra is nil, want non-nil slice", i)
+		}
+		if !bytes.Equal(f.Extra, want.extra) {
+			t.Errorf("entry %d: Extra = %x, want %x", i, f.Extra, want.extra)
+		}
+		if cap(f.Extra) != len(f.Extra) {
+			t.Errorf("entry %d: cap(Extra) = %d, want %d (len)", i, cap(f.Extra), len(f.Extra))
+		}
+	}
+
+	// Mutating f.Extra must not affect any other entry or f.Name / f.Comment.
+	for i, f := range zr.File {
+		for j := range f.Extra {
+			f.Extra[j] ^= 0xff
+		}
+		if f.Name != entries[i].name {
+			t.Errorf("entry %d: mutating Extra changed Name", i)
+		}
+		if f.Comment != entries[i].comment {
+			t.Errorf("entry %d: mutating Extra changed Comment", i)
+		}
+		for k := i + 1; k < len(zr.File); k++ {
+			if !bytes.Equal(zr.File[k].Extra, entries[k].extra) {
+				t.Errorf("entry %d: mutating entry %d Extra corrupted Extra", k, i)
+			}
+		}
+	}
+
+	// Direct readDirectoryHeaderBuf check: clobbering hdrBuf and scratch must
+	// not affect parsed fields.
+	buildRawHeader := func(name string, extra []byte, comment string) []byte {
+		h := make([]byte, directoryHeaderLen+len(name)+len(extra)+len(comment))
+		le.PutUint32(h[0:4], directoryHeaderSignature)
+		le.PutUint16(h[28:30], uint16(len(name)))
+		le.PutUint16(h[30:32], uint16(len(extra)))
+		le.PutUint16(h[32:34], uint16(len(comment)))
+		off := directoryHeaderLen
+		off += copy(h[off:], name)
+		off += copy(h[off:], extra)
+		copy(h[off:], comment)
+		return h
+	}
+
+	raw1 := buildRawHeader("alpha/name.txt", makeExtra("FIRST"), "first comment")
+	raw2 := buildRawHeader("beta/longer-name-for-reuse.txt", makeExtra("SECOND_PAYLOAD"), "second comment")
+	stream := append(append([]byte(nil), raw1...), raw2...)
+	sr := bytes.NewReader(stream)
+
+	var hdrBuf [directoryHeaderLen]byte
+	var scratch []byte
+	var f1, f2 File
+	if err := readDirectoryHeaderBuf(&f1, sr, &hdrBuf, &scratch); err != nil {
+		t.Fatalf("readDirectoryHeaderBuf f1: %v", err)
+	}
+	if err := readDirectoryHeaderBuf(&f2, sr, &hdrBuf, &scratch); err != nil {
+		t.Fatalf("readDirectoryHeaderBuf f2: %v", err)
+	}
+	for i := range hdrBuf {
+		hdrBuf[i] = 0xbb
+	}
+	fullScratch := scratch[:cap(scratch)]
+	for i := range fullScratch {
+		fullScratch[i] = 0xaa
+	}
+	if f1.Name != "alpha/name.txt" || !bytes.Equal(f1.Extra, makeExtra("FIRST")) || f1.Comment != "first comment" {
+		t.Errorf("f1 aliased caller buffers: name=%q extra=%x comment=%q", f1.Name, f1.Extra, f1.Comment)
+	}
+	if f2.Name != "beta/longer-name-for-reuse.txt" || !bytes.Equal(f2.Extra, makeExtra("SECOND_PAYLOAD")) || f2.Comment != "second comment" {
+		t.Errorf("f2 aliased caller buffers: name=%q extra=%x comment=%q", f2.Name, f2.Extra, f2.Comment)
+	}
+}
+
+func TestReaderDirectoryHeaderAllocs(t *testing.T) {
+	const numFiles = 200
+	buildZip := func(extra []byte) []byte {
+		var buf bytes.Buffer
+		zw := NewWriter(&buf)
+		for i := range numFiles {
+			fh := &FileHeader{
+				Name:   fmt.Sprintf("dir/sub/%088d.txt", i),
+				Extra:  append([]byte(nil), extra...),
+				Method: Store,
+			}
+			if _, err := zw.CreateHeader(fh); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := zw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+
+	customExtra := []byte{0x99, 0x99, 0x05, 0x00, 1, 2, 3, 4, 5}
+	tests := []struct {
+		name      string
+		extra     []byte
+		maxAllocs float64
+	}{
+		{
+			// 2 per-entry allocs (*File + Name) plus fixed Reader overhead.
+			name:      "no-extra",
+			extra:     nil,
+			maxAllocs: float64(2*numFiles + 40),
+		},
+		{
+			// 3 per-entry allocs (*File + Name + tight Extra) plus fixed Reader overhead.
+			name:      "9B-extra",
+			extra:     customExtra,
+			maxAllocs: float64(3*numFiles + 40),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data := buildZip(tc.extra)
+			var r bytes.Reader
+			allocs := testing.AllocsPerRun(5, func() {
+				r.Reset(data)
+				zr, err := NewReader(&r, int64(len(data)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(zr.File) != numFiles {
+					t.Fatalf("len(File) = %d, want %d", len(zr.File), numFiles)
+				}
+			})
+			if allocs > tc.maxAllocs {
+				t.Errorf("NewReader allocs = %.0f, want <= %.0f", allocs, tc.maxAllocs)
+			}
+		})
+	}
+}
+
+func TestReaderDirectoryHeaderTruncated(t *testing.T) {
+	makeHdr := func(nameLen, extraLen, commentLen uint16) []byte {
+		h := make([]byte, directoryHeaderLen)
+		le.PutUint32(h[0:4], directoryHeaderSignature)
+		le.PutUint16(h[28:30], nameLen)
+		le.PutUint16(h[30:32], extraLen)
+		le.PutUint16(h[32:34], commentLen)
+		return h
+	}
+
+	tests := []struct {
+		name           string
+		input          []byte
+		wantErr        error
+		wantScratchCap int // max expected cap of scratch after error
+	}{
+		{
+			name:           "empty",
+			input:          nil,
+			wantErr:        io.EOF,
+			wantScratchCap: 0,
+		},
+		{
+			name:           "truncated-fixed-header",
+			input:          makeHdr(10, 0, 0)[:20],
+			wantErr:        io.ErrUnexpectedEOF,
+			wantScratchCap: 0,
+		},
+		{
+			name:           "bad-signature",
+			input:          make([]byte, directoryHeaderLen),
+			wantErr:        ErrFormat,
+			wantScratchCap: 0,
+		},
+		{
+			name:           "zero-variable-fields",
+			input:          makeHdr(0, 0, 0),
+			wantErr:        nil,
+			wantScratchCap: 0,
+		},
+		{
+			name:           "max-lengths-eof",
+			input:          makeHdr(uint16max, uint16max, uint16max),
+			wantErr:        io.EOF,
+			wantScratchCap: 0,
+		},
+		{
+			name:           "truncated-variable-fields",
+			input:          append(makeHdr(100, 50, 50), make([]byte, 10)...),
+			wantErr:        io.ErrUnexpectedEOF,
+			wantScratchCap: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var hdrBuf [directoryHeaderLen]byte
+			var scratch []byte
+			var f File
+			err := readDirectoryHeaderBuf(&f, bytes.NewReader(tc.input), &hdrBuf, &scratch)
+			if err != tc.wantErr {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if cap(scratch) > tc.wantScratchCap {
+				t.Errorf("cap(scratch) = %d, want <= %d", cap(scratch), tc.wantScratchCap)
+			}
+			if tc.wantErr == nil {
+				if f.Extra == nil || len(f.Extra) != 0 || cap(f.Extra) != 0 {
+					t.Errorf("Extra = %#v (cap=%d), want non-nil empty slice", f.Extra, cap(f.Extra))
+				}
+			}
+		})
+	}
+
+	// Verify NewReader rejects an archive whose central directory entry is
+	// truncated mid-variable-fields.
+	var buf bytes.Buffer
+	zw := NewWriter(&buf)
+	if _, err := zw.CreateHeader(&FileHeader{Name: strings.Repeat("x", 64), Method: Store}); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b := append([]byte(nil), buf.Bytes()...)
+	// Corrupt the central directory entry's filenameLen to exceed the remaining bytes.
+	cdSig := []byte{'P', 'K', 0x01, 0x02}
+	cdOff := bytes.Index(b, cdSig)
+	if cdOff < 0 {
+		t.Fatal("central directory header not found")
+	}
+	le.PutUint16(b[cdOff+28:cdOff+30], uint16max)
+	if _, err := NewReader(bytes.NewReader(b), int64(len(b))); err != io.ErrUnexpectedEOF {
+		t.Errorf("NewReader truncated directory entry err = %v, want %v", err, io.ErrUnexpectedEOF)
+	}
+}
