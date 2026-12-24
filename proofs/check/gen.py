@@ -24,7 +24,10 @@ FUNCS=dict(Fse=dict(file='../zstd/fse_decoder',theorem='buildDtable_vg',frame=0,
     points={'s':'k0','br':'k1','ctx':'k2','k2+0':'k3','k2+24':'k4','k2+48':'k5','k2+104':'k6','k1+0':'k7'}),
   Exe=dict(file='../zstd/seqdec',theorem='execute_vg',frame=32,args=['ctx'],ret='ret',of='Arch → Copy.Slack',imp='Zstd.Copy.Fn',
     fn={(v,z):f'sequenceDecs_executeSimple_{b}{v}' for v in('amd64','arm64') for z,b in dict(over='',exact='safe_').items()},
-    points={'ctx':'k0','k0+0':'k1','k0+32':'k2','k0+56':'k3','k0+80':'k4'}))
+    points={'ctx':'k0','k0+0':'k1','k0+32':'k2','k0+56':'k3','k0+80':'k4'}),
+  Sync=dict(file='../zstd/seqdec',theorem='decodeSync_vg',frame=96,args=['s','br','ctx'],ret='ret',of='Huff.V → Kind',imp='Zstd.Sync.Fn',
+    fn={(v,z):f'sequenceDecs_decodeSync_{b}{v}' for v in('amd64','bmi2','arm64') for z,b in dict(two='',one='56_',safe='safe_').items()},
+    points={'s':'k0','br':'k1','ctx':'k2','k2+0':'k3','k2+24':'k4','k2+48':'k5','k1+0':'k6','k2+112':'k7','k2+144':'k8','k2+176':'k9'}))
 arch=lambda key:'arm64' if key[0]=='arm64' else 'amd64'
 def fns(F):
     """The architecture and the name of each function."""

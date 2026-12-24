@@ -47,8 +47,6 @@ for F in gen.FUNCS.values():
     for a,n in gen.fns(F): PROVED.setdefault(f'{F["file"][3:]}_{a}.s',[]).append(n)
 # Assembly that zstd uses and that has no proof here.
 OTHERS={'zstd/seqdec_arm.s':['sequenceDecs_decodeSync_arm'],
-  'zstd/seqdec_amd64.s':['sequenceDecs_decodeSync_amd64', 'sequenceDecs_decodeSync_56_amd64', 'sequenceDecs_decodeSync_safe_amd64', 'sequenceDecs_decodeSync_bmi2', 'sequenceDecs_decodeSync_56_bmi2', 'sequenceDecs_decodeSync_safe_bmi2'],
-  'zstd/seqdec_arm64.s':['sequenceDecs_decodeSync_arm64', 'sequenceDecs_decodeSync_56_arm64', 'sequenceDecs_decodeSync_safe_arm64'],
   'zstd/internal/xxhash/xxhash_amd64.s':['Sum64', 'writeBlocks'],
   'zstd/internal/xxhash/xxhash_arm64.s':['Sum64', 'writeBlocks'],
   'internal/cpuinfo/cpuinfo_amd64.s':['x86extensions']}
