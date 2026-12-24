@@ -8,7 +8,7 @@ open VG
 structure Places (rd wr : List Region) : Prop where
   /-- Addresses are ones that an operating system gives a program. -/
   low : ∀ r ∈ rd ++ wr, r.base.toNat + r.len < 2 ^ 48
-  /-- What it writes overlaps nothing else. -/
+  /-- What it writes overlaps nothing else that it is given. **Callers have to see to that**: nothing is said of what happens otherwise. -/
   apart : wr.Pairwise Region.Disjoint ∧ ∀ w ∈ wr, ∀ r ∈ rd, w.Disjoint r
 /-- The part of its stack frame that a function keeps values in: `f.2` of them, of 8 bytes, from `f.1` bytes below its arguments on. These are at `P`.
 Above the values are the saved registers that Go's assembler adds, and on arm64 the return address is below them. -/

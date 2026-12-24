@@ -2,8 +2,8 @@
 its highest bits down. **Trusted.** -/
 namespace Zstd.Huff
 
-/-- The `L` bits of `N` just below bit `p`. -/
-def peek (N p L : Nat) : Nat := N / 2 ^ (p - L) % 2 ^ L
+/-- The `L` bits of `N` just below bit `p`. If there are fewer, they are the highest of the `L`, and the others are 0. -/
+def peek (N p L : Nat) : Nat := N * 2 ^ L / 2 ^ p % 2 ^ L
 
 /-- A table has one entry for each value of the next `L` bits: the length of the code that they begin with in the low byte, and its symbol above. -/
 structure Table where
@@ -15,7 +15,7 @@ structure Table.Valid (T : Table) : Prop where
   bits : ∀ x, x < 2 ^ T.L → 1 ≤ T.entry x % 256 ∧ T.entry x % 256 ≤ T.L ∧ T.entry x < 65536
 
 variable (T : Table) (N p : Nat)
-/-- How many bits of `N` are left after `k` symbols, if `p` were at the start. -/
+/-- How many bits of `N` are left after `k` symbols, if `p` were at the start. That none are left at the end of a stream is for the caller to check. -/
 def pos : Nat → Nat
   | 0 => p
   | k + 1 => pos k - T.entry (peek N (pos k) T.L) % 256

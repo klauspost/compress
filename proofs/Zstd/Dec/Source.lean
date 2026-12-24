@@ -52,9 +52,9 @@ structure Src.Good (z : Fills) (mem : Mem) : Prop where
   prev : ∀ d ∈ [144, 152, 160], 1 ≤ num mem g.s d ∧ num mem g.s d < 2 ^ 63
 
 /-- What a decoder leaves of the reader and of the repeated offsets, if the format says that the state behind the sequences is `x`: the reader is at the bit of `x`,
-and is one again. -/
+and is one again. If it has used all its 64 bits, it is at the start of the stream: Go's `br.close` looks only at `bitsRead`, and would miss bits that are left below. -/
 structure Src.Left (mem mem' : Mem) (x : State) : Prop where
-  bit : g.bitsRead mem' ≤ 64 ∧ 8 * g.cursor mem' + 64 - g.bitsRead mem' = x.p
+  bit : (g.bitsRead mem' ≤ 64 ∧ (g.bitsRead mem' < 64 ∨ g.cursor mem' = 0)) ∧ 8 * g.cursor mem' + 64 - g.bitsRead mem' = x.p
   value : g.value mem' = g.stream mem / 2 ^ (8 * g.cursor mem') % 2 ^ 64
   prev : num mem' g.s 144 = x.r.r1 ∧ num mem' g.s 152 = x.r.r2 ∧ num mem' g.s 160 = x.r.r3
 end Zstd.Dec

@@ -7,7 +7,8 @@ namespace Zstd.Fse
 
 /-- How many cells a symbol of probability `p` gets. -1 means "less than 1", which still gets one cell. -/
 def cells (p : Int) : Nat := if p = -1 then 1 else p.toNat
-/-- What `readNCount` has checked. -/
+/-- What `readNCount` has checked. It takes one symbol that has all cells: 4.1.1 wants "two or more symbols with nonzero probability", but 3.1.1.3.2.1 says that one
+"will work". The reference decoder also takes it. -/
 structure Valid (L : Nat) (c : List Int) : Prop where
   log : 5 ≤ L ∧ L ≤ 9
   least : ∀ p ∈ c, -1 ≤ p

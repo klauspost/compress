@@ -10,8 +10,9 @@ def cell (p : Part) (w : Nat) : Cell where
   extra := w / 256 % 256
   next := w / 65536 % 65536
   base := w / 4294967296 + match p with | .off => if w / 256 % 256 ≤ 1 then 1 else 3 | _ => 0
-/-- What the format says of the cells that a table of `n` cells may have. For offsets, see "Offset Codes", 3.1.1.3.2.1.1: the number
-is `2 ^ extra` and more, and Go takes no code above 30. For the lengths, see Tables 14 and 16. -/
+/-- What the decoders need of the cells of a table of `n` cells. For offsets, see "Offset Codes", 3.1.1.3.2.1.1: the number is `2 ^ extra` and more, and Go takes
+no code above 30. For the lengths, this is **less than the format says**: every row of Tables 16 and 17 is allowed, but so are bases and extra bits that no row has. The
+theorems then hold for more tables than Go makes. That Go makes the right ones is not proved. -/
 structure Valid (n : Nat) (p : Part) (c : Cell) : Prop where
   next : c.next + 2 ^ c.bits ≤ n
   num : match p with

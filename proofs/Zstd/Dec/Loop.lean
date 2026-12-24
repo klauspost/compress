@@ -41,7 +41,7 @@ def Wr (m : Nat → Byte) (q : Nat) (l : List Seq) : Prop :=
 /-- What is left in the end, if the format gives `y` for the sequences that go to `q` and behind. -/
 def Res (W : World) (M : K → Nat → Byte) (N cnt q S : Nat) (m : Nat → Byte) (y : Option (List Seq × State)) (u : St) : Prop := Fr W M u ∧ match y with
   | none => Err W cnt u ∨ u.rt = 0 ∧ le u.m1 (W.base .k1 + 32) 8 = 0 ∧ 64 < le u.m1 (W.base .k1 + 40) 1
-  | some (l, x) => ∃ c r m', Fin W N c r ((S + total l) % W64) x.lits x.r m' u ∧ r ≤ 64 ∧ x.p = 8 * c + 64 - r ∧ Wr m' q l ∧ ∀ i, i < q → m' i = m i
+  | some (l, x) => ∃ c r m', Fin W N c r ((S + total l) % W64) x.lits x.r m' u ∧ (r ≤ 64 ∧ (r < 64 ∨ c = 0)) ∧ x.p = 8 * c + 64 - r ∧ Wr m' q l ∧ ∀ i, i < q → m' i = m i
 
 theorem loop_ok (G : Fx W cnt) (T : Ks W M z sz lim) (hN : N = le (M .k7) (W.base .k7) (W.len .k7)) : ∀ n q S L w x m s c r, Env W M v n q S L w x m s → Rdr v N c r s →
     s.get (rz v) = W.base .k7 + c → W.base .k6 ≤ q → q + 24 * (n + 1) = W.base .k6 + W.len .k6 → n < cnt → Prev.Ok x → L < 9223372036854775808 →
@@ -60,7 +60,7 @@ theorem loop_ok (G : Fx W cnt) (T : Ks W M z sz lim) (hN : N = le (M .k7) (W.bas
       refine match_ok G E1 R1 z1 (by omega) (by omega) (by omega) (by omega) (Nat.mod_lt _ (by decide)) (by omega) ⟨hx1.1.2, hx1.2.1.2, hx1.2.2.2⟩ (fun n' h => by omega) fun _ u f F => go u ?_
       by_cases c64 : r1 ≤ 64
       · rw [a1 c64]
-        refine ⟨f, c1, r1, m1, ?_, c64, rfl, fun i e' hi => ?_, b2⟩
+        refine ⟨f, c1, r1, m1, ?_, ⟨c64, by omega⟩, rfl, fun i e' hi => ?_, b2⟩
         · simpa only [total, List.map, List.sum_cons, List.sum_nil, Nat.add_zero, Nat.add_comm e.ll] using F
         · obtain ⟨rfl, rfl⟩ : i = 0 ∧ e = e' := by cases i <;> simp_all
           exact b1
@@ -76,7 +76,7 @@ theorem loop_ok (G : Fx W cnt) (T : Ks W M z sz lim) (hN : N = le (M .k7) (W.bas
     · rw [ite_eq_left h, all_succ] at go
       refine match_ok G E1 R1 z1 (by omega) (by omega) (by omega) (by omega) (Nat.mod_lt _ (by decide)) (by omega) ⟨hx1.1.2, hx1.2.1.2, hx1.2.2.2⟩ (fun n' h s2 E2 R2 z2 => ?_) fun h => by omega
       obtain rfl : n = n' := by omega
-      refine ih (q + 24) _ L1 w1 x1 m1 s2 c1 r1 E2 R2 z2 (by omega) (by omega) (by omega) hx1 hL1 hw1 (by omega) a3 a4 fun u f => go u ?_
+      refine ih (q + 24) _ L1 w1 x1 m1 s2 c1 r1 E2 R2 z2 (by omega) (by omega) (by omega) hx1 hL1 hw1 (by omega) (by omega) a4 fun u f => go u ?_
       by_cases c64 : r1 ≤ 64
       · rw [ite_eq_left c64] at f
         rw [a1 c64]

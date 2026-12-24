@@ -35,6 +35,8 @@ structure Pre (v : Huff.V) (k : Kind) (P : Addr) (mem : Mem) : Prop where
   ptrs : mem.readW (g.ctx + 112) 64 = g.out ∧ mem.readW (g.ctx + 144) 64 = g.lit ∧ mem.readW (g.ctx + 176) 64 = g.his
   nums : num mem g.ctx 104 = g.llen ∧ num mem g.ctx 128 = g.room ∧ num mem g.ctx 136 = g.pos ∧ num mem g.ctx 184 = g.hlen ∧ num mem g.ctx 200 < 2 ^ 63 ∧ num mem g.ctx 96 < 2 ^ 63
   pos : g.pos ≤ g.room
+  /-- Also the bytes behind the literals that a function may read, `Slack.n`, are not in the output. For `DecodeAll` that is up to its caller, as its doc comment says:
+  literals that are not compressed are read where they are in the input. -/
   places : Places (g.rd k P) (g.wr v P)
 
 /-- What a decoder leaves if the format says that the sequences are `l`, the state behind them is `x`, the literals `l'` are left, and all that was decoded is `o`. -/

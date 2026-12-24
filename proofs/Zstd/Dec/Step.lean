@@ -11,13 +11,13 @@ variable {W : World} {M : K → Nat → Byte} {v : V} {cnt n q S L : Nat} {w : P
 /-- What `match_len_ofs_ok` starts from, when the format's `one` gives `y` for this sequence: if the stream did not end in it, it is the sequence `e`, which is in
 memory at `q`, and everything is as in the state after it. -/
 def Nx (W : World) (M : K → Nat → Byte) (Q : St → Prop) (v : V) (z : Fills) (sz lim : Part → Nat) (N n q S : Nat) (m : Nat → Byte) (y : Option (Seq × State)) : Prop :=
-  ∀ s c r w x L m' (e : Seq), (r ≤ 64 → y = some (e, ⟨8 * c + 64 - r, fun p => cell p (w p), x, L⟩)) → (64 < r → c = 0 ∧ y = none) → r < 200 → c + 8 ≤ W.len .k7 ∨ c = 0 →
+  ∀ s c r w x L m' (e : Seq), (r ≤ 64 → y = some (e, ⟨8 * c + 64 - r, fun p => cell p (w p), x, L⟩)) → (64 < r → c = 0 ∧ y = none) → r < 64 ∨ c = 0 ∧ r < 200 → c + 8 ≤ W.len .k7 ∨ c = 0 →
     Env W M v n q ((S + (e.ml + e.ll)) % W64) L w x m' s → Rdr v N c r s → s.get (rz v) = W.base .k7 + c → (∀ p, Okw sz lim z p (w p)) → Prev.Ok x → L < 9223372036854775808 →
     le m' q 8 = e.ll ∧ le m' (q + 8) 8 = e.ml ∧ le m' (q + 16) 8 = e.off → (∀ i, i < q → m' i = m i) → Run (code v z) W Q (code v z .match_len_ofs_ok) s
 
 /-- From the numbers in memory on: the offset, and the checks. -/
 theorem rest_ok (G : Fx W cnt) (E : Env W M v n q S L w x m s) (R : Rdr v N c r s) (hz : s.get (rz v) = W.base .k7 + c) (hq : W.base .k6 ≤ q ∧ q + 24 ≤ W.base .k6 + W.len .k6)
-    (hn : n < cnt) (hx : Prev.Ok x) (hL : L < 9223372036854775808) (hw : ∀ p, Okw sz lim z p (w p)) (hr : r < 200) (hc : c + 8 ≤ W.len .k7 ∨ c = 0) {o ml ll e : Nat} (he : s.get (re v) = e) (h1 : e ≤ 1 → o ≤ 2) (h2 : 1 < e → 1 ≤ o)
+    (hn : n < cnt) (hx : Prev.Ok x) (hL : L < 9223372036854775808) (hw : ∀ p, Okw sz lim z p (w p)) (hr : r < 64 ∨ c = 0 ∧ r < 200) (hc : c + 8 ≤ W.len .k7 ∨ c = 0) {o ml ll e : Nat} (he : s.get (re v) = e) (h1 : e ≤ 1 → o ≤ 2) (h2 : 1 < e → 1 ≤ o)
     (h3 : 3 ≤ ml ∧ ml ≤ 131074) (h4 : ll < 131072) (h5 : o < 8589934592) (ho : le m (q + 16) 8 = o) (hm : le m (q + 8) 8 = ml) (hl : le m q 8 = ll) {y : Option (Seq × State)} {vs : Part → Nat} (v1 : vs .off = o + if e ≤ 1 then 1 else 3)
     (v2 : vs .ml = ml) (v3 : vs .ll = ll) (y1 : r ≤ 64 → y = fin vs (fun p => cell p (w p)) (8 * c + 64 - r) x L) (y2 : 64 < r → c = 0 ∧ y = none)
     (bad : y = none → ∀ u, Fr W M u → Err W cnt u → Q u) (go : Nx W M Q v z sz lim N n q S m y) : Run (code v z) W Q (code v z .skip_update) s := by

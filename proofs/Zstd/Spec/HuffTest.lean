@@ -5,5 +5,8 @@ We take Table 25, which follows the rule in the text above it and is what huff0 
 namespace Zstd.Huff
 def example25 : Table := ⟨4, fun x => if x = 0 then 4 + 256 * 4 else if x = 1 then 4 + 256 * 5 else if x < 4 then 3 + 256 * 2 else if x < 8 then 2 + 256 * 1 else 1⟩
 example : (List.range 4).map (sym example25 0b0000110100010000 11) = [0, 1, 5, 4] ∧ pos example25 0b0000110100010000 11 4 = 0 := by decide +kernel
+/-! Near the start of a stream, fewer bits are left than the longest code has. `1` is 0, and `01` is 1. -/
+example : (List.range 1).map (sym example25 0b11 1) = [0] ∧ pos example25 0b11 1 1 = 0 := by decide +kernel
+example : (List.range 2).map (sym example25 0b1011 3) = [1, 0] ∧ pos example25 0b1011 3 2 = 0 := by decide +kernel
 theorem example25_valid : example25.Valid := ⟨by decide, by decide +kernel⟩
 end Zstd.Huff

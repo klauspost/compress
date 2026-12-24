@@ -49,9 +49,9 @@ theorem Src.reader_of (r : MRel W F P mem mem' u.mem rt sl) (X : Fixed W F P rd 
     g.cursor mem' = le (u.mem .k1) (W.base .k1 + 32) 8 ∧ g.bitsRead mem' = le (u.mem .k1) (W.base .k1 + 40) 1 :=
   ⟨r.num X .k1 e (by omega), by rw [← r.at X .k1 e (d := 40) (w := 1) (by omega) (by decide), at_read, ← at8]; rfl⟩
 theorem Src.left_of (r : MRel W F P mem mem' u.mem rt sl) (X : Fixed W F P rd wr) (e0 : g.s.toNat = W.base .k0) (l0 : W.len .k0 = 264) (e1 : g.br.toNat = W.base .k1) (l1 : W.len .k1 = 41)
-    {c b : Nat} {x : State} (B : Back W (g.stream mem) c b x.r u) (b64 : b ≤ 64) (xp : x.p = 8 * c + 64 - b) : g.Left mem mem' x := by
+    {c b : Nat} {x : State} (B : Back W (g.stream mem) c b x.r u) (b64 : b ≤ 64 ∧ (b < 64 ∨ c = 0)) (xp : x.p = 8 * c + 64 - b) : g.Left mem mem' x := by
   obtain ⟨cu, bi⟩ := Src.reader_of r X e1 l1
   replace cu := cu.trans B.cur; replace bi := bi.trans B.bits
-  exact ⟨⟨by rw [bi]; exact b64, by rw [cu, bi]; exact xp.symm⟩, by rw [cu]; exact (r.num X .k1 e1 (d := 24) (by omega)).trans B.val,
+  exact ⟨⟨by rw [cu, bi]; exact b64, by rw [cu, bi]; exact xp.symm⟩, by rw [cu]; exact (r.num X .k1 e1 (d := 24) (by omega)).trans B.val,
     (r.num X .k0 e0 (by omega)).trans B.p1, (r.num X .k0 e0 (by omega)).trans B.p2, (r.num X .k0 e0 (by omega)).trans B.p3⟩
 end Zstd.Dec

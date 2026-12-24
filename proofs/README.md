@@ -26,14 +26,21 @@ writes nothing but the memory it is given.
 A proof is worth no more than the statement it proves. Lean checks everything else, so these are the parts to read:
 
 - What the format says: `Zstd/Spec`. The files there whose names end in `Test` check it against the tables and examples that the RFC prints, and against Go's
-  encoding tables for the predefined distributions. The RFC contradicts itself twice, in Tables 25 and 26, and in the last rows of Table 18. `HuffTest.lean` and
-  `SeqTest.lean` say which reading we take.
+  encoding tables for the predefined distributions. The RFC contradicts itself in three places: in Tables 25 and 26, in the last rows of Table 18, and on whether an
+  FSE table may have only one symbol. `HuffTest.lean`, `SeqTest.lean` and `Fse.lean` say which reading we take.
 - What each function is given and promises, the same for both architectures: each `Contract.lean`, with `Dec/Source.lean`, `Dec/Cell.lean`, and the variants in
   each `Fn.lean`. Each `Test.lean` beside a contract has a memory for which its assumptions hold.
-- What the contracts assume, which Go code sees to and which is not proved: that the tables and the bit reader are valid; that the memory that a function writes
-  overlaps nothing else that it is given; and that addresses are below 2^48, as an operating system gives them to a program. They say nothing about what happens
-  otherwise. `executeSimple` does not check that the output has room, or that there are enough literals: it relies on what `decode` found and on Go's check of
-  `seqSize`. And `decode` and `decodeSync` may return no error if only the last sequence is behind the end of the stream, which Go's `br.close` has to find.
+- What the contracts assume, which is not proved: that the tables and the bit reader are valid; that the memory that a function writes overlaps nothing else that
+  it is given; and that addresses are below 2^48, as an operating system gives them to a program. They say nothing about what happens otherwise. Go code sees to
+  most of this, but **callers of `DecodeAll` have to keep the input and the output apart**, up to the capacity of each, which Go does not check.
+  `DecodeAll(buf[:n], buf[n:n])` does not: the fast copies may read 32 bytes behind literals that are still in the input, if its capacity has them. With `buf[:n:n]`
+  they do not. `executeSimple` does not check that the output has room, or that there are enough literals: it relies on what `decode` found and on Go's check of
+  `seqSize`.
+- What the format does not allow, but only Go checks: a last sequence that is behind the end of the stream, for which `decode` and `decodeSync` may return no error,
+  and bits that are left behind it (both `br.close`); a block that makes more than its limit (`seqSize`); bits that are left at the end of a Huffman stream (huff0's
+  bit reader); and when an offset may reach into a dictionary from more than a window away (`canUseDictAsHist`).
+- What the tables hold. The contracts allow more length codes than the RFC has, and `read_seqs` is about the codes that the encoder is given. So a wrong base, or a wrong
+  code for a length, in Go's tables would not break a proof.
 - What the instructions do: the models of x86-64 and arm64 in
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names. The
   instructions that they lack are ours, in each `Vg.lean`. So are the rules for jumps, at the top of `Zstd/Link.lean`.

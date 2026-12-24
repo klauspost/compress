@@ -16,10 +16,13 @@ theorem cont_bit (N o c i : Nat) : (cont N o c).testBit i = (decide (i < 64) && 
   rw [cont, show W64 = 2 ^ 64 from rfl, Nat.testBit_mod_two_pow, Nat.testBit_mul_two_pow, win_bit]
   by_cases h : i < 64 <;> by_cases h' : c ≤ i <;> simp [h, h']; omega
 
+/-- Where `L` bits are left. -/
+theorem peek_eq {N p L : Nat} (h : L ≤ p) : peek N p L = N / 2 ^ (p - L) % 2 ^ L := by
+  rw [peek, show 2 ^ p = 2 ^ (p - L) * 2 ^ L by rw [← Nat.pow_add, Nat.sub_add_cancel h], Nat.mul_div_mul_right _ _ (Nat.two_pow_pos L)]
 /-- The top `L` bits of the container are the next ones of the stream. -/
 theorem cont_peek {N o c L : Nat} (h : c + L ≤ 64) : cont N o c / 2 ^ (64 - L) = peek N (8 * o + 64 - c) L := by
   refine Nat.eq_of_testBit_eq fun i => ?_
-  rw [Nat.testBit_div_two_pow, cont_bit, peek, Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
+  rw [Nat.testBit_div_two_pow, cont_bit, peek_eq (by omega), Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
   by_cases hi : i < L
   · rw [show 8 * o + (i + (64 - L) - c) = i + (8 * o + 64 - c - L) by omega]
     simp [hi, show i + (64 - L) < 64 by omega, show c ≤ i + (64 - L) by omega]
@@ -54,7 +57,7 @@ theorem scont_bit (N o c i : Nat) : (scont N o c).testBit i = (decide (i < 64) &
   · simp only [show ¬ 0 = i - c by omega, decide_false, Bool.or_false]; simp; omega
 theorem scont_peek {N o c L : Nat} (h : c + L < 64) : scont N o c / 2 ^ (64 - L) = peek N (8 * o + 64 - c) L := by
   refine Nat.eq_of_testBit_eq fun i => ?_
-  rw [Nat.testBit_div_two_pow, scont_bit, peek, Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
+  rw [Nat.testBit_div_two_pow, scont_bit, peek_eq (by omega), Nat.testBit_mod_two_pow, Nat.testBit_div_two_pow]
   by_cases hi : i < L
   · rw [show 8 * o + (i + (64 - L) - c) = i + (8 * o + 64 - c - L) by omega]
     simp [hi, show i + (64 - L) < 64 by omega, show c ≤ i + (64 - L) by omega, show ¬ i + (64 - L) = c by omega]

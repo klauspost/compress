@@ -15,14 +15,14 @@ structure Cell where
 /-- Reads the `n` bits of `N` just below bit `p`, and says at what bit the reader is then. There may be too few. -/
 def take (N p n : Nat) : Option (Nat × Nat) := if n ≤ p then some (N / 2 ^ (p - n) % 2 ^ n, p - n) else none
 
-/-- "Decoding starts by reading the Number_of_Bits required to decode offset. It then does the same for Match_Length and then for
+/-- "Decoding starts by reading the Number_of_Bits required to decode offset. It does the same for Match_Length and then for
 Literals_Length." -/
 def nums (N : Nat) (s : Part → Cell) (p : Nat) : Option ((Part → Nat) × Nat) := do
   let (o, p) ← take N p (s .off).extra
   let (m, p) ← take N p (s .ml).extra
   let (l, p) ← take N p (s .ll).extra
   some (fun | .ll => (s .ll).base + l | .ml => (s .ml).base + m | .off => (s .off).base + o, p)
-/-- "If it is not the last sequence in the block, the next operation is to update states. Using the rules pre-calculated in the decoding tables,
+/-- "If it is not the last sequence in the block, the next operation is to update states. Using the rules precalculated in the decoding tables,
 Literals_Length_State is updated, followed by Match_Length_State, and then Offset_State." -/
 def states (T : Part → Nat → Cell) (N : Nat) (s : Part → Cell) (p : Nat) : Option ((Part → Cell) × Nat) := do
   let (l, p) ← take N p (s .ll).bits
@@ -59,7 +59,8 @@ def one (T : Part → Nat → Cell) (N : Nat) (last : Bool) (x : State) : Option
   let (s, p) ← if last then some (x.s, p) else states T N x.s p
   let (o, r) := offset (v .off) (v .ll) x.r
   if o = 0 ∨ x.lits < v .ll then none else some (⟨v .ll, v .ml, o⟩, ⟨p, s, r, x.lits - v .ll⟩)
-/-- `n` sequences, the last of a block. -/
+/-- `n` sequences, the last of a block. "At the end, the bitstream shall be entirely consumed; otherwise, the bitstream is considered corrupted": that is, the last state's
+`p` is 0. This gives `p`, and leaves it to the caller to check. -/
 def all (T : Part → Nat → Cell) (N : Nat) : Nat → State → Option (List Seq × State)
   | 0, x => some ([], x)
   | n + 1, x => do

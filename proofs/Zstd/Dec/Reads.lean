@@ -124,7 +124,7 @@ structure Nums (e o ml ll : Nat) (vs : Part → Nat) : Prop where
 def Skip (code : Lab → List (Ln Lab)) (W : World) (Q : St → Prop) (M : K → Nat → Byte) (u : U) (v : V) (z : Fills) (sz lim : Part → Nat) (N n : Nat)
     (I : List (Part × Nat) → St → Prop) (l : Lab) (y : Option ((Part → Nat) × (Part → Cell) × Nat)) : Prop :=
   ∀ s c r w o ml ll e vs, Rdy W M u v N n w c r s → s.get (uz u v) = W.base (ks u) + c → s.get (ue u v) = e → I [(.ll, ll), (.ml, ml), (.off, o)] s → Nums e o ml ll vs →
-    (r ≤ 64 → y = some (vs, fun p => cell p (w p), 8 * c + 64 - r)) → (64 < r → c = 0 ∧ y = none) → r < 200 → c + 8 ≤ W.len (ks u) ∨ c = 0 → (∀ p, Okw sz lim z p (w p)) →
+    (r ≤ 64 → y = some (vs, fun p => cell p (w p), 8 * c + 64 - r)) → (64 < r → c = 0 ∧ y = none) → r < 64 ∨ c = 0 ∧ r < 200 → c + 8 ≤ W.len (ks u) ∨ c = 0 → (∀ p, Okw sz lim z p (w p)) →
     Run code W Q (code l) s
 
 /-! Whether a sequence is the last. -/
@@ -141,7 +141,7 @@ theorem tail_ok {I} (A : Sto code W Q u v st I) (G : Szs W) (T : Ks W M z sz lim
     (hw : ∀ p, Okw sz lim z p (w p)) (hc : c2 + 8 ≤ W.len (ks u) ∨ c2 = 0) {go gm : Nat} (hr : r ≤ 64) (g1 : Got N c r (w .off / 256 % 256) go)
     (g2 : Got N c (r + w .off / 256 % 256) (w .ml / 256 % 256) gm) (e : 8 * c2 + (r + w .off / 256 % 256 + w .ml / 256 % 256) = 8 * c + r2)
     (h1 : r + w .off / 256 % 256 + w .ml / 256 % 256 ≤ 64 ∨ c = 0) (hI : I [(.ml, w .ml / 4294967296 + gm), (.off, w .off / 4294967296 + go)] s)
-    (hB : r2 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256 ≤ 64 ∨ c2 = 0) (h110 : r2 ≤ 110) {l : Lab}
+    (hB : r2 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256 < 64 ∨ c2 = 0) (h110 : r2 ≤ 110) {l : Lab}
     (good : Skip code W Q M u v z sz lim N n I l (pre (tab W M) N (n == 0) (fun p => cell p (w p)) (8 * c + 64 - r))) : Run code W Q (tail u v st l) s := by
   have b1 := (hw .ll).bits (T.le _); have b2 := (hw .ml).bits (T.le _); have b3 := (hw .off).bits (T.le _)
   have el := ((hw .ll).ll (g := 0) (Nat.pow_pos (by decide))).1
@@ -180,11 +180,13 @@ theorem tail_ok {I} (A : Sto code W Q u v st I) (G : Szs W) (T : Ks W M z sz lim
     obtain ⟨y1, y2⟩ := pre_ok (T := tab W M) (N := N) (c := c) (r := r) (c2 := c2) (r2 := r2) (r3 := r2 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256)
       (last := false) (s := fun p => cell p (w p)) (g := gg) (gs := gs) hr g1 g2 e g3 (fun _ => G3)
       (by simp only [Bool.false_eq_true, ite_false, cell]; omega) h1
+    have c0 := fun h => hB.resolve_left (Nat.not_lt_of_le (Nat.le_of_lt h))
+    have lt : r2 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256 < 200 := by clear hB h1 e; omega
     have H5 : Rdy W M u v N n (fun p => tabw W M p (w p / 65536 % 65536 + gs p)) c2 (r2 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256) s5 :=
       ⟨R5, ⟨fun p => (K5.r _ (by cases u <;> cases v <;> cases p <;> decide)).trans (H4.T.a p), fun p => (K5.m _).trans (H4.T.m p)⟩, a5,
         (K5.r _ (by cases u <;> cases v <;> decide)).trans H4.i, (K5.m _).trans H4.k⟩
     exact good _ _ _ _ _ _ _ _ _ H5 ((K5.r _ (by cases u <;> cases v <;> decide)).trans z4) ((K5.r _ (by cases u <;> cases v <;> decide)).trans a4)
-      (A.keep I4 (K5.mono (by cases u <;> cases v <;> decide))) NN y1 (fun h => ⟨hB.resolve_left (Nat.not_le_of_lt h), y2 h (hB.resolve_left (Nat.not_le_of_lt h))⟩) (by omega) hc
+      (A.keep I4 (K5.mono (by cases u <;> cases v <;> decide))) NN y1 (fun h => ⟨c0 h, y2 h (c0 h)⟩) (hB.imp_right fun q => ⟨q, lt⟩) hc
       fun p => (hw p).next T (G3.lt p)
 
 /-- The first two numbers. -/
@@ -205,7 +207,7 @@ theorem front_ok {I} (A : Sto code W Q u v st I) (H : Rdy W M u v N n w c r s) (
   refine A.st .ml (A.keep I2 (K3.mono (tmp_chg u v))) a3 (by omega) fun s4 S4 I4 => ?_
   exact go s4 g1 g3 G1 G3 I4 ((H2.keep K3.uz R3).same S4) ((S4.r _ (by simp [use])).trans (p3.trans ((S2.r _ (by simp [use])).trans (p1.trans hp))))
 
-theorem fit {r c d n : Nat} (h : r ≤ 7 ∨ c = 0) (hd : d ≤ n) (hn : n ≤ 57) : r + d ≤ 64 ∨ c = 0 := h.imp (fun _ => by omega) id
+theorem fit {r c d n : Nat} (h : r ≤ 7 ∨ c = 0) (hd : d ≤ n) (hn : n ≤ 56) : r + d < 64 ∨ c = 0 := h.imp (fun _ => by omega) id
 theorem back {a c' l : Nat} (h : a + 8 ≤ l ∨ a = 0) (h' : c' ≤ a) : c' + 8 ≤ l ∨ c' = 0 := by omega
 /-- **All reads for a sequence are the format's.** -/
 theorem reads_ok {I} (B : Reads code u v z st L) (A : Sto code W Q u v st I) (G : Szs W) (T : Ks W M z sz lim) (hN : N = le (M (ks u)) (W.base (ks u)) (W.len (ks u)))
@@ -240,7 +242,7 @@ theorem reads_ok {I} (B : Reads code u v z st L) (A : Sto code W Q u v st I) (G 
     have h1 := fit (d := w .off / 256 % 256 + w .ml / 256 % 256) e2 (Nat.le_refl _) (by omega)
     have hB := fit (d := w .off / 256 % 256 + w .ml / 256 % 256 + w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256) e2 (Nat.le_refl _) (by omega)
     simp only [← Nat.add_assoc] at h1 hB
-    exact tail_ok A G T H3 p3 hw hc' e1 g1 g2 rfl h1 I3 hB (by clear hB h1; omega) good
+    exact tail_ok A G T H3 p3 hw hc' e1 g1 g2 rfl (h1.imp Nat.le_of_lt id) I3 hB (by clear hB h1; omega) good
   | two =>
     obtain ⟨b1, b2, b3, b4⟩ := B'
     rw [b1]
@@ -251,6 +253,6 @@ theorem reads_ok {I} (B : Reads code u v z st L) (A : Sto code W Q u v st I) (G 
       have h1 := fit (d := w .off / 256 % 256 + w .ml / 256 % 256) e2 (Nat.le_refl _) (by omega)
       have hB := fit (d := w .ll / 256 % 256 + w .ll % 256 + w .ml % 256 + w .off % 256) k2 (Nat.le_refl _) (by omega)
       simp only [← Nat.add_assoc] at h1 hB
-      exact tail_ok A G T (H3.keep K4.uz R4) p4 hw (back hc' k3) e1 g1 g2 k h1 (A.keep I3 (K4.mono (tmp_chg u v))) hB (Nat.le_trans k1 (by decide)) good
+      exact tail_ok A G T (H3.keep K4.uz R4) p4 hw (back hc' k3) e1 g1 g2 k (h1.imp Nat.le_of_lt id) (A.keep I3 (K4.mono (tmp_chg u v))) hB (Nat.le_trans k1 (by decide)) good
     · exact pre_none (by simp only [need, cell]; omega)
 end Zstd.Dec

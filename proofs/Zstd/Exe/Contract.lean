@@ -37,6 +37,8 @@ structure Pre (v : Asm.Arch) (z : Slack) (P : Addr) (mem : Mem) : Prop where
   /-- And of all: there are enough literals. Go makes sure that the output has room, by the size that `decode` gives. -/
   lits : ((g.all mem).map fun q => q.ll).sum ≤ g.llen
   room : g.pos + ((g.all mem).map fun q => q.ll + q.ml).sum + z.n ≤ g.room
+  /-- Also the bytes behind the literals that a function may read, `Slack.n`, are not in the output. For `DecodeAll` that is up to its caller, as its doc comment says:
+  literals that are not compressed are read where they are in the input. -/
   places : Places (g.rd z P) (g.wr v P)
 
 structure Post (v : Asm.Arch) (P : Addr) (mem mem' : Mem) : Prop where
