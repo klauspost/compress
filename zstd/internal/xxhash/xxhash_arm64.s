@@ -27,6 +27,14 @@
 	ROR  $64-31, acc         \
 	MUL  prime1, acc
 
+// roundSplit is round, with the first multiplication outside of the dependency
+// chain through acc.
+#define roundSplit(acc, x) \
+	MUL prime2, x   \
+	ADD x, acc      \
+	ROR $64-31, acc \
+	MUL prime1, acc
+
 // round0 performs the operation x = round(0, x).
 #define round0(x) \
 	MUL prime2, x \
@@ -40,16 +48,24 @@
 
 // blockLoop processes as many 32-byte blocks as possible,
 // updating v1, v2, v3, and v4. It assumes that n >= 32.
+//
+// The rounds keep both multipliers of a Neoverse V1, V2 or V3 busy, so how
+// they interleave decides whether a block takes 4 cycles, or 5 to 9. This is
+// the best of about 200 orders for the blocks of a zstd frame. Loads that move
+// p on (LDP.P) cost a cycle per block on a V1 and V2. Without roundSplit, a V3
+// takes 9 cycles for data outside of its L1 cache; with more of it, the V1 and
+// V2 are slower.
 #define blockLoop() \
 	LSR     $5, n, nblocks  \
 	PCALIGN $16             \
 	loop:                   \
-	LDP.P   16(p), (x1, x2) \
-	LDP.P   16(p), (x3, x4) \
+	LDP     0(p), (x1, x2)  \
+	LDP     16(p), (x3, x4) \
 	round(v1, x1)           \
 	round(v2, x2)           \
-	round(v3, x3)           \
+	roundSplit(v3, x3)      \
 	round(v4, x4)           \
+	ADD     $32, p          \
 	SUB     $1, nblocks     \
 	CBNZ    nblocks, loop
 
