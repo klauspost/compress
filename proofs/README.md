@@ -1,0 +1,76 @@
+# Proofs of zstd's assembly
+
+These are machine-checked proofs, in [Lean](https://lean-lang.org), that the amd64 and arm64 assembly that `zstd` uses does what
+the format needs of it, for every input and not only those that a test or a fuzzer tries. The directory has its own `go.mod` so that
+`go get` does not download it.
+
+| Assembly | What is proved | Statement |
+|---|---|---|
+| `buildDtable_asm` (`zstd/fse_decoder_*.s`) | For valid probabilities it returns 0, and the table is the one that RFC 8878 defines, with Go's entry for each symbol. | `buildDtable_vg` |
+| `decompress1x_…main_loop_…` (`huff0/decompress_*.s`), 9 functions | The bytes written are the next symbols of the Huffman stream, and Go's bit reader is left just behind them. | `decompress1x_vg` |
+| `decompress4x_…main_loop_…` (`huff0/decompress_*.s`), 9 | The same for each of four streams. | `decompress4x_vg` |
+| `encodeSeqs_…` (`zstd/seqenc_*.s`), 3 | The bits written are those of the sequences, by the encoding tables that it is given. A decoder with tables that undo these reads the same sequences back (`read_seqs`). | `encodeSeqs_vg` |
+| `sequenceDecs_decode_…` (`zstd/seqdec_*.s`), 6 | The list of sequences is the one that RFC 8878 reads from the stream, or it returns an error if there is none. | `decode_vg` |
+| `sequenceDecs_executeSimple_…` (`zstd/seqdec_*.s`), 4 | The output is what the RFC says that a list of sequences makes, or it returns false if an offset is not valid. | `execute_vg` |
+| `sequenceDecs_decodeSync_…` (`zstd/seqdec_*.s`), 9 | Both of these together, and an error if the output has no room. | `decodeSync_vg` |
+| `Sum64`, `writeBlocks` (`zstd/internal/xxhash/xxhash_*.s`) | **Not that the hash is right.** Only what follows this table, and how many bytes `writeBlocks` says it has read. | `sum64_vg`, `writeBlocks_vg` |
+
+Each theorem is there for both architectures, and for amd64 with and without BMI2 where Go has both. Each also says that the function returns, and reads and
+writes nothing but the memory it is given.
+
+**Two functions have no proof**: the 32-bit arm decoder `sequenceDecs_decodeSync_arm`, and `x86extensions`, which asks the processor what it can do.
+`OTHERS`, in `check/check.py`, names them.
+
+## What to trust
+
+A proof is worth no more than the statement it proves. Lean checks everything else, so these are the parts to read:
+
+- What the format says: `Zstd/Spec`. The files there whose names end in `Test` check it against the tables and examples that the RFC prints, and against Go's
+  encoding tables for the predefined distributions. The RFC contradicts itself twice, in Tables 25 and 26, and in the last rows of Table 18. `HuffTest.lean` and
+  `SeqTest.lean` say which reading we take.
+- What each function is given and promises, the same for both architectures: each `Contract.lean`, with `Dec/Source.lean`, `Dec/Cell.lean`, and the variants in
+  each `Fn.lean`. Each `Test.lean` beside a contract has a memory for which its assumptions hold.
+- What the contracts assume, which Go code sees to and which is not proved: that the tables and the bit reader are valid; that the memory that a function writes
+  overlaps nothing else that it is given; and that addresses are below 2^48, as an operating system gives them to a program. They say nothing about what happens
+  otherwise. `executeSimple` does not check that the output has room, or that there are enough literals: it relies on what `decode` found and on Go's check of
+  `seqSize`. And `decode` and `decodeSync` may return no error if only the last sequence is behind the end of the stream, which Go's `br.close` has to find.
+- What the instructions do: the models of x86-64 and arm64 in
+  [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names. The
+  instructions that they lack are ours, in each `Vg.lean`. So are the rules for jumps, at the top of `Zstd/Link.lean`.
+- That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
+  systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
+  what it should be, but no proof covers it.
+
+Not covered: the Go code that calls the assembly, the 32-bit arm decoder, the time that anything takes, Go's assembler for other
+versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+
+## Checking
+
+    proofs/check/check.py
+
+needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`), Go, and GNU binutils for x86-64 and aarch64. It
+fetches Verified Garbage's models (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
+allowing only its three standard axioms, and compares the listings with the linked functions. The second time is `leanchecker`, which
+catches a proof that a compiler option let through. Run `check.py` once before opening the proofs in an editor, and again after
+changing the assembly: the models and the listings are not in git.
+
+## Changing the assembly
+
+`check.py` fails if zstd uses an assembly function that is neither proved nor named in `OTHERS`: add a proof, or a line to that list,
+which says in review that the function has none. It also fails when a change breaks a proof. Repair the proofs until Lean accepts them.
+The files to trust, above, stay as they are, so a change that only makes the code faster needs no review of its correctness beyond a
+passing `check.py`.
+
+The proofs are of steps on one small machine, `Zstd/Machine.lean`, that all functions share on both architectures: a step is what one
+instruction does, and memory is in separate regions. `gen.py` prints the assembly in those steps. `Vg.lean` says which instruction each
+step is on an architecture, and `Sim.lean` proves that the step does what Verified Garbage's machine does. So nothing about the small
+machine has to be trusted. A step that `asm.py` does not know needs a case there and in those three files.
+
+| Part of `Zstd/` | About |
+|---|---|
+| `Spec` | What the format needs |
+| `Machine`, `Tac`, `Any`, `Link`, `Call` | The small machine, the tactics that run code on it, and how a run on it becomes one on another machine |
+| `Fse`, `Huff1`, `Huff4`, `Enc`, `Dec`, `Exe`, `Sync`, `Xxh` | One proof for each row of the table at the top, in its order, for all variants on both architectures |
+| `Huff`, `Copy` | What `Huff1` and `Huff4`, and `Exe` and `Sync`, share: the bit container, and the copies. `Sync` also uses the bit reader of `Dec` |
+| `Code.lean` in these, `Sum` and `Blocks` | The listings, which are not in git |
+| `AMD64`, `ARM64` | `Vg.lean`, `Sim.lean`, and for each proof the theorem of the table at the top |

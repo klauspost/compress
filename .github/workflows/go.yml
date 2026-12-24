@@ -212,6 +212,36 @@ jobs:
             go test -exec qemu-arm -tags="$tags" -run '^FuzzDecodeAll$' ./zstd
           done
 
+  # The proofs of zstd's assembly in proofs/, and that they are about the code
+  # that Go links. See proofs/README.md.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Cache Lean build
+        uses: actions/cache@v6.1.0
+        with:
+          path: proofs/.lake
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/check/*.py', 'proofs/lean-toolchain', 'zstd/**/*.s', 'huff0/*.s') }}
+          restore-keys: proofs-
+
+      - name: Install Lean and binutils for arm64
+        run: |
+          sudo apt-get update && sudo apt-get install -y binutils-aarch64-linux-gnu
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Check the proofs
+        run: proofs/check/check.py
+
   fuzz:
     env:
       CGO_ENABLED: 0
