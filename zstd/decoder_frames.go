@@ -233,6 +233,10 @@ func readParallelFrame(r io.Reader, buf []byte, limit, maxWindow uint64, dicts m
 	if window > maxWindow || (h.HasFCS && size > limit) {
 		return buf, 0, false, nil
 	}
+	blockWindow := window
+	if h.SingleSegment && size < blockWindow {
+		blockWindow = size
+	}
 	// The stream decoder reports a missing dictionary before reading on.
 	if _, ok := dicts[h.DictionaryID]; !ok && h.DictionaryID != 0 {
 		return buf, 0, false, nil
@@ -254,7 +258,7 @@ func readParallelFrame(r io.Reader, buf []byte, limit, maxWindow uint64, dicts m
 		// Hand the stream decoder any block header it rejects, before
 		// waiting for the payload.
 		bt := blockType((v >> 1) & 3)
-		if bt == blockTypeReserved || n > maxCompressedBlockSize || uint64(n) > window ||
+		if bt == blockTypeReserved || n > maxCompressedBlockSize || uint64(n) > blockWindow ||
 			(bt == blockTypeCompressed && n < 2) {
 			return buf, 0, false, nil
 		}

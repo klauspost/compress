@@ -267,12 +267,22 @@ func (d *frameDec) reset(br byteBuffer) error {
 	return nil
 }
 
+// blockWindowSize returns the maximum block size permitted by RFC 8878 §3.1.1.2.4.
+// For single-segment frames, Window_Size equals Frame_Content_Size even when the
+// decoder raises d.WindowSize to MinWindowSize for the history buffer.
+func (d *frameDec) blockWindowSize() uint64 {
+	if d.SingleSegment && d.FrameContentSize < d.WindowSize {
+		return d.FrameContentSize
+	}
+	return d.WindowSize
+}
+
 // next will start decoding the next block from stream.
 func (d *frameDec) next(block *blockDec) error {
 	if debugDecoder {
 		println("decoding new block")
 	}
-	err := block.reset(d.rawInput, d.WindowSize)
+	err := block.reset(d.rawInput, d.blockWindowSize())
 	if err != nil {
 		println("block error:", err)
 		// Signal the frame decoder we have a problem.
@@ -350,7 +360,7 @@ func (d *frameDec) runDecoder(dst []byte, dec *blockDec) ([]byte, error) {
 	hashCRC := d.HasCheckSum && !d.o.ignoreChecksum
 	crcDone := crcStart
 	for {
-		err = dec.reset(d.rawInput, d.WindowSize)
+		err = dec.reset(d.rawInput, d.blockWindowSize())
 		if err != nil {
 			break
 		}

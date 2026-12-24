@@ -4356,6 +4356,9 @@ func TestDecodeFramesConcurrently(t *testing.T) {
 		{name: "reserved descriptor bit", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 1 << 3}, want: ErrReservedFrameHeaderBit},
 		{name: "oversized RLE block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeRLE, 200<<10))},
 		{name: "one-byte compressed block", sent: join(small[:smallHeader.HeaderSize], blockHeader(blockTypeCompressed, 1))},
+		{name: "single-segment oversized compressed block", sent: []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01, 0x1d, 0x00, 0x00}, want: ErrCompressedSizeTooBig},
+		{name: "single-segment oversized raw block", sent: join([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01}, blockHeader(blockTypeRaw, 2)), want: ErrWindowSizeExceeded},
+		{name: "single-segment oversized RLE block", sent: join([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01}, blockHeader(blockTypeRLE, 2)), want: ErrWindowSizeExceeded},
 	} {
 		pr, pw := io.Pipe()
 		go pw.Write(join(small, tc.sent))
@@ -4809,6 +4812,29 @@ func TestDecoderReservedFrameHeaderBit(t *testing.T) {
 		}
 		if _, err := io.ReadAll(dec); !errors.Is(err, ErrReservedFrameHeaderBit) {
 			t.Errorf("concurrency %d: Read: got %v, want %v", concurrency, err, ErrReservedFrameHeaderBit)
+		}
+		dec.Close()
+	}
+}
+
+func TestDecoderSingleSegmentBlockExceedsContentSize(t *testing.T) {
+	// Single-segment frame with Frame_Content_Size = 1 and a 3-byte compressed
+	// block. RFC 8878 §3.1.1.2.4 caps block size at min(Window_Size, 128 KB),
+	// where Window_Size == Frame_Content_Size for single-segment frames.
+	frame := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x01, 0x1d, 0x00, 0x00, 0x08, 0x75, 0x00}
+	for _, concurrency := range []int{1, 4} {
+		dec, err := NewReader(nil, WithDecoderConcurrency(concurrency))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dec.DecodeAll(frame, nil); !errors.Is(err, ErrCompressedSizeTooBig) {
+			t.Errorf("concurrency %d: DecodeAll: got %v, want %v", concurrency, err, ErrCompressedSizeTooBig)
+		}
+		if err := dec.Reset(bytes.NewReader(frame)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(dec); !errors.Is(err, ErrCompressedSizeTooBig) {
+			t.Errorf("concurrency %d: Read: got %v, want %v", concurrency, err, ErrCompressedSizeTooBig)
 		}
 		dec.Close()
 	}
