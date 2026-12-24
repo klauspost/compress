@@ -20,6 +20,15 @@ const (
 	betterShortTableSize = 1 << betterShortTableBits // Size of the table
 	betterShortTableMask = betterShortTableSize - 1  // Mask for table indices
 	betterShortLen       = 5                         // Bytes used for table hash
+
+	// Inside a match, every second byte is indexed for the first and up to
+	// the last betterIndexEnds bytes, and every betterIndexStep bytes between.
+	betterIndexEnds = 32
+	betterIndexStep = 16
+
+	// Each match is moved to s+1 at most betterMaxSkip times,
+	// so a run of ever longer matches doesn't become a run of literals.
+	betterMaxSkip = 4
 )
 
 // betterHashL is hashLen(u, betterLongTableBits, betterLongLen) with prime = prime8bytes.
@@ -227,6 +236,24 @@ encodeLoop:
 						break encodeLoop
 					}
 					// Index skipped...
+					if end := s - 1; end-index0 > 2*betterIndexEnds {
+						for dense := index0 + betterIndexEnds; index0 < dense; index0 += 2 {
+							cv0 := load6432(src, index0)
+							cv1 := cv0 >> 8
+							h0 := betterHashL(cv0, primeL)
+							off := index0 + e.cur
+							e.table[betterHashS(cv1, primeS)] = tableEntry{offset: off + 1, val: uint32(cv1)}
+							e.longTable[h0] = prevEntry{offset: off, prev: e.longTable[h0].offset}
+						}
+						for ; index0 < end-betterIndexEnds; index0 += betterIndexStep {
+							cv0 := load6432(src, index0)
+							cv1 := cv0 >> 8
+							h0 := betterHashL(cv0, primeL)
+							off := index0 + e.cur
+							e.table[betterHashS(cv1, primeS)] = tableEntry{offset: off + 1, val: uint32(cv1)}
+							e.longTable[h0] = prevEntry{offset: off, prev: e.longTable[h0].offset}
+						}
+					}
 					for end := s - 1; index0 < end; index0 += 2 {
 						cv0 := load6432(src, index0)
 						cv1 := cv0 >> 8
@@ -366,9 +393,6 @@ encodeLoop:
 				nextHashL = betterHashL(cv, primeL)
 				candidateL = e.longTable[nextHashL]
 				coffsetL = candidateL.offset - e.cur
-
-				// We can store it, since we have at least a 4 byte match.
-				e.longTable[nextHashL] = prevEntry{offset: s + checkAt + e.cur, prev: candidateL.offset}
 				if s-coffsetL < e.maxMatchOff && cv == load6432(src, coffsetL) {
 					// Found a long match, at least 8 bytes.
 					matchedNext := e.matchEnd(s+8+checkAt, coffsetL+8, src) - (s + checkAt)
@@ -420,6 +444,29 @@ encodeLoop:
 				break encodeLoop
 			}
 			cv = load6432(src, s)
+		}
+
+		// Check if there is a longer long match at s+1.
+		// Skipped for short matches, so end-7 cannot be before the candidate.
+		for sMax := s + betterMaxSkip; s < sMax && matched >= betterLongLen && s+1+matched < int32(len(src)); {
+			cv := load6432(src, s+1)
+			candidateL := e.longTable[betterHashL(cv, primeL)]
+			// A longer match must also match the 8 bytes ending at matched.
+			end := load6432(src, s+1+matched-7)
+			t2 := candidateL.offset - e.cur
+			if s+1-t2 >= e.maxMatchOff || end != load6432(src, t2+matched-7) || cv != load6432(src, t2) {
+				t2 = candidateL.prev - e.cur
+				if s+1-t2 >= e.maxMatchOff || end != load6432(src, t2+matched-7) || cv != load6432(src, t2) {
+					break
+				}
+			}
+			m := e.matchEnd(s+1+8, t2+8, src) - (s + 1)
+			if m <= matched {
+				break
+			}
+			s++
+			t = t2
+			matched = m
 		}
 
 		// Try to find a better match by searching for a long match at the end of the current best match
@@ -508,6 +555,24 @@ encodeLoop:
 
 		// Index match start+1 (long) -> s - 1
 		off := index0 + e.cur
+		if end := s - 1; end-index0 > 2*betterIndexEnds {
+			for dense := index0 + betterIndexEnds; index0 < dense; index0 += 2 {
+				cv0 := load6432(src, index0)
+				cv1 := cv0 >> 8
+				e.table[betterHashS(cv1, primeS)] = tableEntry{offset: off + 1, val: uint32(cv1)}
+				h0 := betterHashL(cv0, primeL)
+				e.longTable[h0] = prevEntry{offset: off, prev: e.longTable[h0].offset}
+				off += 2
+			}
+			for ; index0 < end-betterIndexEnds; index0 += betterIndexStep {
+				cv0 := load6432(src, index0)
+				cv1 := cv0 >> 8
+				e.table[betterHashS(cv1, primeS)] = tableEntry{offset: off + 1, val: uint32(cv1)}
+				h0 := betterHashL(cv0, primeL)
+				e.longTable[h0] = prevEntry{offset: off, prev: e.longTable[h0].offset}
+				off += betterIndexStep
+			}
+		}
 		for end := s - 1; index0 < end; index0 += 2 {
 			cv0 := load6432(src, index0)
 			cv1 := cv0 >> 8
