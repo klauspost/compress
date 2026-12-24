@@ -846,6 +846,7 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 	ll.flush(llEnc.actualTableLog)
 	wr.close()
 	b.output = wr.out
+	wr.out = nil
 
 	// Literals only would code the matched bytes at about the literals' rate.
 	// The product fits 32 bits, since there are few matched bytes.
