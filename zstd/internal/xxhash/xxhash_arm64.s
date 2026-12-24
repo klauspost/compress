@@ -40,17 +40,30 @@
 
 // blockLoop processes as many 32-byte blocks as possible,
 // updating v1, v2, v3, and v4. It assumes that n >= 32.
+//
+// The rounds of the 4 lanes are interleaved to keep both multipliers of a
+// Neoverse V1, V2 or V3 busy: a block takes 4 to 5 cycles, and up to 9 in other
+// orders. This is the best of about 1500 for blocks that a decoder has just
+// written. Lane 3 multiplies its input outside of the dependency chain (MUL and
+// ADD, not MADD), which the V3 needs. Loads that move p on (LDP.P) are slower on
+// the V1 and V2. The alignment of the loop makes no difference.
 #define blockLoop() \
-	LSR     $5, n, nblocks  \
-	PCALIGN $16             \
-	loop:                   \
-	LDP.P   16(p), (x1, x2) \
-	LDP.P   16(p), (x3, x4) \
-	round(v1, x1)           \
-	round(v2, x2)           \
-	round(v3, x3)           \
-	round(v4, x4)           \
-	SUB     $1, nblocks     \
+	LSR     $5, n, nblocks     \
+	PCALIGN $16                \
+	loop:                      \
+	LDP     0(p), (x1, x2)     \
+	LDP     16(p), (x3, x4)    \
+	MUL     prime2, x3         \
+	ADD     x3, v3             \
+	MADD    prime2, v2, x2, v2 \
+	ADD     $32, p             \
+	ROR     $64-31, v3         \
+	MUL     prime1, v3         \
+	round(v4, x4)              \
+	round(v1, x1)              \
+	ROR     $64-31, v2         \
+	MUL     prime1, v2         \
+	SUB     $1, nblocks        \
 	CBNZ    nblocks, loop
 
 // func Sum64(b []byte) uint64
