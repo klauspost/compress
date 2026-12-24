@@ -47,8 +47,6 @@ for F in gen.FUNCS.values():
     for a,n in gen.fns(F): PROVED.setdefault(f'{F["file"][3:]}_{a}.s',[]).append(n)
 # Assembly that zstd uses and that has no proof here.
 OTHERS={'zstd/seqdec_arm.s':['sequenceDecs_decodeSync_arm'],
-  'huff0/decompress_amd64.s':['decompress1x_main_loop_amd64', 'decompress1x_8b_main_loop_amd64', 'decompress1x_4b_main_loop_amd64', 'decompress1x_main_loop_bmi2', 'decompress1x_8b_main_loop_bmi2', 'decompress1x_4b_main_loop_bmi2', 'decompress4x_main_loop_amd64', 'decompress4x_8b_main_loop_amd64', 'decompress4x_4b_main_loop_amd64', 'decompress4x_main_loop_bmi2', 'decompress4x_8b_main_loop_bmi2', 'decompress4x_4b_main_loop_bmi2'],
-  'huff0/decompress_arm64.s':['decompress1x_main_loop_arm64', 'decompress1x_8b_main_loop_arm64', 'decompress1x_4b_main_loop_arm64', 'decompress4x_main_loop_arm64', 'decompress4x_8b_main_loop_arm64', 'decompress4x_4b_main_loop_arm64'],
   'zstd/seqenc_amd64.s':['encodeSeqs_amd64', 'encodeSeqs_bmi2'],
   'zstd/seqenc_arm64.s':['encodeSeqs_arm64'],
   'zstd/seqdec_amd64.s':['sequenceDecs_decode_amd64', 'sequenceDecs_decode_56_amd64', 'sequenceDecs_decode_bmi2', 'sequenceDecs_decode_56_bmi2', 'sequenceDecs_executeSimple_amd64', 'sequenceDecs_executeSimple_safe_amd64', 'sequenceDecs_decodeSync_amd64', 'sequenceDecs_decodeSync_56_amd64', 'sequenceDecs_decodeSync_safe_amd64', 'sequenceDecs_decodeSync_bmi2', 'sequenceDecs_decodeSync_56_bmi2', 'sequenceDecs_decodeSync_safe_bmi2'],

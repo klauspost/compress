@@ -9,7 +9,13 @@ from asm import Amd64,Arm64,parse
 # known by the values that `code` takes, whose types are `of`: the first is its architecture or, for huff0, its kind of processor.
 FUNCS=dict(Fse=dict(file='../zstd/fse_decoder',theorem='buildDtable_vg',frame=0,args=['s','ctx'],ret='ret',of='Arch',imp='Zstd.Machine',
     fn={('amd64',):'buildDtable_asm',('arm64',):'buildDtable_asm'},
-    points={'ctx':'k0','s':'k1','k0+0':'k2','k0+8':'k3','k0+16':'k4','k0+24':'k5'}))
+    points={'ctx':'k0','s':'k1','k0+0':'k2','k0+8':'k3','k0+16':'k4','k0+24':'k5'}),
+  Huff1=dict(file='../huff0/decompress',theorem='decompress1x_vg',frame=0,args=['ctx'],ret=None,of='Huff.V → Huff.Z',imp='Zstd.Huff.Fn',
+    fn={(v,z):f'decompress1x_{b}main_loop_{v}' for v in('amd64','bmi2','arm64') for z,b in dict(n5='',n7='8b_',n14='4b_').items()},
+    points={'ctx':'k0','k0+0':'k1','k0+32':'k2','k0+16':'k3','k0+56':'k4'}),
+  Huff4=dict(file='../huff0/decompress',theorem='decompress4x_vg',frame=40,args=['ctx'],ret=None,of='Huff.V → Huff.Z',imp='Zstd.Huff.Fn',
+    fn={(v,z):f'decompress4x_{b}main_loop_{v}' for v in('amd64','bmi2','arm64') for z,b in dict(n5='',n7='8b_',n14='4b_').items()},
+    points={'ctx':'k0','k0+0':'k1','k0+32':'k2','k0+16':'k3','k0+64':'k4','k0+72':'k4','k0+80':'k4','k0+88':'k4'}))
 arch=lambda key:'arm64' if key[0]=='arm64' else 'amd64'
 def fns(F):
     """The architecture and the name of each function."""

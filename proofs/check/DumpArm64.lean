@@ -1,4 +1,6 @@
 import Zstd.ARM64.Fse
+import Zstd.ARM64.Huff1
+import Zstd.ARM64.Huff4
 import VerifiedGarbage.TCB.AArch64.Encode
 /-! The encoding of each proved instruction, by Verified Garbage but for the ones that it lacks, for check/match.py. -/
 open Zstd.ARM64 VG.AArch64
@@ -25,3 +27,9 @@ def line : Vn VI VC L → String
 def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit :=
   IO.print (s!"== {f}\n" ++ String.join (all.map fun l => s!"L {name l}\n" ++ String.join ((code l).map (line · ++ "\n"))))
 #eval dump "zstd.buildDtable_asm" Zstd.Fse.Lab.all fse
+#eval dump "huff0.decompress1x_main_loop_arm64" Zstd.Huff1.Lab.all (huff1 .n5)
+#eval dump "huff0.decompress1x_8b_main_loop_arm64" Zstd.Huff1.Lab.all (huff1 .n7)
+#eval dump "huff0.decompress1x_4b_main_loop_arm64" Zstd.Huff1.Lab.all (huff1 .n14)
+#eval dump "huff0.decompress4x_main_loop_arm64" Zstd.Huff4.Lab.all (huff4 .n5)
+#eval dump "huff0.decompress4x_8b_main_loop_arm64" Zstd.Huff4.Lab.all (huff4 .n7)
+#eval dump "huff0.decompress4x_4b_main_loop_arm64" Zstd.Huff4.Lab.all (huff4 .n14)
