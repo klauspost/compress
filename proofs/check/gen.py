@@ -18,7 +18,10 @@ FUNCS=dict(Fse=dict(file='../zstd/fse_decoder',theorem='buildDtable_vg',frame=0,
     points={'ctx':'k0','k0+0':'k1','k0+32':'k2','k0+16':'k3','k0+64':'k4','k0+72':'k4','k0+80':'k4','k0+88':'k4'}),
   Enc=dict(file='../zstd/seqenc',theorem='encodeSeqs_vg',frame=48,args=['ctx'],ret=None,of='Huff.V',imp='Zstd.Huff.Fn',
     fn={(v,):f'encodeSeqs_{v}' for v in('amd64','bmi2','arm64')},
-    points={'ctx':'k0','k0+0':'k1','k0+16':'k2','k0+64':'k3','k0+72':'k4','k0+80':'k5','k0+88':'k6','k0+96':'k7','k0+104':'k8'}))
+    points={'ctx':'k0','k0+0':'k1','k0+16':'k2','k0+64':'k3','k0+72':'k4','k0+80':'k5','k0+88':'k6','k0+96':'k7','k0+104':'k8'}),
+  Dec=dict(file='../zstd/seqdec',theorem='decode_vg',frame=40,args=['s','br','ctx'],ret='ret',of='Huff.V → Fills',imp='Zstd.Dec.Fn',
+    fn={(v,z):f'sequenceDecs_decode_{b}{v}' for v in('amd64','bmi2','arm64') for z,b in dict(two='',one='56_').items()},
+    points={'s':'k0','br':'k1','ctx':'k2','k2+0':'k3','k2+24':'k4','k2+48':'k5','k2+104':'k6','k1+0':'k7'}))
 arch=lambda key:'arm64' if key[0]=='arm64' else 'amd64'
 def fns(F):
     """The architecture and the name of each function."""
