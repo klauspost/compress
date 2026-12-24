@@ -104,9 +104,8 @@ build_table_main_table:
 	ANDQ    $0x0000ffff, CX
 	SHLQ    $0x10, CX
 	ORQ     CX, R9
-	MOVQ    R9, (SI)(R8*8)
 	CMPQ    R10, AX
-	JLE     build_table_check1_ok
+	JB      build_table_check1_ok
 	MOVQ    ctx+8(FP), CX
 	MOVQ    R10, 32(CX)
 	MOVQ    AX, 40(CX)
@@ -114,6 +113,7 @@ build_table_main_table:
 	RET
 
 build_table_check1_ok:
+	MOVQ R9, (SI)(R8*8)
 	INCQ R8
 	CMPQ R8, AX
 	JL   build_table_main_table
