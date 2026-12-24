@@ -22,6 +22,7 @@ import (
 	"testing/iotest"
 	"testing/synctest"
 	"time"
+	"weak"
 
 	"github.com/klauspost/compress/huff0"
 	"github.com/klauspost/compress/internal/cpuinfo"
@@ -420,6 +421,9 @@ func TestEncodeAllInPlace(t *testing.T) {
 		if cap(base.hist) > 0 && len(src) > 0 && &base.hist[:1][0] == &src[0] {
 			t.Fatal("pooled encoder hist aliases caller src")
 		}
+		if blk := enc.Block(); blk != nil && blk.wr.out != nil {
+			t.Fatalf("pooled encoder bitWriter retains output slice (cap=%d)", cap(blk.wr.out))
+		}
 	}
 
 	cases := []struct {
@@ -515,6 +519,125 @@ func TestEncodeAllInPlace(t *testing.T) {
 					checkNoRetain(t, e, src, true)
 				}
 			})
+		})
+	}
+}
+
+func TestEncodeAllDoesNotRetainDst(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	compressible := bytes.Repeat([]byte("the quick brown fox jumps over the lazy dog 0123456789\n"), 200)
+	incompressible := make([]byte, 8<<10)
+	rng.Read(incompressible)
+	rle := bytes.Repeat([]byte{'A'}, 8<<10)
+	multiBlock := bytes.Repeat(compressible, 20) // > 128 KiB
+	dict := readDicts(t, testCreateZipReader("testdata/dict-tests-small.zip", t))[0]
+
+	levels := []EncoderLevel{
+		SpeedFastest,
+		SpeedDefault,
+		SpeedBetterCompression,
+		SpeedBestCompression,
+		SpeedUltraCompression,
+	}
+
+	cases := []struct {
+		name         string
+		src          []byte
+		lowMem, dict bool
+		prefixLen    int
+	}{
+		{"single_compressible", compressible, false, false, 0},
+		{"single_prefix", compressible, false, false, 64},
+		{"single_incompressible", incompressible, false, false, 0},
+		{"single_rle", rle, false, false, 0},
+		{"single_lowmem", compressible, true, false, 0},
+		{"single_dict", compressible, false, true, 0},
+		{"multi_block", multiBlock, false, false, 0},
+	}
+
+	for _, level := range levels {
+		t.Run(level.String(), func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					opts := []EOption{
+						WithEncoderConcurrency(1),
+						WithEncoderLevel(level),
+						WithLowerEncoderMem(tc.lowMem),
+					}
+					if tc.dict {
+						opts = append(opts, WithEncoderDict(dict))
+					}
+					e, err := NewWriter(nil, opts...)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer e.Close()
+
+					// Allocate a caller-owned buffer larger than the encoded frame so
+					// EncodeAll appends in place without reallocating dst.
+					var wp weak.Pointer[byte]
+					var backingPtr *byte
+					func() {
+						backing := make([]byte, 1<<20)
+						backingPtr = &backing[0]
+						wp = weak.Make(backingPtr)
+						dst := backing[:tc.prefixLen]
+						out := e.EncodeAll(tc.src, dst)
+						if len(out) <= tc.prefixLen {
+							t.Fatalf("empty encoded output: len=%d", len(out))
+						}
+						if &out[0] != backingPtr {
+							t.Fatal("expected EncodeAll to reuse caller dst backing array")
+						}
+					}()
+
+					// Deterministic check: inspect pooled worker state directly.
+					enc, _ := e.encoders.Get()
+					blk := enc.Block()
+					wrOut := blk.wr.out
+					blkOut := blk.output
+					e.encoders.Put(enc)
+
+					if wrOut != nil {
+						t.Fatalf("pooled encoder bitWriter retains output slice (cap=%d)", cap(wrOut))
+					}
+					if cap(blkOut) > 0 && &blkOut[:1][0] == backingPtr {
+						t.Fatal("pooled encoder blk.output aliases caller dst")
+					}
+
+					// Verify GC can actually reclaim the caller's backing array while e stays alive.
+					backingPtr = nil
+					for range 10 {
+						runtime.GC()
+						if wp.Value() == nil {
+							break
+						}
+					}
+					if wp.Value() != nil {
+						t.Fatal("caller dst backing array was retained after EncodeAll and GC")
+					}
+					runtime.KeepAlive(e)
+				})
+			}
+
+			// Steady-state EncodeAll with a reusable dst must stay 0 allocs/op.
+			if !isRaceTest && (level == SpeedDefault || level == SpeedBestCompression) {
+				t.Run("zero_allocs", func(t *testing.T) {
+					e, err := NewWriter(nil, WithEncoderConcurrency(1), WithEncoderLevel(level))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer e.Close()
+					dst := make([]byte, 0, e.MaxEncodedSize(len(compressible)))
+					dst = e.EncodeAll(compressible, dst[:0])
+					allocs := testing.AllocsPerRun(10, func() {
+						dst = e.EncodeAll(compressible, dst[:0])
+					})
+					if allocs != 0 {
+						t.Fatalf("EncodeAll allocs = %.0f, want 0", allocs)
+					}
+				})
+			}
 		})
 	}
 }

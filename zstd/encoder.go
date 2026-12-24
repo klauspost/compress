@@ -830,11 +830,11 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 		blk.output = dst
 
 		err := blk.encode(src, e.o.noEntropy, !e.o.allLitEntropy)
+		dst = blk.output
+		blk.output = oldout
 		if err != nil {
 			panic(err)
 		}
-		dst = blk.output
-		blk.output = oldout
 	} else {
 		dst = e.encodeAllBlocks(enc, src, dst)
 	}
