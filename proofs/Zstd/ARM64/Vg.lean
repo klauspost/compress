@@ -24,8 +24,6 @@ inductive VI
   system that data memory accesses from a specified address are likely to occur in the near future." It changes no register and no memory, and an
   address that cannot be read is no fault. -/
   | prfm (n : Reg) (o : Nat)
-  /-- `neg xd, xm`: NEG (shifted register), "negates an optionally-shifted register value", which is SUB from the zero register. -/
-  | neg (d m : Reg)
   /-- `strb wt, [sp, #o]`: STRB (immediate), unsigned offset, below 4096, from the stack pointer. "Store register byte (immediate) stores the least
   significant byte of a 32-bit register to memory." It faults if the stack pointer is no multiple of 16. As in Verified Garbage's model, we take it to be one, as
   the calling convention says. -/
@@ -46,7 +44,6 @@ def vexec : VI → State → Option State
   | .eorImm d n b r i, s => if decodeBitMaskValid b r i then some (s.write .x d (s.read .x n ^^^ decodeBitMask b r i)) else none
   | .ldrshR t n m, s => (s.load (addrR s .h n m true) 2).map fun a => s.write .x t (a.signExtend 64)
   | .ldrshU t n o, s => if o % 2 = 0 ∧ o < 8192 then (s.load (s.gpr n + BitVec.ofNat 64 o) 2).map fun a => s.write .x t (a.signExtend 64) else none
-  | .neg d m, s => some (s.write .x d (0 - s.read .x m))
   | .strbSp t o, s => if o < 4096 then s.store (s.sp + BitVec.ofNat 64 o) 1 ((s.read .x t).setWidth 8) else none
   | .ldpPost t1 t2 n o, s => if t1 ≠ t2 ∧ t1 ≠ n ∧ t2 ≠ n ∧ o % 8 = 0 ∧ o ≤ 504 then
       (s.load (s.gpr n) 8).bind fun a => (s.load (s.gpr n + 8) 8).map fun b => ((s.write .x t1 (a.setWidth 64)).write .x t2 (b.setWidth 64)).write .x n (s.gpr n + BitVec.ofNat 64 o)
@@ -59,11 +56,10 @@ def vexec : VI → State → Option State
   | .ldrSym t x o, s => (s.load (s.syms x + BitVec.ofNat 64 o) 8).map fun a => (s.write .x tmp ((s.syms x + BitVec.ofNat 64 o) &&& ~~~4095)).write .x t (a.setWidth 64)
   | .prfm _ o, s => if o % 8 = 0 ∧ o < 32768 then some s else none
 
-/-- A condition of `B.cond`, or that bit `k` of a register is zero, for `tbz xt, #k`: "Test bit and branch if zero"; or that a register is not, for `cbnz xt`:
-"Compare and branch on nonzero". -/
-inductive VC | c (c : CondCode) | tbz (r : Reg) (k : Nat) | cbnz (r : Reg)
+/-- Verified Garbage's conditions of branches, and two that it lacks: `b.mi` and `b.pl`, as its `CondCode` has them. -/
+inductive VC | vg (c : AArch64.Cond) | mi | pl
 def veval : VC → State → Option Bool
-  | .c c, s => some (c.holds s) | .tbz r k, s => if k < 64 then some (!(s.gpr r).getLsbD k) else none | .cbnz r, s => some (decide (s.gpr r ≠ 0))
+  | .vg c, s => eval c s | .mi, s => some (CondCode.holds s .mi) | .pl, s => some (CondCode.holds s .pl)
 
 /-- `f8` to `f11` are slots, `v0` and `v1` vector registers, and `bp` is only amd64's. -/
 def reg : R → Option Reg
@@ -122,9 +118,10 @@ def cond : Asm.Cond → Option CondCode
   | .lt => some .lt | .ge => some .ge | .gt => some .gt | .le => some .le | .s => some .mi | .ns => some .pl | .bit0 .. | .nz _ => none
 /-- The conditions of branches. -/
 def ctrans : Asm.Cond → Option VC
-  | .bit0 r k => do if k < 64 then some (.tbz (← reg r) k) else none
-  | .nz r => do some (.cbnz (← reg r))
-  | c => (cond c).map .c
+  | .bit0 r k => do if k < 64 then some (.vg (.bitClear (← reg r) k)) else none
+  | .nz r => do some (.vg (.nonzero .x (← reg r)))
+  | .e => some (.vg .eq) | .ne => some (.vg .ne) | .b => some (.vg .lo) | .ae => some (.vg .hs) | .a => some (.vg .hi) | .be => some (.vg .ls)
+  | .lt => some (.vg .lt) | .ge => some (.vg .ge) | .gt => some (.vg .gt) | .le => some (.vg .le) | .s => some .mi | .ns => some .pl
 
 /-- What the instruction is, in a function whose arguments are where `L` says. -/
 def trans (L : Lay) : I → Option VI
@@ -132,7 +129,7 @@ def trans (L : Lay) : I → Option VI
     | some i, _ => do if i < L.slots ∧ slotO L i % 8 = 0 ∧ slotO L i < 32768 then some (.vg (.strSp (← reg n) (slotO L i))) else none
     | none, some i => do if i < L.slots ∧ slotO L i % 8 = 0 ∧ slotO L i < 32768 then some (.vg (.ldrSp (← reg d) (slotO L i))) else none
     | none, none => do some (.vg (.mov (← reg d) (← reg n)))
-  | .neg d n => do some (.neg (← reg d) (← reg n))
+  | .neg d n => do some (.vg (.neg (← reg d) (← reg n)))
   | .ubfx d n k w => do if 1 ≤ w ∧ k + w ≤ 64 then some (.vg (.ubfx (← reg d) (← reg n) k w)) else none
   | .mov8 d n => do some (.vg (.bfxil (← reg d) (← reg n) 0 8))
   | .prefetch a => do match ← acc 8 a with | .u o => some (.prfm (← reg a.b) o) | _ => none

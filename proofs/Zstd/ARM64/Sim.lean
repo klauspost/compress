@@ -226,17 +226,16 @@ theorem bsim (h : Rel W L P v0 v s) {k : Asm.Cond} {c b} (e : holds s k = some b
     · next i64 =>
       untr ⟨q, hq, rfl⟩
       simp only [holds, Option.some.injEq] at e; subst e
-      simp only [veval, i64, ite_true, Option.some.injEq]
-      rw [← h.g hq, BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, ← decide_not]
+      simp only [veval, eval, i64, ite_true, Option.some.injEq]
+      rw [rx, ← h.g hq, BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq, ← decide_not]
       exact decide_eq_decide.mpr (by omega)
     · cases t
   · next r =>
     untr ⟨q, hq, rfl⟩
     simp only [holds, Option.some.injEq] at e; subst e
-    simp only [veval, Option.some.injEq]; rw [← h.g hq]
+    simp only [veval, eval, Option.some.injEq]; rw [rx, ← h.g hq, bne, Bool.beq_eq_decide_eq, ← decide_not]
     exact decide_eq_decide.mpr (not_congr ⟨fun e => by rw [e]; rfl, fun e => BitVec.eq_of_toNat_eq e⟩)
-  · obtain ⟨c', t', rfl⟩ := Option.map_eq_some_iff.mp t
-    exact congrArg some (csim h e t')
+  all_goals cases t; exact congrArg some (csim h e rfl)
 
 /-! ### Loads and stores -/
 theorem ldI_ok (h : Rel W L P v0 v s) {d : R} {b q : Reg} (hq : reg d = some q) {w n : Nat} {c : Acc} {j} (t : ldI w q b c = some j)
@@ -515,8 +514,9 @@ theorem sim (X : Fixed W L P v0.rd v0.wr) (h : Rel W L P v0 v s) {i : I} (o : ok
   | neg d n =>
     nm t; obtain ⟨q, hq, p, hp, rfl⟩ := t
     refine ⟨_, rfl, (h.set (z := .x) hq ?_).nofl⟩
-    refine sub_toNat.trans ?_
-    rw [rx, h.g hp, show (0 : BitVec Size.x.bits).toNat = 0 from rfl]; congr 2; omega
+    rw [rx, BitVec.toNat_neg, h.g hp]
+    have := (v.gpr p).isLt; rw [h.g hp] at this
+    simp only [Size.bits]; omega
   | ubfx d n k w =>
     simp only [trans] at t; split at t
     · next c =>

@@ -18,13 +18,17 @@ def words : VI → Option (List Nat)
   | .ldrshR t n m => some [0x78A07800 + m.index * 2 ^ 16 + n.index * 2 ^ 5 + t.index]
   | .ldrshU t n o => some [0x79800000 + o / 2 * 2 ^ 10 + n.index * 2 ^ 5 + t.index]
   | .prfm n o => some [0xF9800000 + o / 8 * 2 ^ 10 + n.index * 2 ^ 5]
-  | .neg d m => some [0xCB0003E0 + m.index * 2 ^ 16 + d.index]
   | .strbSp t o => some [0x390003E0 + o * 2 ^ 10 + t.index]
   | .ldpPost t u n o => some [0xA8C00000 + o / 8 * 2 ^ 15 + u.index * 2 ^ 10 + n.index * 2 ^ 5 + t.index]
   | .ldpSp t u o => some [0xA94003E0 + o / 8 * 2 ^ 15 + u.index * 2 ^ 10 + t.index]
   | .cselz d n c => some [0x9A9F0000 + Enc.cond c * 2 ^ 12 + n.index * 2 ^ 5 + d.index]
   | .adrSym .. | .ldrSym .. => none
-def cc : VC → String | .c c => s!"{Enc.cond c}" | .tbz r k => s!"tbz:{r.index}:{k}" | .cbnz r => s!"cbnz:{r.index}"
+/-- Verified Garbage encodes no branches. -/
+def cc : VC → String
+  | .vg (.bitClear r k) => s!"tbz:{r.index}:{k}" | .vg (.nonzero .x r) => s!"cbnz:{r.index}"
+  | .vg .eq => n .eq | .vg .ne => n .ne | .vg .hs => n .hs | .vg .lo => n .lo | .vg .hi => n .hi | .vg .ls => n .ls
+  | .vg .ge => n .ge | .vg .lt => n .lt | .vg .gt => n .gt | .vg .le => n .le | .mi => n .mi | .pl => n .pl | _ => "BAD"
+where n (c : CondCode) : String := s!"{Enc.cond c}"
 def line : Vn VI VC L → String
   | .i (.adrSym x o) => s!"g {x} {o}" | .i (.ldrSym t x o) => s!"g {x} {o} {t.index}"
   | .i x => match words x with | some ws => "i " ++ " ".intercalate (ws.map toString) | none => "BAD"
