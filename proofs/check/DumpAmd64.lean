@@ -5,6 +5,7 @@ import Zstd.AMD64.Enc
 import Zstd.AMD64.Dec
 import Zstd.AMD64.Exe
 import Zstd.AMD64.Sync
+import Zstd.AMD64.Xxh
 import VerifiedGarbage.TCB.X86_64.Print
 /-! The Intel text of each proved instruction, by Verified Garbage but for the ones that it lacks, for check/match.py. -/
 open Zstd.AMD64 VG.X86_64
@@ -61,3 +62,5 @@ def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit 
 #eval dump "zstd.sequenceDecs_decodeSync_bmi2" Zstd.Sync.Lab.all (syn true .two)
 #eval dump "zstd.sequenceDecs_decodeSync_56_bmi2" Zstd.Sync.Lab.all (syn true .one)
 #eval dump "zstd.sequenceDecs_decodeSync_safe_bmi2" Zstd.Sync.Lab.all (syn true .safe)
+#eval dump "xxhash.Sum64" Zstd.Sum.Lab.all sum
+#eval dump "xxhash.writeBlocks" Zstd.Blocks.Lab.all blk

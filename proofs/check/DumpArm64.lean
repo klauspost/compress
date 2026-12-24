@@ -5,6 +5,7 @@ import Zstd.ARM64.Enc
 import Zstd.ARM64.Dec
 import Zstd.ARM64.Exe
 import Zstd.ARM64.Sync
+import Zstd.ARM64.Xxh
 import VerifiedGarbage.TCB.AArch64.Encode
 /-! The encoding of each proved instruction, by Verified Garbage but for the ones that it lacks, for check/match.py. -/
 open Zstd.ARM64 VG.AArch64
@@ -45,3 +46,5 @@ def dump (f : String) (all : List L) (code : L → List (Vn VI VC L)) : IO Unit 
 #eval dump "zstd.sequenceDecs_decodeSync_arm64" Zstd.Sync.Lab.all (syn .two)
 #eval dump "zstd.sequenceDecs_decodeSync_56_arm64" Zstd.Sync.Lab.all (syn .one)
 #eval dump "zstd.sequenceDecs_decodeSync_safe_arm64" Zstd.Sync.Lab.all (syn .safe)
+#eval dump "xxhash.Sum64" Zstd.Sum.Lab.all sum
+#eval dump "xxhash.writeBlocks" Zstd.Blocks.Lab.all blk

@@ -47,8 +47,6 @@ for F in gen.FUNCS.values():
     for a,n in gen.fns(F): PROVED.setdefault(f'{F["file"][3:]}_{a}.s',[]).append(n)
 # Assembly that zstd uses and that has no proof here.
 OTHERS={'zstd/seqdec_arm.s':['sequenceDecs_decodeSync_arm'],
-  'zstd/internal/xxhash/xxhash_amd64.s':['Sum64', 'writeBlocks'],
-  'zstd/internal/xxhash/xxhash_arm64.s':['Sum64', 'writeBlocks'],
   'internal/cpuinfo/cpuinfo_amd64.s':['x86extensions']}
 # The assembly of the other formats. zstd uses none of it, which `go list` confirms below.
 ELSEWHERE=('flate','s2')
