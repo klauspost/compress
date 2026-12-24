@@ -236,7 +236,9 @@ sequenceDecs_decode_amd64_adjust_two:
 	JMP  sequenceDecs_decode_amd64_adjust_test_temp_valid
 
 sequenceDecs_decode_amd64_adjust_three:
-	LEAQ -1(R11), AX
+	LEAQ  -1(R11), AX
+	TESTQ AX, AX
+	JZ    sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_amd64_adjust_test_temp_valid:
 	CMPQ    CX, $0x01
@@ -249,22 +251,14 @@ sequenceDecs_decode_amd64_after_adjust:
 	MOVQ CX, 16(R10)
 
 	// Check values
-	MOVQ  8(R10), AX
-	MOVQ  (R10), R14
-	LEAQ  (AX)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decode_amd64_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_amd64_match_len_ofs_ok:
+	MOVQ 8(R10), AX
+	MOVQ (R10), CX
+	LEAQ (AX)(CX*1), AX
+	MOVQ s+0(FP), R14
+	ADDQ AX, 256(R14)
+	MOVQ ctx+16(FP), AX
+	SUBQ CX, 128(AX)
+	JS   error_not_enough_literals
 	ADDQ $0x18, R10
 	DECQ 32(SP)
 	JNS  sequenceDecs_decode_amd64_main_loop
@@ -290,14 +284,6 @@ sequenceDecs_decode_amd64_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_amd64_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -528,7 +514,9 @@ sequenceDecs_decode_56_amd64_adjust_two:
 	JMP  sequenceDecs_decode_56_amd64_adjust_test_temp_valid
 
 sequenceDecs_decode_56_amd64_adjust_three:
-	LEAQ -1(R11), AX
+	LEAQ  -1(R11), AX
+	TESTQ AX, AX
+	JZ    sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_56_amd64_adjust_test_temp_valid:
 	CMPQ    CX, $0x01
@@ -541,22 +529,14 @@ sequenceDecs_decode_56_amd64_after_adjust:
 	MOVQ CX, 16(R10)
 
 	// Check values
-	MOVQ  8(R10), AX
-	MOVQ  (R10), R14
-	LEAQ  (AX)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decode_56_amd64_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_56_amd64_match_len_ofs_ok:
+	MOVQ 8(R10), AX
+	MOVQ (R10), CX
+	LEAQ (AX)(CX*1), AX
+	MOVQ s+0(FP), R14
+	ADDQ AX, 256(R14)
+	MOVQ ctx+16(FP), AX
+	SUBQ CX, 128(AX)
+	JS   error_not_enough_literals
 	ADDQ $0x18, R10
 	DECQ 32(SP)
 	JNS  sequenceDecs_decode_56_amd64_main_loop
@@ -582,14 +562,6 @@ sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_56_amd64_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -831,7 +803,9 @@ sequenceDecs_decode_bmi2_adjust_two:
 	JMP  sequenceDecs_decode_bmi2_adjust_test_temp_valid
 
 sequenceDecs_decode_bmi2_adjust_three:
-	LEAQ -1(R10), R13
+	LEAQ  -1(R10), R13
+	TESTQ R13, R13
+	JZ    sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_bmi2_adjust_test_temp_valid:
 	CMPQ    CX, $0x01
@@ -844,22 +818,14 @@ sequenceDecs_decode_bmi2_after_adjust:
 	MOVQ CX, 16(R9)
 
 	// Check values
-	MOVQ  8(R9), R13
-	MOVQ  (R9), R14
-	LEAQ  (R13)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  R13, $0x00020002
-	JA    sequenceDecs_decode_bmi2_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_bmi2_match_len_ofs_ok
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_bmi2_match_len_ofs_ok:
+	MOVQ 8(R9), CX
+	MOVQ (R9), R13
+	LEAQ (CX)(R13*1), CX
+	MOVQ s+0(FP), R14
+	ADDQ CX, 256(R14)
+	MOVQ ctx+16(FP), CX
+	SUBQ R13, 128(CX)
+	JS   error_not_enough_literals
 	ADDQ $0x18, R9
 	DECQ 32(SP)
 	JNS  sequenceDecs_decode_bmi2_main_loop
@@ -885,14 +851,6 @@ sequenceDecs_decode_bmi2_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_bmi2_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -1105,7 +1063,9 @@ sequenceDecs_decode_56_bmi2_adjust_two:
 	JMP  sequenceDecs_decode_56_bmi2_adjust_test_temp_valid
 
 sequenceDecs_decode_56_bmi2_adjust_three:
-	LEAQ -1(R10), R13
+	LEAQ  -1(R10), R13
+	TESTQ R13, R13
+	JZ    sequenceDecs_decode_56_bmi2_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_56_bmi2_adjust_test_temp_valid:
 	CMPQ    CX, $0x01
@@ -1118,22 +1078,14 @@ sequenceDecs_decode_56_bmi2_after_adjust:
 	MOVQ CX, 16(R9)
 
 	// Check values
-	MOVQ  8(R9), R13
-	MOVQ  (R9), R14
-	LEAQ  (R13)(R14*1), R15
-	MOVQ  s+0(FP), BP
-	ADDQ  R15, 256(BP)
-	MOVQ  ctx+16(FP), R15
-	SUBQ  R14, 128(R15)
-	JS    error_not_enough_literals
-	CMPQ  R13, $0x00020002
-	JA    sequenceDecs_decode_56_bmi2_error_match_len_too_big
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decode_56_bmi2_match_len_ofs_ok
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decode_56_bmi2_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_56_bmi2_match_len_ofs_ok:
+	MOVQ 8(R9), CX
+	MOVQ (R9), R13
+	LEAQ (CX)(R13*1), CX
+	MOVQ s+0(FP), R14
+	ADDQ CX, 256(R14)
+	MOVQ ctx+16(FP), CX
+	SUBQ R13, 128(CX)
+	JS   error_not_enough_literals
 	ADDQ $0x18, R9
 	DECQ 32(SP)
 	JNS  sequenceDecs_decode_56_bmi2_main_loop
@@ -1159,14 +1111,6 @@ sequenceDecs_decode_56_bmi2_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 96(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_56_bmi2_error_match_len_too_big:
-	MOVQ 32(SP), AX
-	MOVQ ctx+16(FP), CX
-	MOVQ AX, 96(CX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -2559,6 +2503,8 @@ sequenceDecs_decodeSync_amd64_adjust_offset_nonzero:
 	CMOVQEQ R14, AX
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(AX*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_amd64_adjust_skip
 	MOVQ    152(CX), AX
@@ -2574,19 +2520,12 @@ sequenceDecs_decodeSync_amd64_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
+	MOVQ 48(SP), AX
+	MOVQ 56(SP), CX
+	MOVQ ctx+16(FP), R14
+	SUBQ CX, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ 32(CX)(AX*1), R14
 	ADDQ R10, R14
@@ -2846,14 +2785,6 @@ sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
@@ -3098,6 +3029,8 @@ sequenceDecs_decodeSync_56_amd64_adjust_offset_nonzero:
 	CMOVQEQ R14, AX
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(AX*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_56_amd64_adjust_skip
 	MOVQ    152(CX), AX
@@ -3113,19 +3046,12 @@ sequenceDecs_decodeSync_56_amd64_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_56_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch
+	MOVQ 48(SP), AX
+	MOVQ 56(SP), CX
+	MOVQ ctx+16(FP), R14
+	SUBQ CX, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ 32(CX)(AX*1), R14
 	ADDQ R10, R14
@@ -3385,14 +3311,6 @@ sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_56_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
@@ -3648,6 +3566,8 @@ sequenceDecs_decodeSync_bmi2_adjust_offset_nonzero:
 	CMOVQEQ R14, R12
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(R12*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_bmi2_adjust_skip
 	MOVQ    152(CX), R12
@@ -3663,19 +3583,12 @@ sequenceDecs_decodeSync_bmi2_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), CX
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R14
+	SUBQ R12, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ 32(R12)(CX*1), R14
 	ADDQ R9, R14
@@ -3935,14 +3848,6 @@ sequenceDecs_decodeSync_bmi2_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
@@ -4169,6 +4074,8 @@ sequenceDecs_decodeSync_56_bmi2_adjust_offset_nonzero:
 	CMOVQEQ R14, R12
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(R12*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_56_bmi2_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_56_bmi2_adjust_skip
 	MOVQ    152(CX), R12
@@ -4184,19 +4091,12 @@ sequenceDecs_decodeSync_56_bmi2_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_56_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_56_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_56_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), CX
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R14
+	SUBQ R12, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_56_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ 32(R12)(CX*1), R14
 	ADDQ R9, R14
@@ -4454,14 +4354,6 @@ sequenceDecs_decodeSync_56_bmi2_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 216(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decodeSync_56_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error
@@ -4737,6 +4629,8 @@ sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero:
 	CMOVQEQ R14, AX
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(AX*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_safe_amd64_adjust_skip
 	MOVQ    152(CX), AX
@@ -4752,19 +4646,12 @@ sequenceDecs_decodeSync_safe_amd64_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), AX
-	MOVQ  56(SP), CX
-	MOVQ  ctx+16(FP), R14
-	SUBQ  CX, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  AX, $0x00020002
-	JA    sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok
-	TESTQ AX, AX
-	JNZ   sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
+	MOVQ 48(SP), AX
+	MOVQ 56(SP), CX
+	MOVQ ctx+16(FP), R14
+	SUBQ CX, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ (CX)(AX*1), R14
 	ADDQ R10, R14
@@ -5109,14 +4996,6 @@ sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch:
 	MOVQ $0x00000001, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVQ ctx+16(FP), AX
@@ -5372,6 +5251,8 @@ sequenceDecs_decodeSync_safe_bmi2_adjust_offset_nonzero:
 	CMOVQEQ R14, R12
 	CMOVQEQ R15, R14
 	ADDQ    144(CX)(R12*8), R14
+	TESTQ   R14, R14
+	JZ      sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch
 	CMPQ    R13, $0x01
 	JZ      sequenceDecs_decodeSync_safe_bmi2_adjust_skip
 	MOVQ    152(CX), R12
@@ -5387,19 +5268,12 @@ sequenceDecs_decodeSync_safe_bmi2_after_adjust:
 	MOVQ R13, 40(SP)
 
 	// Check values
-	MOVQ  48(SP), CX
-	MOVQ  56(SP), R12
-	MOVQ  ctx+16(FP), R14
-	SUBQ  R12, 104(R14)
-	JS    error_not_enough_literals
-	CMPQ  CX, $0x00020002
-	JA    sequenceDecs_decodeSync_safe_bmi2_error_match_len_too_big
-	TESTQ R13, R13
-	JNZ   sequenceDecs_decodeSync_safe_bmi2_match_len_ofs_ok
-	TESTQ CX, CX
-	JNZ   sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch
+	MOVQ 48(SP), CX
+	MOVQ 56(SP), R12
+	MOVQ ctx+16(FP), R14
+	SUBQ R12, 104(R14)
+	JS   error_not_enough_literals
 
-sequenceDecs_decodeSync_safe_bmi2_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	LEAQ (R12)(CX*1), R14
 	ADDQ R9, R14
@@ -5742,14 +5616,6 @@ sequenceDecs_decodeSync_safe_bmi2_error_match_len_ofs_mismatch:
 	MOVQ ctx+16(FP), CX
 	MOVQ AX, 216(CX)
 	MOVQ $0x00000001, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decodeSync_safe_bmi2_error_match_len_too_big:
-	MOVQ ctx+16(FP), AX
-	MOVQ 48(SP), CX
-	MOVQ CX, 216(AX)
-	MOVQ $0x00000002, ret+24(FP)
 	RET
 
 	// Return with match offset too long error

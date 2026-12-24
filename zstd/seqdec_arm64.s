@@ -209,6 +209,8 @@ sequenceDecs_decode_amd64_adjust_two:
 
 sequenceDecs_decode_amd64_adjust_three:
 	SUB $1, R10, R0
+	TST R0, R0
+	BEQ sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_amd64_adjust_test_temp_valid:
 	CMP  $0x01, R1
@@ -222,25 +224,17 @@ sequenceDecs_decode_amd64_after_adjust:
 
 	// Check values
 	MOVD 8(R9), R0
-	MOVD (R9), R13
-	ADD  R13, R0, R14
-	MOVD s+0(FP), R4
-	MOVD 256(R4), R16
-	ADD  R14, R16, R16
-	MOVD R16, 256(R4)
-	MOVD ctx+16(FP), R14
-	MOVD 128(R14), R16
-	SUBS R13, R16, R16
-	MOVD R16, 128(R14)
+	MOVD (R9), R1
+	ADD  R1, R0, R0
+	MOVD s+0(FP), R13
+	MOVD 256(R13), R16
+	ADD  R0, R16, R16
+	MOVD R16, 256(R13)
+	MOVD ctx+16(FP), R0
+	MOVD 128(R0), R16
+	SUBS R1, R16, R16
+	MOVD R16, 128(R0)
 	BMI  error_not_enough_literals
-	CMP  $0x00020002, R0
-	BHI  sequenceDecs_decode_amd64_error_match_len_too_big
-	TST  R1, R1
-	BNE  sequenceDecs_decode_amd64_match_len_ofs_ok
-	TST  R0, R0
-	BNE  sequenceDecs_decode_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_amd64_match_len_ofs_ok:
 	ADD  $0x18, R9, R9
 	SUBS $1, R19, R19
 	BPL  sequenceDecs_decode_amd64_main_loop
@@ -265,14 +259,6 @@ sequenceDecs_decode_amd64_error_match_len_ofs_mismatch:
 	MOVD ctx+16(FP), R1
 	MOVD R19, 96(R1)
 	MOVD $0x00000001, R16
-	MOVD R16, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_amd64_error_match_len_too_big:
-	MOVD ctx+16(FP), R1
-	MOVD R19, 96(R1)
-	MOVD $0x00000002, R16
 	MOVD R16, ret+24(FP)
 	RET
 
@@ -478,6 +464,8 @@ sequenceDecs_decode_56_amd64_adjust_two:
 
 sequenceDecs_decode_56_amd64_adjust_three:
 	SUB $1, R10, R0
+	TST R0, R0
+	BEQ sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch
 
 sequenceDecs_decode_56_amd64_adjust_test_temp_valid:
 	CMP  $0x01, R1
@@ -491,25 +479,17 @@ sequenceDecs_decode_56_amd64_after_adjust:
 
 	// Check values
 	MOVD 8(R9), R0
-	MOVD (R9), R13
-	ADD  R13, R0, R14
-	MOVD s+0(FP), R4
-	MOVD 256(R4), R16
-	ADD  R14, R16, R16
-	MOVD R16, 256(R4)
-	MOVD ctx+16(FP), R14
-	MOVD 128(R14), R16
-	SUBS R13, R16, R16
-	MOVD R16, 128(R14)
+	MOVD (R9), R1
+	ADD  R1, R0, R0
+	MOVD s+0(FP), R13
+	MOVD 256(R13), R16
+	ADD  R0, R16, R16
+	MOVD R16, 256(R13)
+	MOVD ctx+16(FP), R0
+	MOVD 128(R0), R16
+	SUBS R1, R16, R16
+	MOVD R16, 128(R0)
 	BMI  error_not_enough_literals
-	CMP  $0x00020002, R0
-	BHI  sequenceDecs_decode_56_amd64_error_match_len_too_big
-	TST  R1, R1
-	BNE  sequenceDecs_decode_56_amd64_match_len_ofs_ok
-	TST  R0, R0
-	BNE  sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch
-
-sequenceDecs_decode_56_amd64_match_len_ofs_ok:
 	ADD  $0x18, R9, R9
 	SUBS $1, R19, R19
 	BPL  sequenceDecs_decode_56_amd64_main_loop
@@ -534,14 +514,6 @@ sequenceDecs_decode_56_amd64_error_match_len_ofs_mismatch:
 	MOVD ctx+16(FP), R1
 	MOVD R19, 96(R1)
 	MOVD $0x00000001, R16
-	MOVD R16, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decode_56_amd64_error_match_len_too_big:
-	MOVD ctx+16(FP), R1
-	MOVD R19, 96(R1)
-	MOVD $0x00000002, R16
 	MOVD R16, ret+24(FP)
 	RET
 
@@ -1868,6 +1840,8 @@ sequenceDecs_decodeSync_amd64_adjust_offset_nonzero:
 	ADD  R0<<3, R1, R15
 	MOVD 144(R15), R16
 	ADD  R16, R13, R13
+	TST  R13, R13
+	BEQ  sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
 	CMP  $0x01, R20
 	BEQ  sequenceDecs_decodeSync_amd64_adjust_skip
 	MOVD 152(R1), R0
@@ -1886,14 +1860,7 @@ sequenceDecs_decodeSync_amd64_after_adjust:
 	SUBS R19, R16, R16
 	MOVD R16, 104(R13)
 	BMI  error_not_enough_literals
-	CMP  $0x00020002, R21
-	BHI  sequenceDecs_decodeSync_amd64_error_match_len_too_big
-	TST  R20, R20
-	BNE  sequenceDecs_decodeSync_amd64_match_len_ofs_ok
-	TST  R21, R21
-	BNE  sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch
 
-sequenceDecs_decodeSync_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	ADD R21, R19, R13
 	ADD $32, R13, R13
@@ -2171,14 +2138,6 @@ sequenceDecs_decodeSync_amd64_error_match_len_ofs_mismatch:
 	MOVD R16, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_amd64_error_match_len_too_big:
-	MOVD ctx+16(FP), R0
-	MOVD R21, 216(R0)
-	MOVD $0x00000002, R16
-	MOVD R16, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVD ctx+16(FP), R0
@@ -2394,6 +2353,8 @@ sequenceDecs_decodeSync_56_amd64_adjust_offset_nonzero:
 	ADD  R0<<3, R1, R15
 	MOVD 144(R15), R16
 	ADD  R16, R13, R13
+	TST  R13, R13
+	BEQ  sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch
 	CMP  $0x01, R20
 	BEQ  sequenceDecs_decodeSync_56_amd64_adjust_skip
 	MOVD 152(R1), R0
@@ -2412,14 +2373,7 @@ sequenceDecs_decodeSync_56_amd64_after_adjust:
 	SUBS R19, R16, R16
 	MOVD R16, 104(R13)
 	BMI  error_not_enough_literals
-	CMP  $0x00020002, R21
-	BHI  sequenceDecs_decodeSync_56_amd64_error_match_len_too_big
-	TST  R20, R20
-	BNE  sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok
-	TST  R21, R21
-	BNE  sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch
 
-sequenceDecs_decodeSync_56_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	ADD R21, R19, R13
 	ADD $32, R13, R13
@@ -2697,14 +2651,6 @@ sequenceDecs_decodeSync_56_amd64_error_match_len_ofs_mismatch:
 	MOVD R16, ret+24(FP)
 	RET
 
-	// Return with match too long error
-sequenceDecs_decodeSync_56_amd64_error_match_len_too_big:
-	MOVD ctx+16(FP), R0
-	MOVD R21, 216(R0)
-	MOVD $0x00000002, R16
-	MOVD R16, ret+24(FP)
-	RET
-
 	// Return with match offset too long error
 error_match_off_too_big:
 	MOVD ctx+16(FP), R0
@@ -2952,6 +2898,8 @@ sequenceDecs_decodeSync_safe_amd64_adjust_offset_nonzero:
 	ADD  R0<<3, R1, R15
 	MOVD 144(R15), R16
 	ADD  R16, R13, R13
+	TST  R13, R13
+	BEQ  sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
 	CMP  $0x01, R20
 	BEQ  sequenceDecs_decodeSync_safe_amd64_adjust_skip
 	MOVD 152(R1), R0
@@ -2970,14 +2918,7 @@ sequenceDecs_decodeSync_safe_amd64_after_adjust:
 	SUBS R19, R16, R16
 	MOVD R16, 104(R13)
 	BMI  error_not_enough_literals
-	CMP  $0x00020002, R21
-	BHI  sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big
-	TST  R20, R20
-	BNE  sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok
-	TST  R21, R21
-	BNE  sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch
 
-sequenceDecs_decodeSync_safe_amd64_match_len_ofs_ok:
 	// Check if we have enough space in s.out
 	ADD R21, R19, R13
 	ADD R9, R13, R13
@@ -3360,14 +3301,6 @@ sequenceDecs_decodeSync_safe_amd64_error_match_len_ofs_mismatch:
 	MOVD ctx+16(FP), R1
 	MOVD R21, 216(R1)
 	MOVD $0x00000001, R16
-	MOVD R16, ret+24(FP)
-	RET
-
-	// Return with match too long error
-sequenceDecs_decodeSync_safe_amd64_error_match_len_too_big:
-	MOVD ctx+16(FP), R0
-	MOVD R21, 216(R0)
-	MOVD $0x00000002, R16
 	MOVD R16, ret+24(FP)
 	RET
 

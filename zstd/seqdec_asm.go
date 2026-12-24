@@ -65,9 +65,6 @@ const noError = 0
 // error reported when mo == 0 && ml > 0
 const errorMatchLenOfsMismatch = 1
 
-// error reported when ml > maxMatchLen
-const errorMatchLenTooBig = 2
-
 // error reported when mo > available history or mo > s.windowSize
 const errorMatchOffTooBig = 3
 
@@ -174,9 +171,6 @@ func (s *sequenceDecs) decodeSyncSimple(hist []byte) (bool, error) {
 	case errorMatchLenOfsMismatch:
 		return true, fmt.Errorf("zero matchoff and matchlen (%d) > 0", ctx.ml)
 
-	case errorMatchLenTooBig:
-		return true, fmt.Errorf("match len (%d) bigger than max allowed length", ctx.ml)
-
 	case errorMatchOffTooBig:
 		return true, fmt.Errorf("match offset (%d) bigger than current history (%d)",
 			ctx.mo, ctx.outPosition-startSize)
@@ -262,10 +256,6 @@ func (s *sequenceDecs) decode(seqs []seqVals) error {
 		case errorMatchLenOfsMismatch:
 			ml := ctx.seqs[i].ml
 			return fmt.Errorf("zero matchoff and matchlen (%d) > 0", ml)
-
-		case errorMatchLenTooBig:
-			ml := ctx.seqs[i].ml
-			return fmt.Errorf("match len (%d) bigger than max allowed length", ml)
 
 		case errorNotEnoughLiterals:
 			ll := ctx.seqs[i].ll

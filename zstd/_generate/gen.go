@@ -20,9 +20,6 @@ const debug = false
 // error reported when mo == 0 && ml > 0
 const errorMatchLenOfsMismatch = 1
 
-// error reported when ml > maxMatchLen
-const errorMatchLenTooBig = 2
-
 // error reported when mo > t or mo > s.windowSize
 const errorMatchOffTooBig = 3
 
@@ -34,8 +31,6 @@ const errorNotEnoughSpace = 5
 
 // error reported when bits are overread.
 const errorOverread = 6
-
-const maxMatchLen = 131074
 
 // compressedBlockOverAlloc mirrors the constant of the same name in the zstd
 // package (they must agree): the number of extra bytes callers over-allocate
@@ -392,10 +387,11 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 
 	var offset reg.GPVirtual
 	end := LabelRef(name + "_after_adjust")
+	zero := LabelRef(name + "_error_match_len_ofs_mismatch")
 	if o.useSeqs {
-		offset = o.adjustOffset(name+"_adjust", moP, llP, R14, &offsets, end)
+		offset = o.adjustOffset(name+"_adjust", moP, llP, R14, &offsets, end, zero)
 	} else {
-		offset = o.adjustOffsetInMemory(name+"_adjust", moP, llP, R14, end)
+		offset = o.adjustOffsetInMemory(name+"_adjust", moP, llP, R14, end, zero)
 	}
 	Label(name + "_after_adjust")
 
@@ -431,24 +427,9 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 	}
 	SUBQ(ll, litRemainP.Addr) // ctx.litRemain -= ll
 	JS(LabelRef("error_not_enough_literals"))
-	{
-		// 	if ml > maxMatchLen {
-		//		return fmt.Errorf("match len (%d) bigger than max allowed length", ml)
-		//	}
-		CMPQ(ml, U32(maxMatchLen))
-		JA(LabelRef(name + "_error_match_len_too_big"))
-	}
-	{
-		// 	if mo == 0 && ml > 0 {
-		//		return fmt.Errorf("zero matchoff and matchlen (%d) > 0", ml)
-		//	}
-		TESTQ(offset, offset)
-		JNZ(LabelRef(name + "_match_len_ofs_ok")) // mo != 0
-		TESTQ(ml, ml)
-		JNZ(LabelRef(name + "_error_match_len_ofs_mismatch"))
-	}
 
-	Label(name + "_match_len_ofs_ok")
+	// ml needs no check: the tables only hold the lengths of match length
+	// codes, so 3 <= ml <= 131074. readNCount and buildDtable see to that.
 
 	if !o.useSeqs {
 		handleLoop := func() {
@@ -529,18 +510,6 @@ func (o options) generateBody(name string, executeSingleTriple func(ctx *execute
 			Store(tmp, ctx.Field("ml"))
 		}
 		o.returnWithCode(errorMatchLenOfsMismatch)
-	}
-
-	Comment("Return with match too long error")
-	{
-		Label(name + "_error_match_len_too_big")
-		if !o.useSeqs {
-			ctx := Dereference(Param("ctx"))
-			tmp := GP64()
-			MOVQ(mlP, tmp)
-			Store(tmp, ctx.Field("ml"))
-		}
-		o.returnWithCode(errorMatchLenTooBig)
 	}
 
 	Comment("Return with match offset too long error")
@@ -789,7 +758,10 @@ func (o options) getBits(nBits, brValue, brBitsRead reg.GPVirtual) reg.GPVirtual
 	return BX
 }
 
-func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, offsets *[3]reg.GPVirtual, end LabelRef) (offset reg.GPVirtual) {
+// adjustOffset jumps to zero if the offset is 0, which is not valid. Only
+// prevOffset[0] - 1 can be: the offsets of the codes are at least 1, and so is
+// every offset that was accepted before.
+func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, offsets *[3]reg.GPVirtual, end, zero LabelRef) (offset reg.GPVirtual) {
 	offset = GP64()
 	MOVQ(moP, offset)
 	{
@@ -866,6 +838,8 @@ func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, 
 
 		Label(name + "_three")
 		LEAQ(Mem{Base: offsets[0], Disp: -1}, temp)
+		TESTQ(temp, temp)
+		JZ(zero)
 
 		Label(name + "_test_temp_valid")
 		// if offset != 1 {
@@ -891,7 +865,8 @@ func (o options) adjustOffset(name string, moP, llP Mem, offsetB reg.GPVirtual, 
 
 // adjustOffsetInMemory is an adjustOffset version that does not cache prevOffset values in registers.
 // It fetches and stores values directly into the fields of `sequenceDecs` structure.
-func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPVirtual, end LabelRef) (offset reg.GPVirtual) {
+// It jumps to zero if the offset is 0, as adjustOffset does.
+func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPVirtual, end, zero LabelRef) (offset reg.GPVirtual) {
 	s := Dereference(Param("s"))
 
 	po0, _ := s.Field("prevOffset").Index(0).Resolve()
@@ -997,6 +972,9 @@ func (o options) adjustOffsetInMemory(name string, moP, llP Mem, offsetB reg.GPV
 		}
 
 		temp := DX
+		TESTQ(temp, temp)
+		JZ(zero)
+
 		// if offset != 1 {
 		//     s.prevOffset[2] = s.prevOffset[1]
 		// }
