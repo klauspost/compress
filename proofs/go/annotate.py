@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes zstdgo/{fse,bytereader}.go and huffgo/{bitreader,decompress}.go: the Go code of zstd and huff0 that is proved, with contracts and loop
-invariants as comments.
+"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go and decgo/{decode,execute}.go: the Go code of zstd and huff0 that is proved,
+with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
 longer has stops the script."""
@@ -223,3 +223,77 @@ H.write('bitreader.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math/bits"\n\t
 H.write('decompress.go','import (\n\t"errors"\n\t"fmt"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(H.const,['tableLogMax','fallback8BitSize','fastSymbols','fast8bSymbols','fast4bSymbols']))+'\n)\n\nvar '+H.find(r'^\t(ErrMaxDecodedSizeExceeded = .*)$','ErrMaxDecodedSizeExceeded').group(1)+'\n',
  H.decl('type dTable struct'),H.decl('type dEntrySingle struct'),H.decl('type Decoder struct'),H.fn(DEC),H.fn(DEC4))
 H.done()
+
+# zstd's decode and executeSimple, for amd64 and arm64.
+CTX='go2lean has no two names for the same memory: the assembly gets what the context has, and returns what it leaves there, instead of the context'
+DBG='the debug output is left out'
+CAPS='go2lean has no capacity: outCap and litCap are those of out and literals. After an append outCap is the least that it can be'
+DCUTS=[
+('	outputLimit  int // Remaining DecodeAll capacity, independent of the frame-size bound.\n','	outputLimit  int // Remaining DecodeAll capacity, independent of the frame-size bound.\n\n	outCap, litCap int\n',CAPS),
+('	br := s.br\n\n','','go2lean has no two names for the same memory: decode says s.br for its br'),
+('''	ctx := decodeAsmContext{
+		llTable:   s.litLengths.fse.dt[:maxTablesize],
+		mlTable:   s.matchLengths.fse.dt[:maxTablesize],
+		ofTable:   s.offsets.fse.dt[:maxTablesize],
+		llState:   uint64(s.litLengths.state.state),
+		mlState:   uint64(s.matchLengths.state.state),
+		ofState:   uint64(s.offsets.state.state),
+		seqs:      seqs,
+		iteration: len(seqs) - 1,
+		litRemain: len(s.literals),
+	}
+
+''','',CTX),
+('	if debugDecoder {\n		println("decode: decoding", len(seqs), "sequences", br.remain(), "bits remain on stream")\n	}\n\n','',DBG),
+('	errCode := decodeAsm(s, br, &ctx, lte56bits)\n','	errCode, iteration, litRemain := s.decodeAsm(seqs, lte56bits)\n',CTX),
+('len(seqs) - ctx.iteration - 1','len(seqs) - iteration - 1',CTX),
+('ctx.seqs[i]','seqs[i]',CTX),
+('ctx.litRemain','litRemain',CTX),
+('	if debugDecoder {\n		println("decode: ", br.remain(), "bits remain on stream. code:", errCode)\n	}\n	err := br.close()\n	if err != nil {\n		printf("Closing sequences: %v, %+v\\n", err, *br)\n	}\n	return err\n','	return s.br.close()\n',DBG),
+('len(s.out)+s.seqSize > cap(s.out)','len(s.out)+s.seqSize > s.outCap',CAPS),
+('		s.out = s.out[:len(s.out)-addBytes]\n','		s.out = s.out[:len(s.out)-addBytes]\n		s.outCap = len(s.out) + addBytes\n',CAPS),
+('	if debugDecoder {\n		printf("Execute %d seqs with literals: %d into %d bytes\\n", len(seqs), len(s.literals), s.seqSize)\n	}\n\n','',DBG),
+('out := s.out[:t+s.seqSize]','out := extend(s.out, t+s.seqSize, s.outCap)','go2lean has no capacity: extend, which gets the longer slice, puts it in new memory'),
+('''	ctx := executeAsmContext{
+		seqs:        seqs,
+		seqIndex:    0,
+		out:         out,
+		history:     hist,
+		outPosition: t,
+		litPosition: 0,
+		literals:    s.literals,
+		windowSize:  windowSize,
+		prefetch:    s.useTwoPass(),
+	}
+''','',CTX),
+('cap(s.literals) < len','s.litCap < len',CAPS),
+('cap(out) < len','s.outCap < len',CAPS),
+('	ok := executeSimpleAsm(&ctx, useSafe)\n','	ok, seqIndex, outPosition, litPosition := executeSimpleAsm(seqs, out, hist, s.literals, t, windowSize, s.outCap, s.litCap, useSafe)\n',CTX),
+('seqs[ctx.seqIndex].mo, ctx.outPosition+','seqs[seqIndex].mo, outPosition+',CTX),
+('s.literals[ctx.litPosition:]','s.literals[litPosition:]',CTX),
+('	t = ctx.outPosition\n','	t = outPosition\n',CTX),
+('	if debugDecoder {\n		t += len(s.literals)\n		if t != len(out) {\n			panic(fmt.Errorf("length mismatch, want %d, got %d, ss: %d", len(out), t, s.seqSize))\n		}\n	}\n','',DBG),
+]
+SEQ='func (s *sequenceDecs) decode('; EXE='func (s *sequenceDecs) executeSimple('
+DCONTRACTS={
+'func (b *bitReader) finished(':None,'func (b *bitReader) remain(':None,
+'func (b *bitReader) close(':'''requires b != nil
+ensures b != nil && (result == nil ==> old(b).bitsRead == 64) && (result != nil ==> old(b).bitsRead != 64)''',
+SEQ:'''requires s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s)
+requires 1 <= len(seqs) && len(seqs) < 1<<40 && len(s.literals) < 1<<40 && 0 <= s.windowSize
+ensures s != nil
+ensures result == nil ==> len(seqs) == len(old(seqs)) && done(*old(s), *s, seqs)
+ensures result != nil ==> refused(*old(s), old(seqs))''',
+EXE:'''requires s != nil && 0 <= s.seqSize && s.seqSize < 1<<40 && len(s.out) < 1<<60 && len(s.literals) < 1<<40 && len(seqs) < 1<<40 && 0 <= windowSize
+requires len(s.out) <= s.outCap && len(s.literals) <= s.litCap && s.litCap < 1<<62 && s.outCap < 1<<62
+requires able(seqs, s.literals) && sized(seqs, s.literals, s.seqSize)
+ensures s != nil
+ensures result == nil ==> whole(seqs, old(s).out, hist, old(s).literals, s.out, s.literals, windowSize)
+ensures result != nil ==> nothing(seqs, old(s).out, hist, old(s).literals, windowSize)''',
+}
+D=Package('decgo','zstd',['seqdec_asm.go','seqdec.go','bitreader.go','fse_decoder.go','blockdec.go'],DCUTS,[],{k:v for k,v in DCONTRACTS.items() if v})
+D.write('decode.go','import (\n\t"fmt"\n\t"io"\n)\n','const (\n'+'\n'.join(map(D.const,['tablelogAbsoluteMax','maxMemoryUsage','maxTableLog','maxTablesize','maxSymbolValue','maxCompressedBlockSize',
+ 'errorMatchLenOfsMismatch','errorMatchLenTooBig','errorNotEnoughLiterals','errorOverread']))+'\n)\n',
+ D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE))
+D.write('execute.go','import "fmt"\n','const (\n'+D.const('compressedBlockOverAlloc')+'\n)\n',D.fn(EXE))
+D.done()

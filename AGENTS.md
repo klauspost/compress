@@ -14,10 +14,10 @@ README describes the packages themselves.
 - `go test ./...` with and without `-tags=noasm` (and `nounsafe` if you
   touched `unsafe` code), on every architecture whose assembly changed.
 - zstd or huff0 assembly changes, and changes to zstd's `readNCount`,
-  `buildDtable` or `byteReader`, or huff0's `Decompress1X`, `Decompress4X`
-  or `bitReaderShifted`: also `proofs/check/check.py`, which fails if a
-  proof no longer holds or a new assembly function has none (see
-  `proofs/README.md`).
+  `buildDtable`, `byteReader`, `decode` or `executeSimple`, or huff0's
+  `Decompress1X`, `Decompress4X` or `bitReaderShifted`: also
+  `proofs/check/check.py`, which fails if a proof no longer holds or a new
+  assembly function has none (see `proofs/README.md`).
 - gzhttp changes: also `go test ./...` in `gzhttp/_brotli`, a separate module
   that tests brotli with github.com/andybalholm/brotli, which `./...` skips.
 - Decoder changes: run the fuzzers CI runs (see `.github/workflows/go.yml`),

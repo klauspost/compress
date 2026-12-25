@@ -13,12 +13,14 @@ PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='566da797bcf8e6b5a30911a38b7ae25a9010022e'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm']}
+PACKAGES=list(TRUSTED)
 def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.startswith('load')]
-AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},'huffgo.loop_possible':STD[:2],
- 'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4')}
-MODULES=['Bridge.'+m for m in ('Tac','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['All']
+AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes')},'huffgo.loop_possible':STD[:2],
+ 'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4'),
+ 'decgo.sequenceDecs.decode.correct':of('decgo','decode'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute')}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -42,17 +44,18 @@ def go2lean():
     must('go2lean','go','build','-o',os.path.join(HERE,'.lake/go2lean.bin'),'./cmd/go2lean',cwd=L,env=dict(os.environ,GOTOOLCHAIN='auto'))
 def generate(*dirs):
     # gen adds proofs that it guesses for the functions that are proved elsewhere: put the files back, and do without the one that has only those.
-    keep={p:open(p).read() for p in ('zstdgo/zstdgo_proofs.lean','lakefile.toml')}; q='huffgo/huffgo_proofs.lean'
+    keep={p:open(p).read() for p in ('zstdgo/zstdgo_proofs.lean','lakefile.toml')}
     try: must('go2lean gen','.lake/go2lean.bin','gen',*('./'+d for d in dirs))
     finally:
         for p,t in keep.items(): open(p,'w').write(t)
-        if os.path.exists(q): os.unlink(q)
+        for q in ('huffgo/huffgo_proofs.lean','decgo/decgo_proofs.lean'):
+            if os.path.exists(q): os.unlink(q)
 def build(*m): return run('lake','build',*(m or ['Verify']))
 
 if not os.path.exists(PROOFS+'/Zstd/Fse/Code.lean') or not os.path.isdir(PROOFS+'/.lake/verified-garbage'): die('run proofs/check/check.py once: it makes the listings and fetches the models')
 go2lean()
 print(must('annotate.py',sys.executable,'-I','annotate.py','-v').strip())
-generate('zstdgo','huffgo'); t=time.time(); r=build()
+generate(*PACKAGES); t=time.time(); r=build()
 if r.returncode: die('Lean:',(r.stdout+r.stderr)[-6000:])
 print(f'proofs: Lean accepts all of them ({time.time()-t:.0f} s)')
 for m in MODULES:
@@ -87,6 +90,17 @@ MISTAKES={
  'restoreFromAsm counts too few bits for the bytes below the stream':('huffgo/bitreader.go','uint(-off) * 8','uint(-off) * 4','huffgo.main4',r'-conv b\.off\) \* 4\)\.toNat'),
  'fill puts bytes where there is no space yet':('huffgo/bitreader.go','b.bitsRead < 32','b.bitsRead < 40','huffgo.main',r'^c ≥ 40 .*c := ↑b\.bitsRead\.toNat$'),
  'the stream starts one bit too high':('huffgo/bitreader.go','8 - uint8(highBit32','7 - uint8(highBit32','huffgo.main',r'^started '),
+ 'decode takes a function that fills the reader once when a sequence can need 57 bits':('decgo/decode.go','<= 56','<= 57','decgo.decode',r'^few '),
+ 'decode does not start the size at 0':('decgo/decode.go','	s.seqSize = 0\n','','decgo.decode',r'^s\.seqSize\.toInt = 0$'),
+ 'decode does not count the literals that are left':('decgo/decode.go','	s.seqSize += litRemain\n','','decgo.decode',r'^done'),
+ 'decode takes a block that is one byte too large':('decgo/decode.go','s.seqSize > maxBlockSize','s.seqSize > maxBlockSize+1','decgo.decode',r'^done'),
+ 'decode does not look whether all bits are used':('decgo/decode.go','	return s.br.close()\n','	_ = s.br.close()\n	return nil\n','decgo.decode',r'^done'),
+ 'decode looks for the bad sequence one too far':('decgo/decode.go','len(seqs) - iteration - 1','len(seqs) - iteration','decgo.decode',r'^\(.*\)\.toInt < .*\.data\.size$'),
+ 'executeSimple does not grow an output that is one byte too small':('decgo/execute.go','> s.outCap {','> s.outCap+1 {','decgo.execute',r'seqSize\.toInt ≤ s\.outCap\.toInt$'),
+ 'executeSimple forgets the slack that the output needs':('decgo/execute.go','s.outCap < len(out)+compressedBlockOverAlloc','s.outCap < len(out)','decgo.execute',r'^slack '),
+ 'executeSimple forgets the slack that the literals need':('decgo/execute.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.execute',r'\+ 32 ≤ s\.litCap\.toInt$'),
+ 'executeSimple puts the last literals where the output began':('decgo/execute.go','	t = outPosition\n','','decgo.execute',r'^whole '),
+ 'executeSimple copies all literals at the end':('decgo/execute.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.execute',r'^whole '),
 }
 SLOW={
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
@@ -110,6 +124,6 @@ if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
                 if not ok: print(o[-1500:])
                 open('.lake/mistake.log','a').write(f'== {n}\n{o}\n')
             finally: open(p,'w').write(s)
-    finally: generate('zstdgo','huffgo')
+    finally: generate(*PACKAGES)
     if bad: die(bad,'mistakes were not caught')
 print('ok')

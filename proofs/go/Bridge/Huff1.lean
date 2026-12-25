@@ -6,29 +6,9 @@ import huffgo.lemmas
 /-! The contracts that go2lean trusts for the three `decompress1x_…main_loop_asm` are what the assembly does, on both processors: started with a decoder, a bit
 reader and an output of go2lean's model in memory, a loop leaves there ones for which `looped` holds. Not proved: `At`, that `Decompress1X` sets the fields of the
 context as it should, and that Go's objects are apart. -/
-open Go2Lean Zstd Zstd.Asm Zstd.Huff Zstd.Huff1
+open Go2Lean Bridge Zstd Zstd.Asm Zstd.Huff Zstd.Huff1
 open VG (Mem Addr Region InRegions)
 namespace huffgo
-
-/-- `n` bytes from `a`, as numbers. -/
-def bn (m : Mem) (a : Addr) (n : Nat) : List Nat := (List.range n).map fun i => (m (a + BitVec.ofNat 64 i)).toNat
-theorem bn_len {m a n} : (bn m a n).length = n := by simp [bn]
-theorem bn_get {m a n i} (h : i < n) : (bn m a n).getD i 0 = (m (a + BitVec.ofNat 64 i)).toNat := by simp [bn, List.getD_eq_getElem?_getD, h]
-theorem bn_same {m m' : Mem} {a n} (h : ∀ i, i < n → m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i)) : bn m' a n = bn m a n :=
-  List.map_congr_left fun i hi => by rw [h i (List.mem_range.1 hi)]
-theorem stream_bn (m : Mem) (n : Nat) : ∀ a, stream (bn m a n) = (m.read a n).toNat := by
-  induction n with
-  | zero => intro a; simp [bn, stream, Mem.read]
-  | succ n ih =>
-    intro a
-    have e : (m.read (a + 1) n).toNat = le (flat m) (a.toNat + 1) n := read_le _ _ _ _ _ fun j _ => by
-      simp only [flat, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl
-    rw [flat_read, le_succ, flat_at, ← e, ← ih]
-    have h : (List.range n).map ((fun i => (m (a + BitVec.ofNat 64 i)).toNat) ∘ Nat.succ) = bn m (a + 1) n := List.map_congr_left fun i _ => by
-      show (m (a + BitVec.ofNat 64 (i + 1))).toNat = _
-      rw [Nat.add_comm, BitVec.ofNat_add, ← BitVec.add_assoc]; rfl
-    rw [← h]
-    simp only [bn, List.range_succ_eq_map, List.map_cons, List.map_map, stream, BitVec.ofNat_eq_ofNat, BitVec.add_zero]
 
 /-- Where the assembly finds what Go gives it. -/
 structure Where where

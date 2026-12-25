@@ -7,3 +7,7 @@
 /huffgo/decompress.go
 /huffgo/huffgo_gen.lean
 /huffgo/huffgo_proofs.lean
+/decgo/decode.go
+/decgo/execute.go
+/decgo/decgo_gen.lean
+/decgo/decgo_proofs.lean

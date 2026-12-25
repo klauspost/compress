@@ -4,7 +4,7 @@ import Zstd.ARM64.Huff4
 import huffgo.lemmas4
 /-! The same for the three `decompress4x_…main_loop_asm`: `looped4` holds for what a loop leaves in memory. Not proved: `At4`, that `Decompress4X` sets the fields of the
 context as it should, and that Go's objects are apart. -/
-open Go2Lean Zstd Zstd.Asm Zstd.Huff Zstd.Huff4
+open Go2Lean Bridge Zstd Zstd.Asm Zstd.Huff Zstd.Huff4
 open VG (Mem Addr Region InRegions)
 namespace huffgo
 

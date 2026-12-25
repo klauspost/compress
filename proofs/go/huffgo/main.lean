@@ -1,5 +1,5 @@
 import huffgo.lemmas
-open Go2Lean Std.WP
+open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false

@@ -1,5 +1,5 @@
 import Go2Lean
-/-! Tactics for the conditions that `vcgen` makes, which both packages use. -/
+/-! Tactics for the conditions that `vcgen` makes, which all packages use. -/
 
 open Lean Elab Tactic Meta in
 /-- A path that returns an error says nothing of a result without one: close it if some hypothesis says that the error is `none`. Lean 4.37 puts that in the

@@ -1,5 +1,5 @@
 import huffgo.main
-open Go2Lean Std.WP
+open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -432,9 +432,6 @@ theorem inner_start (h : outer4 d src br dst ev base remain decoded i) (hi : i <
       omega
   show Inner _ _ _ _ _ _ _ _ left'.toNat
   rw [e]; exact n
-theorem min_int (a b : Int64) : (min a b).toInt = min a.toInt b.toInt := by
-  show (if a ≤ b then a else b).toInt = _
-  split <;> rename_i h <;> rw [Int64.le_iff_toInt_le] at h <;> omega
 /-- Where stream `i` ends in the output. -/
 theorem ends_def {dst0 : Slice UInt8} (h : outer4 d src br dst0 ev base remain decoded i) (hi : i < 4) (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst0.data.size : Int) = Int64.toInt dst.len) :
     (min (ev * i + remain) (dst0.len - base)).toInt + base.toInt = min (every dst.data.size * i.toInt.toNat + every dst.data.size : Nat) dst.data.size := by

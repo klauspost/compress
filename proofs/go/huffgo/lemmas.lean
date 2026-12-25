@@ -1,6 +1,7 @@
 import huffgo.huffgo_gen
 import Bridge.Tac
-open Go2Lean Std.WP
+import Bridge.Slice
+open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 namespace huffgo
 
@@ -31,13 +32,6 @@ theorem shr (x : UInt64) (n : Nat) (h : n < 64) : (x >>> UInt64.ofNat n).toNat =
 theorem and63 (x : UInt8) : (x &&& 63).toNat = x.toNat % 64 := by
   rw [UInt8.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 6
 
-/-- The bytes of a slice. -/
-abbrev nb (s : Slice UInt8) : List Nat := s.data.toList.map (·.toNat)
-theorem nb_len {s : Slice UInt8} : (nb s).length = s.data.size := by simp
-theorem nb_lt {s : Slice UInt8} : ∀ b ∈ nb s, b < 256 := by
-  intro b hb; obtain ⟨x, -, rfl⟩ := List.mem_map.1 hb; exact x.toNat_lt
-theorem nb_get {s : Slice UInt8} {i : Nat} (h : i < s.data.size) : (nb s).getD i 0 = (s.data[i]!).toNat := by
-  simp [List.getD_eq_getElem?_getD, h]
 open Zstd.Huff
 /-- The fields of Go's reader. -/
 abbrev rd (b : bitReaderShifted) : Rd := ⟨b.off.toNat, b.bitsRead.toNat, b.value.toNat⟩
@@ -125,7 +119,6 @@ theorem last_none {s : Slice UInt8} (h : s.data.size = 0) : bad s := by
   have : s.data = #[] := Array.eq_empty_of_size_eq_zero h
   simp [bad, this]
 theorem size_lt (s : Slice UInt8) : s.data.size < 2 ^ 63 := s.size_lt
-theorem len_int (s : Slice UInt8) : s.len.toInt = s.data.size := Slice.toInt_len s
 theorem last_index {s : Slice UInt8} (h : 0 < s.data.size) : (s.len - 1).toInt = s.data.size - 1 := by
   have := size_lt s; have := len_int s
   rw [Int64.toInt_sub, this, show (1 : Int64).toInt = 1 from rfl, Int.bmod_eq_of_le] <;> omega
