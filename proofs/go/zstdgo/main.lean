@@ -5,14 +5,6 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 namespace zstdgo
 
-/-- Undo the pairs that `vcgen` leaves, and name the values behind the pointers. -/
-macro "z_ptr" : tactic => `(tactic| (
-  (try dsimp only at *) <;> (try subst_vars) <;>
-  (try simp only [Option.getD_some, reduceCtorEq, not_false_eq_true, Option.some.injEq, true_and, and_true] at *) <;> (try subst_vars) <;>
-  (try simp only [Std.WP.Variant.evalsTo_ofMeasure, Std.WP.Assertion.NondetFun.evalsTo_pure, Std.WP.Variant.evalsBelow_ofMeasure_nat, Lean.Order.meet_prop_eq_and,
-    Lean.Order.CompleteLattice.ofProp_prop_eq, true_implies, false_implies, true_and, and_true, Classical.not_not, ne_eq, not_true_eq_false,
-    Bool.false_and, Bool.false_eq_true, not_false_eq_true] at *) <;>
-  z_ands))
 /-- There was no return: open what the loops say in that case. -/
 macro "z_ret" : tactic => `(tactic| (
   z_use ret_none <;> z_use ret_some <;> (try subst_vars) <;>

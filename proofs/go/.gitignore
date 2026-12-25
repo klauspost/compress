@@ -1,5 +1,9 @@
 /.lake/
-# check.py makes these from zstd.
+# check.py makes these from zstd and huff0.
 /zstdgo/fse.go
 /zstdgo/bytereader.go
 /zstdgo/zstdgo_gen.lean
+/huffgo/bitreader.go
+/huffgo/decompress.go
+/huffgo/huffgo_gen.lean
+/huffgo/huffgo_proofs.lean

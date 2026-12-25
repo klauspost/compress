@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that zstd's Go code around buildDtable_asm keeps the promises that the proof of the assembly assumes. See README.md.
+"""Checks that the Go code around some of the assembly keeps the promises that the proofs of the assembly assume. See README.md.
 
   check.py              everything but the proofs of the assembly itself: proofs/check/check.py checks those, and then runs this
   check.py --mistakes   then plants mistakes in the Go code around the call: Lean must reject each
@@ -9,11 +9,15 @@ GO2LEAN=dir uses that checkout of go2lean instead of the pinned commit. LEAN_NUM
 import os,re,shutil,subprocess,sys,time
 sys.dont_write_bytecode=True
 HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
-ZSTD=os.path.join(HERE,'../../zstd'); PROOFS=os.path.join(HERE,'..')
+PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='7541a399f9e514d231512139892bb941705d7429'
-STD=['propext','Classical.choice','Quot.sound']; TRUST='zstdgo.fseDecoder.fillDtable.trusted'
-AXIOMS={'zstdgo.fseDecoder.readAndBuild.correct':STD+[TRUST],'zstdgo.fillDtable_possible':STD,'zstdgo.fillDtable_amd64':STD,'zstdgo.fillDtable_arm64':STD}
-MODULES=['Bridge.Spec','Bridge.Call','Bridge.Asm','Bridge.Fill','zstdgo.zstdgo_gen','zstdgo.zstdgo_proofs','zstdgo.lemmas','zstdgo.main','zstdgo.join','All']
+STD=['propext','Classical.choice','Quot.sound']
+# What go2lean takes as given: the contracts of the functions that are //lean:trusted.
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64']+[f'Decoder.decompress1x_{b}main_loop_asm' for b in ('4b_','8b_','')]}
+AXIOMS={'zstdgo.fillDtable_possible':STD,'zstdgo.fillDtable_amd64':STD,'zstdgo.fillDtable_arm64':STD,'huffgo.loop_possible':STD[:2],'huffgo.loop_amd64':STD,'huffgo.loop_arm64':STD,
+ **{f:STD+[f"{p}.{t}.trusted" for p in [f.split('.')[0]] for t in TRUSTED[p]] for f in ('zstdgo.fseDecoder.readAndBuild.correct','huffgo.Decoder.Decompress1X.correct')}}
+MODULES=['Bridge.'+m for m in ('Tac','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -35,58 +39,68 @@ def go2lean():
             shutil.rmtree(L,ignore_errors=True); os.makedirs(L); g('init','-q'); g('fetch','-q','--depth=1',REPO,COMMIT); g('-c','advice.detachedHead=false','checkout','-q','FETCH_HEAD')
         print('go2lean:',COMMIT[:12])
     must('go2lean','go','build','-o',os.path.join(HERE,'.lake/go2lean.bin'),'./cmd/go2lean',cwd=L,env=dict(os.environ,GOTOOLCHAIN='auto'))
-def generate():
-    # gen adds proofs that it guesses for the functions that main.lean and join.lean prove: put the file back.
-    p='zstdgo/zstdgo_proofs.lean'; t=open(p).read()
-    try: must('go2lean gen','.lake/go2lean.bin','gen','./zstdgo')
-    finally: open(p,'w').write(t)
+def generate(*dirs):
+    # gen adds proofs that it guesses for the functions that are proved elsewhere: put the files back, and do without the one that has only those.
+    keep={p:open(p).read() for p in ('zstdgo/zstdgo_proofs.lean','lakefile.toml')}; q='huffgo/huffgo_proofs.lean'
+    try: must('go2lean gen','.lake/go2lean.bin','gen',*('./'+d for d in dirs))
+    finally:
+        for p,t in keep.items(): open(p,'w').write(t)
+        if os.path.exists(q): os.unlink(q)
 def build(*m): return run('lake','build',*(m or ['Verify']))
 
 if not os.path.exists(PROOFS+'/Zstd/Fse/Code.lean') or not os.path.isdir(PROOFS+'/.lake/verified-garbage'): die('run proofs/check/check.py once: it makes the listings and fetches the models')
 go2lean()
-print(must('annotate.py',sys.executable,'-I','annotate.py',ZSTD,'-v').strip())
-generate(); t=time.time(); r=build()
+print(must('annotate.py',sys.executable,'-I','annotate.py','-v').strip())
+generate('zstdgo','huffgo'); t=time.time(); r=build()
 if r.returncode: die('Lean:',(r.stdout+r.stderr)[-6000:])
 print(f'proofs: Lean accepts all of them ({time.time()-t:.0f} s)')
 for m in MODULES:
     s=open(m.replace('.','/')+'.lean').read()
     if x:=re.search(r'\b(sorry|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
-        if m!='zstdgo.zstdgo_gen' or s.count('\naxiom ')!=1 or re.search(r'\b(sorry|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
+        if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
 out=must('All.lean','lake','env','lean','All.lean')
 got={n:[a.strip() for a in x.split(',')] for n,x in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",out)}
-if {n:sorted(a if '.' not in a or a in STD or a.startswith('zstdgo.') else 'zstdgo.'+a for a in x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
-print('axioms: the three standard ones, and the contract of fillDtable')
+if {n:sorted(x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
+print('axioms: the three standard ones, and the contracts of',', '.join(t for x in TRUSTED.values() for t in x))
 for m in MODULES: must('leanchecker '+m,'lake','env','leanchecker',m)
 print(f'leanchecker: accepts all {len(MODULES)} modules')
 
 # name: (file, the Go code, what is there instead, the module that must fail, what Lean must say is open there)
 MISTAKES={
- 'buildDtable does not check the number of symbols':('fse.go','	if int(s.symbolLen) > len(ext) {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n	if err := s.fill','	if err := s.fill','zstdgo.join',r'symbolLen\.toNat ≤ 53$'),
- 'another log for the assembly than the one that was checked':('fse.go','	if err := s.fillDtable(ext)','	s.actualTableLog = 9\n	if err := s.fillDtable(ext)','zstdgo.join',r'^valid .*actualTableLog := 9'),
- 'nothing says that the table has room':('fse.go','full(*ext) && len(s.dt) == 512 && valid','full(*ext) && valid','zstdgo.join',r'dt\.data\.size = 512$'),
- 'readNCount does not promise a valid description':('fse.go','//lean:ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)\n','','zstdgo.join',r'valid .*norm .*symbolLen .*actualTableLog$'),
+ 'buildDtable does not check the number of symbols':('zstdgo/fse.go','	if int(s.symbolLen) > len(ext) {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n	if err := s.fill','	if err := s.fill','zstdgo.join',r'symbolLen\.toNat ≤ 53$'),
+ 'another log for the assembly than the one that was checked':('zstdgo/fse.go','	if err := s.fillDtable(ext)','	s.actualTableLog = 9\n	if err := s.fillDtable(ext)','zstdgo.join',r'^valid .*actualTableLog := 9'),
+ 'nothing says that the table has room':('zstdgo/fse.go','full(*ext) && len(s.dt) == 512 && valid','full(*ext) && valid','zstdgo.join',r'dt\.data\.size = 512$'),
+ 'readNCount does not promise a valid description':('zstdgo/fse.go','//lean:ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)\n','','zstdgo.join',r'valid .*norm .*symbolLen .*actualTableLog$'),
+ 'Decompress1X does not prepare the reader for the assembly':('huffgo/decompress.go','		br.prepareForAsm()\n','','huffgo.dec',r'^full '),
+ 'Decompress1X calls the assembly near the end of the stream':('huffgo/decompress.go','>= 16 && br.canUseAsm()','>= 16','huffgo.dec',r'^8 ≤ .*off\.toNat$'),
+ 'Decompress1X takes the loop for 4 bits when codes have 5':('huffgo/decompress.go','actualTableLog <= 4','actualTableLog <= 5','huffgo.dec',r'actualTableLog\.toNat ≤ 4$'),
+ 'Decompress1X writes one byte more than there is room for':('huffgo/decompress.go','len(dst) >= maxD','len(dst) > maxD','huffgo.dec',r'^bad src ∨ nothing d src room$'),
+ 'Decompress1X reads the same bits again':('huffgo/decompress.go','		br.advance(nBits)\n','','huffgo.dec',r'^going d src '),
+ 'fill puts bytes where there is no space yet':('huffgo/bitreader.go','b.bitsRead < 32','b.bitsRead < 40','huffgo.main',r'^c ≥ 40 .*c := ↑b\.bitsRead\.toNat$'),
+ 'the stream starts one bit too high':('huffgo/bitreader.go','8 - uint8(highBit32','7 - uint8(highBit32','huffgo.main',r'^started '),
 }
 SLOW={
- 'the copy of a short input has 3 bytes, so the calls never end':('fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
- 'readNCount reads 4 bytes where 3 are left':('fse.go','r-int(bitCount>>3) >= 4 {\n				b.adv','r-int(bitCount>>3) >= 3 {\n				b.adv','zstdgo.main',r'4 ≤ .*b\.data\.size - .*off\.toInt$'),
- 'readNCount does not check the sum':('fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
- 'readNCount does not check the number of symbols':('fse.go','	if s.symbolLen > maxSymbol+1 {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n','','zstdgo.main',r'toNat ≤ 53$'),
+ 'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
+ 'readNCount reads 4 bytes where 3 are left':('zstdgo/fse.go','r-int(bitCount>>3) >= 4 {\n				b.adv','r-int(bitCount>>3) >= 3 {\n				b.adv','zstdgo.main',r'4 ≤ .*b\.data\.size - .*off\.toInt$'),
+ 'readNCount does not check the sum':('zstdgo/fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
+ 'readNCount does not check the number of symbols':('zstdgo/fse.go','	if s.symbolLen > maxSymbol+1 {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n','','zstdgo.main',r'toNat ≤ 53$'),
 }
 if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
     bad=0; open('.lake/mistake.log','w').close()
     try:
         for n,(f,a,b,m,w) in {**MISTAKES,**(SLOW if '--all-mistakes' in sys.argv else {})}.items():
-            p='zstdgo/'+f; s=open(p).read()
+            p=f; d=os.path.dirname(f); s=open(p).read()
             if s.count(a)!=1: die('no place for the mistake:',n)
             open(p,'w').write(s.replace(a,b))
             try:
-                generate(); r=build(m); o=r.stdout+r.stderr
+                generate(d); r=build(m); o=r.stdout+r.stderr
                 goals=re.findall(r'^⊢ (.*(?:\n[ ]+.*)*)',o,re.M)  # a goal can go on, indented, on the next lines
-                ok=r.returncode and any(re.search(w,re.sub(r'\s+',' ',g)) for g in goals) and re.search(r'error: '+re.escape(m.replace('.','/'))+r'\.lean',o) and not re.search(r'error: \S*(zstdgo_gen|zstdgo_proofs|lemmas)\.lean',o)
+                goals+=re.findall(r'^a possible counterexample may satisfy the constraints\n((?:[ ]+.*\n|where\n)*)',o,re.M)  # what omega leaves
+                ok=r.returncode and any(re.search(w,re.sub(r'\s+',' ',g).strip()) for g in goals) and re.search(r'error: '+re.escape(m.replace('.','/'))+r'\.lean',o) and not re.search(r'error: \S*(_gen|_proofs|lemmas)\.lean',o)
                 print('mistake','caught:' if ok else 'MISSED:',n,'\n   open:','; '.join(sorted({re.sub(r'\s+',' ',g)[:110] for g in goals})[:3])); bad+=not ok
                 if not ok: print(o[-1500:])
                 open('.lake/mistake.log','a').write(f'== {n}\n{o}\n')
             finally: open(p,'w').write(s)
-    finally: generate()
+    finally: generate('zstdgo','huffgo')
     if bad: die(bad,'mistakes were not caught')
 print('ok')

@@ -1,4 +1,5 @@
 import zstdgo.zstdgo_proofs
+import Bridge.Tac
 open Go2Lean Std.WP
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -364,39 +365,6 @@ elab "z_copy" : tactic => withMainContext do
   throwError "not about the copy"
 
 open Lean Elab Tactic Meta in
-/-- A path that returns an error says nothing of a result without one: close it if some hypothesis says that the error is `none`. Lean 4.37 puts that in the
-context. Then forget the definitions that `vcgen` keeps for itself. -/
-elab "z_dead" : tactic => do
-  let dead ← withMainContext do
-    for d in ← getLCtx do
-      if d.isImplementationDetail then continue
-      let ty ← instantiateMVars d.type
-      if let some (_, a, b) := ty.eq? then
-        if b.isAppOf ``Option.none && (a.isAppOf ``Go2Lean.errorf || a.isAppOf ``Go2Lean.errorsNew) then return some d.fvarId
-    return none
-  match dead with
-  | some h =>
-    let gs ← (← getMainGoal).cases h
-    unless gs.isEmpty do throwError "z_dead: the error can be none"
-    replaceMainGoal []
-  | none => liftMetaTactic fun g => do
-    let ds := (← g.getDecl).lctx.foldl (init := #[]) fun a d => if d.isImplementationDetail && d.isLet then a.push d.fvarId else a
-    return [← ds.foldrM (init := g) fun h g => g.tryClear h]
-
-open Lean Elab Tactic Meta in
-/-- Take apart each `a ∧ b` of the context. -/
-elab "z_ands" : tactic => do
-  for _ in [0:300] do
-    let done ← withMainContext do
-      for d in ← getLCtx do
-        if d.isImplementationDetail then continue
-        if (← instantiateMVars d.type).isAppOfArity ``And 2 then
-          liftMetaTactic fun g => do return (← g.cases d.fvarId).toList.map (·.mvarId)
-          return true
-      return false
-    unless done do return
-
-open Lean Elab Tactic Meta in
 /-- For each `a ∨ b` of the context with 255 in `a`: `omega` disproves `a`, which leaves `b`. -/
 elab "z_ors" : tactic => do
   for _ in [0:20] do
@@ -456,30 +424,6 @@ elab "z_use " id:ident : tactic => do
           let (_, g') ← (← g.assert `huse (← instantiateMVars (← inferType pf)) pf).intro1P
           return [g']
     catch _ => s.restore
-
-open Lean Elab Tactic Meta in
-/-- `z_one tac` proves one condition as a theorem of its own, and forgets all else that `tac` made, which keeps the memory for hundreds of
-conditions small. It shows what `tac` leaves. -/
-elab "z_one " t:tacticSeq : tactic => do
-  let g ← getMainGoal
-  let gs' := (← getGoals).tail!
-  let m ← getThe Meta.State
-  let t0 ← IO.monoMsNow
-  let gs ← withEnableInfoTree false (evalTacticAt t g)
-  if gs.isEmpty then
-    let pf ← instantiateMVars (mkMVar g)
-    let ty ← instantiateMVars (← g.getType)
-    let t1 ← IO.monoMsNow
-    let e ← g.withContext <| mkAuxTheorem ty pf
-    if (← IO.getEnv "ZTIME").isSome then IO.eprintln s!"time {← g.getTag} tactic {t1 - t0} kernel {(← IO.monoMsNow) - t1}"
-    set m
-    modifyThe Core.State fun c => { c with cache := {} }
-    g.assign e
-  else
-    for h in gs do logError m!"open: {← h.getTag}\n{h}"
-    set m
-    g.admit
-  setGoals gs'
 
 open Lean Elab Tactic Meta in
 /-- Forget how the bits were read: name each value of `bitStream` that a count is taken from. -/
@@ -542,15 +486,5 @@ elab "z_omega" : tactic => do
     let t := (← IO.monoMsNow) - t0
     if t > 150 then IO.eprintln s!"slow {w} {t} {((← ppExpr ty).pretty 400).take 300}"
   try evalTactic (← `(tactic| omega)); say "ok" catch e => say "FAIL"; throw e
-
-open Lean Elab Tactic Meta in
-/-- For work on the proof: keep the goals with these names, and give up the rest. -/
-elab "z_pick " ids:str : tactic => do
-  let ids := ids.getString.splitOn " "
-  let mut keep := #[]
-  for g in ← getGoals do
-    if ids.contains (← g.getTag).eraseMacroScopes.toString then keep := keep.push g else g.admit
-  logInfo m!"{keep.size} goals"
-  setGoals keep.toList
 
 end zstdgo
