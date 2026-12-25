@@ -617,6 +617,93 @@ func TestInflateCheckpointBadBitOffset(t *testing.T) {
 	}
 }
 
+type errOnceReader struct {
+	err   error
+	calls int
+	next  *bytes.Reader
+}
+
+func (r *errOnceReader) Read(p []byte) (int, error) {
+	r.calls++
+	if r.calls == 1 {
+		return 0, r.err
+	}
+	return r.next.Read(p)
+}
+
+type errOnceByteReader struct {
+	errOnceReader
+}
+
+func (r *errOnceByteReader) ReadByte() (byte, error) {
+	r.calls++
+	if r.calls == 1 {
+		return 0, r.err
+	}
+	return r.next.ReadByte()
+}
+
+func TestInflateCheckpointResetCPReadError(t *testing.T) {
+	var compressed bytes.Buffer
+	w, err := NewWriter(&compressed, DefaultCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(bytes.Repeat([]byte("the quick brown fox "), 100))
+	w.Close()
+
+	errReadFailed := errors.New("read failed")
+	cases := []struct {
+		name       string
+		cp         InflateCheckpoint
+		readErr    error
+		wantErr    error
+		byteReader bool
+	}{
+		{"byte reader error", InflateCheckpoint{BitOffset: 3}, errReadFailed, errReadFailed, true},
+		{"byte reader eof", InflateCheckpoint{BitOffset: 7}, io.EOF, io.ErrUnexpectedEOF, true},
+		{"byte reader final eof", InflateCheckpoint{BitOffset: 1, Final: true}, io.EOF, io.ErrUnexpectedEOF, true},
+		{"bufio reader error", InflateCheckpoint{BitOffset: 3}, errReadFailed, errReadFailed, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			newReader := func() (io.Reader, *int) {
+				r := errOnceReader{err: tc.readErr, next: bytes.NewReader(compressed.Bytes())}
+				if tc.byteReader {
+					br := &errOnceByteReader{errOnceReader: r}
+					return br, &br.calls
+				}
+				return &r, &r.calls
+			}
+
+			in, calls := newReader()
+			r := NewReaderOpts(in, WithResumeFrom(tc.cp))
+			if _, err := io.ReadAll(r); err != tc.wantErr {
+				t.Errorf("WithResumeFrom: got %v, want %v", err, tc.wantErr)
+			}
+			if *calls != 1 {
+				t.Errorf("WithResumeFrom: reader called %d times, want 1", *calls)
+			}
+
+			in, calls = newReader()
+			dec := NewReader(nil).(interface {
+				io.Reader
+				ResetCP(io.Reader, InflateCheckpoint) error
+			})
+			if err := dec.ResetCP(in, tc.cp); err != tc.wantErr {
+				t.Fatalf("ResetCP: got %v, want %v", err, tc.wantErr)
+			}
+			if _, err := io.ReadAll(dec); err != tc.wantErr {
+				t.Errorf("Read after ResetCP: got %v, want %v", err, tc.wantErr)
+			}
+			if *calls != 1 {
+				t.Errorf("ResetCP: reader called %d times, want 1", *calls)
+			}
+		})
+	}
+}
+
 func TestReaderPartialBlock(t *testing.T) {
 	data, err := os.ReadFile("testdata/partial-block")
 	if err != nil {

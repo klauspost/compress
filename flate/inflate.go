@@ -1154,7 +1154,8 @@ func (f *decompressor) applyCP(cp InflateCheckpoint) error {
 	if cp.BitOffset > 0 {
 		c, err := f.r.ReadByte()
 		if err != nil {
-			return noEOF(err)
+			f.err = noEOF(err)
+			return f.err
 		}
 		f.roffset++
 		f.b = uint64(c) >> cp.BitOffset
