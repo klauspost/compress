@@ -12,6 +12,8 @@ import Bridge.Exe
 import decgo.sync
 import Bridge.Sync
 import encgo.main
+import encgo.ctable
+import Bridge.FitFacts
 import Bridge.Enc
 /-! Everything together. `readAndBuild` is the end of zstd's `readNCount`: if it returns no error, the table is the one of RFC 8878. It trusts
 `fillDtable.trusted`, which is what `fillDtable_amd64` and `fillDtable_arm64` prove of the assembly. -/
@@ -43,3 +45,5 @@ end zstdgo
 #print axioms encgo.encodeSeqs.correct
 #print axioms encgo.encode_amd64
 #print axioms encgo.encode_arm64
+#print axioms encgo.fseEncoder.buildCTable.correct
+#print axioms Zstd.Enc.fits_of

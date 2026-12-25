@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute,sync}.go and encgo/encode.go: the Go code of zstd and huff0
+"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute,sync}.go and encgo/{encode,ctable}.go: the Go code of zstd and huff0
 that is proved, with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
@@ -348,7 +348,7 @@ D.write('execute.go','import "fmt"\n','const (\n'+D.const('compressedBlockOverAl
 D.write('sync.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(D.const,['noError','errorMatchOffTooBig','errorNotEnoughSpace']))+'\n)\n\nvar '+D.find(r'^\t(ErrDecoderSizeExceeded = .*)$','ErrDecoderSizeExceeded').group(1)+'\n',*map(D.fn,SCONTRACTS))
 D.done()
 
-# The loop of encode that writes the sequences, for amd64 and arm64.
+# The loop of encode that writes the sequences, for amd64 and arm64, and buildCTable.
 TT,TA='ofTT, mlTT, llTT []symbolTransform, ofTab, mlTab, llTab []uint16','ofTT, mlTT, llTT, ofTab, mlTab, llTab'
 ECUTS=[
 ('			buf = slices.Grow(buf[:w.pos], (seq+1)*seqMaxBytes+16)\n			buf = buf[:cap(buf)]\n','			buf = grow(buf[:w.pos], (seq+1)*seqMaxBytes+16)\n','go2lean has no capacity: grow has the least that Go guarantees, and puts the longer slice in new memory'),
@@ -363,7 +363,56 @@ invariant {FIT}
 invariant wrote(seqs, seq, old(seq), {TA}, old(ofState), old(mlState), old(llState), wrOut, old(w), ofState, mlState, llState, buf, w)
 decreases left(seq, buf, w)'''),
 ]
-E=Package('encgo','zstd',['blockenc.go','bitwriter.go','fse_encoder.go','seqdec.go'],ECUTS,ELOOPS,{})
+NEW='go2lean has no capacity: allocCtable always makes new tables, and what is in them does not matter to the proof'
+ALIAS='go2lean has no two names for the same memory: buildCTable says s.ct.tableSymbol, s.ct.stateTable and s.ct.symbolTT for its tableSymbol, table and symbolTT'
+HEADS='go2lean has no slice of an array in a function that writes to the array\'s struct: head gives a copy of the first probabilities'
+ECUTS+=[
+('''	// get tableSymbol that is big enough.
+	if cap(s.ct.tableSymbol) < tableSize {
+		s.ct.tableSymbol = make([]byte, tableSize)
+	}
+	s.ct.tableSymbol = s.ct.tableSymbol[:tableSize]
+
+''','	s.ct.tableSymbol = make([]byte, tableSize)\n',NEW),
+('''	if cap(s.ct.stateTable) < ctSize {
+		s.ct.stateTable = make([]uint16, ctSize)
+	}
+	s.ct.stateTable = s.ct.stateTable[:ctSize]
+
+	if cap(s.ct.symbolTT) < 256 {
+		s.ct.symbolTT = make([]symbolTransform, 256)
+	}
+	s.ct.symbolTT = s.ct.symbolTT[:256]
+''','	s.ct.stateTable = make([]uint16, ctSize)\n	s.ct.symbolTT = make([]symbolTransform, 256)\n',NEW),
+('// If existing tables a re big enough, they are simply re-used.\n','',NEW),
+('	tableSymbol := s.ct.tableSymbol[:tableSize]\n','',ALIAS),('	table := s.ct.stateTable\n','',ALIAS),('		symbolTT := s.ct.symbolTT[:s.symbolLen]\n','',ALIAS),
+('	tableSymbol[highThreshold] =','	s.ct.tableSymbol[highThreshold] =',ALIAS),('	tableSymbol[position] =','	s.ct.tableSymbol[position] =',ALIAS),
+('range tableSymbol {','range s.ct.tableSymbol {',ALIAS),('	table[cumul[v]] =','	s.ct.stateTable[cumul[v]] =',ALIAS),('	symbolTT[i].','	s.ct.symbolTT[i].',ALIAS),
+('range s.norm[:s.symbolLen-1] {','range head(s.norm, s.symbolLen-1) {',HEADS),('range s.norm[:s.symbolLen] {','range head(s.norm, s.symbolLen) {',HEADS),
+('			for range v {\n','			for r := int16(0); r < v; r++ {\n','the invariant needs a name for the number of the round: for range v has one'),
+]
+KEEP='s != nil && same(*old(s), *s) && sized(*s)'
+ELOOPS+=[
+('		for ui, v := range head(s.norm, s.symbolLen-1) {',f'invariant {KEEP} && sums(*s, cumul, ui) && lows(*s, ui, highThreshold)'),
+('		for ui, v := range head(s.norm, s.symbolLen) {',f'invariant {KEEP} && going(*s, ui, 0, highThreshold, position) && free(*s, ui, 0, position)'),
+('			for r := int16(0); r < v; r++ {',f'''invariant 0 <= r && (r <= v || r == 0) && {KEEP} && going(*s, ui, r, highThreshold, position) && free(*s, ui, r, position)
+decreases int(v) - int(r)'''),
+('				for position > highThreshold {','''invariant gone(*s, ui, r, highThreshold, position)
+decreases rest(*s, position)'''),
+('		for u, v := range s.ct.tableSymbol {',f'invariant {KEEP} && spread(*s) && placed(*s, cumul, u)'),
+('		for i, v := range head(s.norm, s.symbolLen) {',f'invariant {KEEP} && filed(*s) && entries(*s, i, total)'),
+]
+ECONTRACTS={
+'func tableStep(':'''requires tableSize <= 512
+ensures steps(tableSize, result)''',
+'func highBit(':'''requires val != 0 && val < 65536
+ensures logOf(val, n)''',
+'func (s *fseEncoder) allocCtable(':'''requires s != nil && s.actualTableLog <= 9
+ensures s != nil && same(*old(s), *s) && sized(*s)''',
+'func (s *fseEncoder) buildCTable(':'''requires s != nil && valid(*s)
+ensures result == nil && s != nil && same(*old(s), *s) && sized(*s) && encodes(*s)''',
+}
+E=Package('encgo','zstd',['blockenc.go','bitwriter.go','fse_encoder.go','seqdec.go','fse_decoder.go','seqenc.go'],ECUTS,ELOOPS,ECONTRACTS)
 E.write('encode.go','import "slices"\n',E.find('^const seqMaxBytes = .*$','seqMaxBytes').group(0)+'\n',*(E.decl(f'type {t} struct') for t in ('symbolTransform','seq','bitState')),
 '''// encodeSeqs is the loop of encode that writes the sequences, as a function of its own: its parameters are the variables that encode has there,
 // and wrOut is wr.out up to its capacity.
@@ -379,4 +428,5 @@ f'''func encodeSeqs(seqs []seq, seq int, wrOut []byte, w bitState, {TT}, ofState
 '''+E.piece('	for seq >= 0 {\n		n := (len(buf)','	wr.bitContainer, wr.nBits, wr.out =')+'''	return buf, w, ofState, mlState, llState
 }
 ''')
+E.write('ctable.go','import (\n\t"errors"\n\t"fmt"\n\t"math/bits"\n)\n',*(E.decl(f'type {t} struct') for t in ('fseEncoder','cTable')),*map(E.fn,ECONTRACTS))
 E.done()

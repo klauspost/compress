@@ -13,5 +13,6 @@
 /decgo/decgo_gen.lean
 /decgo/decgo_proofs.lean
 /encgo/encode.go
+/encgo/ctable.go
 /encgo/encgo_gen.lean
 /encgo/encgo_proofs.lean

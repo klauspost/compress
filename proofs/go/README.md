@@ -9,9 +9,12 @@ keeps its side. This directory shows that the Go code does, for seven of the cal
   block's output from them, and `decodeSyncSimple`, which does both at once
 - the loop in zstd's `encode` that writes the sequences of a block
 
+It also shows that `buildCTable`, which makes the tables for that loop, makes the right ones.
+
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
-other has run. The first run takes most of an hour, nearly all of it for `readNCount`, and at
-most 3 GB of memory. After that, only a change to what is proved here takes long.
+other has run. The first run takes most of an hour, nearly all of it for `readNCount`.
+Lean then runs a process for each thread, and one can need 4 GB of memory: `LEAN_NUM_THREADS` limits
+them. After that, only a change to what is proved here takes long.
 
 ## What is proved
 
@@ -49,6 +52,13 @@ negative:
 an output below 2^50 bytes, the loop in `encode` writes all sequences, from the last to the first,
 with the bits that the format gives each. What was in the output stays there. That decoding these bits
 gives the sequences back is proved in `proofs/Zstd/Enc/Inverse.lean`.
+
+**Encoding tables.** Given probabilities that `readNCount` would accept, for at most 255 symbols,
+`buildCTable` returns no error, and its tables fit the decoding table that RFC 8878 defines for the
+same probabilities: from the state and bits that they give for a symbol, a decoder gets that symbol
+and the state before it. `encgo/ctable.lean` and `Bridge/CodeFacts.lean` prove this. No assembly is
+involved. Such tables are what the loop in `encode` needs, for codes with a probability above 0, not too many
+extra bits, and a first state that is in the table: `fits_of` in `Bridge/FitFacts.lean`.
 
 None of these functions reads or writes outside its slices and arrays, and all of them end
 (`decompress4X8bit` aside). The results hold on amd64 and arm64. There are three steps, and
@@ -122,19 +132,28 @@ are the variables that `encode` has there. The copy of the loop in Go that the d
 out. `grow` stands for `slices.Grow` and the reslice after it, and gives the least capacity that Go
 guarantees, in new memory.
 
+In `buildCTable`:
+
+- `allocCtable` always makes new tables, where zstd reuses large enough ones. The proof uses only their
+  sizes, not what is in them.
+- The local names `tableSymbol`, `table` and `symbolTT` are written out as the fields they stand for, and
+  the loops over the first probabilities go over a copy of them.
+
 ## What is not proved
 
 - That `ReadTable` makes a valid table, or, which `Decompress4X` needs too, that all entries that begin
   with the same code are equal.
 - That `initialize` leaves what `decode` needs, or that its tables are for the right symbols.
-- That `buildCTable` makes tables with a code for each sequence, and the rest of `encode`.
+- That `buildCTable` gets valid probabilities with one for each code that a block uses (`genCodes`, `chooseComp`
+  and `normalizeCount`), that `setBits` adds the right number of extra bits to its tables, that `cState.init`
+  finds a first state in them, `setRLE`, and the rest of `encode`.
 - The Go code around the xxhash functions.
 
 ## Mistakes
 
 CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or its contracts:
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
-`Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple`, thirteen in `decodeSyncSimple`, and seven in the
-loop of `encode`. Lean must reject each
+`Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple`, thirteen in `decodeSyncSimple`, seven in the
+loop of `encode`, and seven in `buildCTable`. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 `--all-mistakes` adds four in `readNCount`, which take much longer.

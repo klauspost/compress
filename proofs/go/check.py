@@ -19,9 +19,9 @@ def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.s
 AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes','decodeSync_amd64','decodeSync_arm64')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
- 'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync')]+['encgo.'+m for m in ('encgo_gen','lemmas','main')]+['All']
+ 'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2]}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -122,6 +122,13 @@ MISTAKES={
  'encode goes back past the first sequence':('encgo/encode.go','max(seq-n, -1)','seq - n','encgo.main',r'^-1 ≤ \(seq_\d+ - '),
  'encode skips a sequence between two calls':('encgo/encode.go','		seq = stop\n','		seq = max(stop-1, -1)\n','encgo.main',r'^wrote seqs '),
  'encode mixes up two states':('encgo/encode.go','w, ofState, mlState, llState = encodeSeqsChunk','w, mlState, ofState, llState = encodeSeqsChunk','encgo.main',r'^wrote seqs '),
+ 'buildCTable spreads the symbols with another step':('encgo/ctable.go','(tableSize >> 3) + 3','(tableSize >> 3) + 5','encgo.ctable',r'^steps '),
+ 'buildCTable puts all symbols of low probability in the last cell':('encgo/ctable.go','				s.ct.tableSymbol[highThreshold] = u\n				highThreshold--\n','				s.ct.tableSymbol[highThreshold] = u\n','encgo.ctable',r'^lows '),
+ 'buildCTable puts symbols in the cells of those of low probability':('encgo/ctable.go','for position > highThreshold {','for position > highThreshold+1 {','encgo.ctable',r'^(going|free|gone) '),
+ 'buildCTable makes each state one too high':('encgo/ctable.go','uint16(tsi + u)','uint16(tsi + u + 1)','encgo.ctable',r'^placed '),
+ 'buildCTable puts all states of a symbol in one place':('encgo/ctable.go','			cumul[v]++\n','','encgo.ctable',r'^placed '),
+ 'buildCTable is one off for a symbol with one cell':('encgo/ctable.go','deltaFindState = total - 1','deltaFindState = total','encgo.ctable',r'^entries '),
+ 'buildCTable takes the log of v and not of v-1':('encgo/ctable.go','highBit(uint32(v-1))','highBit(uint32(v))','encgo.ctable',r'^entries '),
 }
 SLOW={
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
