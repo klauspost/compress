@@ -167,6 +167,7 @@ In `buildCTable`:
   sizes, not what is in them.
 - The local names `tableSymbol`, `table` and `symbolTT` are written out as the fields they stand for, and
   the loops over the first probabilities go over a copy of them.
+- `for range v` is `for r := range v`, because the loop's invariant needs the number of the round.
 
 ## What is not proved
 

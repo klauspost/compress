@@ -542,14 +542,13 @@ ECUTS+=[
 ('	tableSymbol[highThreshold] =','	s.ct.tableSymbol[highThreshold] =',ALIAS),('	tableSymbol[position] =','	s.ct.tableSymbol[position] =',ALIAS),
 ('range tableSymbol {','range s.ct.tableSymbol {',ALIAS),('	table[cumul[v]] =','	s.ct.stateTable[cumul[v]] =',ALIAS),('	symbolTT[i].','	s.ct.symbolTT[i].',ALIAS),
 ('range s.norm[:s.symbolLen-1] {','range head(s.norm, s.symbolLen-1) {',HEADS),('range s.norm[:s.symbolLen] {','range head(s.norm, s.symbolLen) {',HEADS),
-('			for range v {\n','			for r := int16(0); r < v; r++ {\n','the invariant needs a name for the number of the round: for range v has one'),
+('			for range v {\n','			for r := range v {\n				_ = r\n','the invariant needs a name for the number of the round, which Go then has to use'),
 ]
 KEEP='s != nil && same(*old(s), *s) && sized(*s)'
 ELOOPS+=[
 ('		for ui, v := range head(s.norm, s.symbolLen-1) {',f'invariant {KEEP} && sums(*s, cumul, ui) && lows(*s, ui, highThreshold)'),
 ('		for ui, v := range head(s.norm, s.symbolLen) {',f'invariant {KEEP} && going(*s, ui, 0, highThreshold, position) && free(*s, ui, 0, position)'),
-('			for r := int16(0); r < v; r++ {',f'''invariant 0 <= r && (r <= v || r == 0) && {KEEP} && going(*s, ui, r, highThreshold, position) && free(*s, ui, r, position)
-decreases int(v) - int(r)'''),
+('			for r := range v {',f'invariant {KEEP} && going(*s, ui, r, highThreshold, position) && free(*s, ui, r, position)'),
 ('				for position > highThreshold {','''invariant gone(*s, ui, r, highThreshold, position)
 decreases rest(*s, position)'''),
 ('		for u, v := range s.ct.tableSymbol {',f'invariant {KEEP} && spread(*s) && placed(*s, cumul, u)'),
