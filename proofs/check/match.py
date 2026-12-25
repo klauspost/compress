@@ -78,7 +78,9 @@ class Amd64:
     @staticmethod
     def spellings(p):
         """The proved instruction p, and what Go's assembler has in its place. MOVBQZX and MOVWQZX have a REX.W, to say that the register has 64
-        bits, and p clears its upper half anyway. A MOVQ of a constant below 2^31 is one to the lower half, which clears the upper one."""
+        bits, and p clears its upper half anyway. A MOVQ of a constant below 2^31 is one to the lower half, which clears the upper one.
+        A MOVBLZX from AH, CH, DH or BH has one spelling: with a REX prefix, the same bytes read SPL, BPL, SIL or DIL."""
+        if p[:2]==b'\x0f\xb6' and p[2]>=0xc0 and p[2]&4: return [p]
         if m:=re.fullmatch(rb'([\x40-\x4f]?)(\x0f[\xb6\xb7].*)',p,re.S): return [p,bytes([(m[1] or b'\x40')[0]|8])+m[2]]
         if m:=re.fullmatch(rb'([\x48\x49])\xc7([\xc0-\xc7])(...[\x00-\x7f])',p,re.S): return [p,b'\x41'[:m[1][0]&1]+bytes([m[2][0]-8])+m[3]]
         return [p]

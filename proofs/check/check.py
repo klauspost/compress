@@ -92,7 +92,7 @@ for t in THEOREMS:
     if set(re.split(r',\s*',ax[t]))-{'propext','Classical.choice','Quot.sound'}: die(t,'depends on',ax[t])
 mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Zstd') for f in fs if f.endswith('.lean'))
 # One process for each, so that memory does not add up.
-with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) as ex:
+with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 1)) as ex:
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
 print(f'proofs: Lean accepts all {len(THEOREMS)} theorems, and leanchecker all {len(mods)} modules')
