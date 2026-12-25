@@ -11,6 +11,13 @@ macro "t_num" : tactic => `(tactic| (
   try omega
   done))
 attribute [local irreducible] packed meant only next in31 based each plain means upto rows full single good standard
+theorem two_of {i : UInt8} (h : (i.toNat : Int) ≤ 2) (h0 : ¬ i = 0) (h1 : ¬ i = 1) : i = 2 := by
+  have h0 : ¬ i.toNat = (0 : UInt8).toNat := fun e => h0 (UInt8.toNat_inj.1 e)
+  have h1 : ¬ i.toNat = (1 : UInt8).toNat := fun e => h1 (UInt8.toNat_inj.1 e)
+  have e0 : (0 : UInt8).toNat = 0 := rfl
+  have e1 : (1 : UInt8).toNat = 1 := rfl
+  have e2 : (2 : UInt8).toNat = 2 := rfl
+  apply UInt8.toNat_inj.1; omega
 theorem newDecSymbol.correct : newDecSymbol.spec := by
   intro n a s b
   vcgen [newDecSymbol]
@@ -131,13 +138,6 @@ theorem extRows.correct : extRows.spec := by
     | (have e := pred_int (j := j) a!; t_num)
     | (have e := succ_int (i := j) (n := t.data.size) a! (by t_num) t.size_lt; t_num)
 go_spec extRows.correct
-theorem two_of {i : UInt8} (h : (i.toNat : Int) ≤ 2) (h0 : ¬ i = 0) (h1 : ¬ i = 1) : i = 2 := by
-  have h0 : ¬ i.toNat = (0 : UInt8).toNat := fun e => h0 (UInt8.toNat_inj.1 e)
-  have h1 : ¬ i.toNat = (1 : UInt8).toNat := fun e => h1 (UInt8.toNat_inj.1 e)
-  have e0 : (0 : UInt8).toNat = 0 := rfl
-  have e1 : (1 : UInt8).toNat = 1 := rfl
-  have e2 : (2 : UInt8).toNat = 2 := rfl
-  apply UInt8.toNat_inj.1; omega
 theorem meanings.correct : meanings.spec := by
   intro i
   vcgen [meanings]

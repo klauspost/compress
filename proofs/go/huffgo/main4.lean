@@ -18,6 +18,7 @@ theorem bitReaderShifted.restoreFromAsm.correct : bitReaderShifted.restoreFromAs
   all_goals have os := conv64_s b.off
   all_goals have ol := b.off.toNat_lt
   all_goals have oo := fun h => conv_i64 (x := (conv b.off : Int64)) h
+  -- vc24 and vc42 come first: they ask whether a load stays in the stream, and say nothing of the position in it, which the others introduce below.
   case vc24.some => show (conv (0 : Int64) : UInt64).toNat + 8 ≤ _; omega
   case vc42.some =>
     show (conv (conv b.off : Int64) : UInt64).toNat + 8 ≤ _

@@ -15,6 +15,17 @@ macro "h_ptr" b:ident : tactic => `(tactic| (
 /-- Comparisons of Go's integers, as numbers. -/
 macro "h_num" : tactic => `(tactic| simp only [UInt8.lt_iff_toNat_lt, UInt64.lt_iff_toNat_lt, UInt8.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt8.reduceToNat, UInt64.reduceToNat, UInt8.toNat_ofNat, UInt64.toNat_ofNat, Nat.reduceMod, Nat.reducePow, Go2Lean.natCast_eq_cast] at *)
 
+theorem window {b : bitReaderShifted} {k : Nat} {x : UInt64} (hk : 0 < k ∧ k ≤ 8) (h : within b b.«in») (h1 : b.off.toNat - k + 8 ≤ b.«in».data.size) (h8 : k ≤ b.off.toNat)
+    (hx : loaded64 b.«in» (b.off - UInt64.ofNat k) x) (n : UInt8) (hn : n.toNat = 0) : full { «in» := b.«in», off := b.off - UInt64.ofNat k, value := x, bitsRead := n } b.«in» := by
+  have s64 := sub64 (a := b.off) (k := k) (by omega) h8
+  have hx : _ = _ := hx
+  rw [s64] at hx
+  refine ⟨rfl, ?_⟩
+  dsimp only; rw [s64, hn]
+  exact Rd.Ok.window (by simpa using h1) hx
+theorem left_eq {b : bitReaderShifted} {n : UInt64} (h : left b n) : n.toNat = (8 * b.off.toNat + (320 - b.bitsRead.toNat) % 256) % 2 ^ 64 := h
+theorem done_eq {b : bitReaderShifted} (h : done' b) : (8 * b.off.toNat + (320 - b.bitsRead.toNat) % 256) % 2 ^ 64 = 0 ∧ b.bitsRead.toNat ≤ 64 := h
+
 theorem bitReaderShifted.fill.correct : bitReaderShifted.fill.spec := by
   intro b
   vcgen [bitReaderShifted.fill]
@@ -93,14 +104,6 @@ theorem bitReaderShifted.peekBitsFast.correct : bitReaderShifted.peekBitsFast.sp
   rw [show 65536 = 2 ^ 16 from rfl, ← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) (by omega)
 go_spec bitReaderShifted.peekBitsFast.correct
 
-theorem window {b : bitReaderShifted} {k : Nat} {x : UInt64} (hk : 0 < k ∧ k ≤ 8) (h : within b b.«in») (h1 : b.off.toNat - k + 8 ≤ b.«in».data.size) (h8 : k ≤ b.off.toNat)
-    (hx : loaded64 b.«in» (b.off - UInt64.ofNat k) x) (n : UInt8) (hn : n.toNat = 0) : full { «in» := b.«in», off := b.off - UInt64.ofNat k, value := x, bitsRead := n } b.«in» := by
-  have s64 := sub64 (a := b.off) (k := k) (by omega) h8
-  have hx : _ = _ := hx
-  rw [s64] at hx
-  refine ⟨rfl, ?_⟩
-  dsimp only; rw [s64, hn]
-  exact Rd.Ok.window (by simpa using h1) hx
 theorem bitReaderShifted.fillFastStart.correct : bitReaderShifted.fillFastStart.spec := by
   intro b
   vcgen [bitReaderShifted.fillFastStart]
@@ -138,8 +141,6 @@ theorem bitReaderShifted.prepareForAsm.correct : bitReaderShifted.prepareForAsm.
     simp only [Rd.at, s8, show (b.off - 1).toNat = _ from s64]; omega
 go_spec bitReaderShifted.prepareForAsm.correct
 
-theorem left_eq {b : bitReaderShifted} {n : UInt64} (h : left b n) : n.toNat = (8 * b.off.toNat + (320 - b.bitsRead.toNat) % 256) % 2 ^ 64 := h
-theorem done_eq {b : bitReaderShifted} (h : done' b) : (8 * b.off.toNat + (320 - b.bitsRead.toNat) % 256) % 2 ^ 64 = 0 ∧ b.bitsRead.toNat ≤ 64 := h
 theorem bitReaderShifted.close.correct : bitReaderShifted.close.spec := by
   intro b
   vcgen [bitReaderShifted.close]

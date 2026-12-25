@@ -7,17 +7,6 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 namespace encgo
 open Zstd.Enc
-theorem grow.correct : grow.spec := by
-  intro b n
-  vcgen [grow]
-  all_goals go_zeta
-  all_goals z_ptr
-  all_goals simp only [Go2Lean.natCast_eq_cast] at *
-  case vc1 => rw [add_ok] <;> have := len_int b <;> omega
-  all_goals have e : (b.len + n).toInt = b.data.size + n.toInt := by rw [add_ok] <;> have := len_int b <;> omega
-  case vc2 => omega
-  case vc3 => exact start_of (by omega) (by with_reducible assumption) (by with_reducible assumption)
-go_spec grow.correct
 /-! The numbers of one round. -/
 theorem round {s p : Int64} {b : Slice UInt8} (hb : (b.data.size : Int) < 70368744177664) (p1 : p.toInt ≤ b.data.size) (p0 : 0 ≤ p.toInt) (h0 : Int64.toInt 0 ≤ s.toInt) (h1 : s.toInt < 1099511627776) :
     ((s + 1) * 12 + 16).toInt = 12 * (s.toInt + 1) + 16 ∧ (((b.len - p - 16) / 12).toInt ≤ 0 ↔ (b.data.size : Int) < p.toInt + 28) ∧
@@ -78,4 +67,15 @@ theorem fits_rest (h : fits sq (-1) s t1 t2 t3 n1 n2 n3 a1 a2 a3) (k : wrote sq 
     fits sq (-1) stop t1 t2 t3 n1 n2 n3 b1 b2 b3 := by
   have m : Int64.toInt (-1) = -1 := rfl
   exact In.Fits.next h k (by omega) (by omega)
+theorem grow.correct : grow.spec := by
+  intro b n
+  vcgen [grow]
+  all_goals go_zeta
+  all_goals z_ptr
+  all_goals simp only [Go2Lean.natCast_eq_cast] at *
+  case vc1 => rw [add_ok] <;> have := len_int b <;> omega
+  all_goals have e : (b.len + n).toInt = b.data.size + n.toInt := by rw [add_ok] <;> have := len_int b <;> omega
+  case vc2 => omega
+  case vc3 => exact start_of (by omega) (by with_reducible assumption) (by with_reducible assumption)
+go_spec grow.correct
 end encgo
