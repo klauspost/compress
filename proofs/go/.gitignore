@@ -1,0 +1,5 @@
+/.lake/
+# check.py makes these from zstd.
+/zstdgo/fse.go
+/zstdgo/bytereader.go
+/zstdgo/zstdgo_gen.lean

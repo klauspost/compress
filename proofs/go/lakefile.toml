@@ -1,0 +1,34 @@
+name = "zstdgo"
+defaultTargets = ["Verify"]
+
+[leanOptions]
+autoImplicit = false
+# go2lean's proofs need these, which are experimental in Lean 4.37.
+experimental.vcgen = true
+experimental.intrinsic = true
+
+# check.py puts it there.
+[[require]]
+name = "go2lean"
+path = ".lake/go2lean/lean"
+
+# The proofs of the assembly, and the models of the processors.
+[[require]]
+name = "zstdproofs"
+path = ".."
+
+[[lean_lib]]
+name = "Verify"
+srcDir = "."
+roots = [
+  "zstdgo.zstdgo_gen",
+  "zstdgo.zstdgo_proofs",
+  "zstdgo.lemmas",
+  "zstdgo.main",
+  "zstdgo.join",
+  "Bridge.Spec",
+  "Bridge.Call",
+  "Bridge.Asm",
+  "Bridge.Fill",
+  "All",
+]

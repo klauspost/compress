@@ -212,11 +212,12 @@ jobs:
             go test -exec qemu-arm -tags="$tags" -run '^FuzzDecodeAll$' ./zstd
           done
 
-  # The proofs of zstd's assembly in proofs/, and that they are about the code
-  # that Go links. See proofs/README.md.
+  # The proofs of zstd's assembly and of the Go code around buildDtable_asm in
+  # proofs/, and that they are about the code that Go links. See
+  # proofs/README.md. Most of the time is for readNCount, if it is not cached.
   proofs:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Set up Go
         uses: actions/setup-go@v7.1.0
@@ -229,8 +230,10 @@ jobs:
       - name: Cache Lean build
         uses: actions/cache@v6.1.0
         with:
-          path: proofs/.lake
-          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/check/*.py', 'proofs/lean-toolchain', 'zstd/**/*.s', 'huff0/*.s') }}
+          path: |
+            proofs/.lake
+            proofs/go/.lake
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/zstdgo/contracts.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go') }}
           restore-keys: proofs-
 
       - name: Install Lean and binutils for arm64

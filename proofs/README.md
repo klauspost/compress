@@ -49,8 +49,8 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
   what it should be, but no proof covers it.
 
-Not covered: the Go code that calls the assembly, the 32-bit arm decoder, the time that anything takes, Go's assembler for other
-versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
+Not covered: the Go code that calls the assembly (but [go/](go/README.md) covers most of it for `buildDtable_asm`), the 32-bit arm decoder, the time
+that anything takes, Go's assembler for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## Checking
 
@@ -59,8 +59,11 @@ versions of Go than the one that `check.py` ran with, and faults in Lean or in t
 needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`), Go, and GNU binutils for x86-64 and aarch64. It
 fetches Verified Garbage's models (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
 allowing only its three standard axioms, and compares the listings with the linked functions. The second time is `leanchecker`, which
-catches a proof that a compiler option let through. Run `check.py` once before opening the proofs in an editor, and again after
-changing the assembly: the models and the listings are not in git.
+catches a proof that a compiler option let through. Last, it runs [go/check.py](go/README.md), which fetches go2lean and does the same
+for the Go code around `buildDtable_asm`. That part allows one more axiom, the contract of the function that calls the assembly.
+
+The first run takes most of an hour, nearly all of it for the Go code. Later runs only repeat what a change touches. Run `check.py`
+once before opening the proofs in an editor, and again after changing the assembly: the models and the listings are not in git.
 
 ## Changing the assembly
 

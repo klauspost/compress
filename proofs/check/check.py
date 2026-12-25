@@ -7,6 +7,7 @@
   3. Lean accepts every proof, from Lean's three standard axioms alone, and so does leanchecker, which gives each one to
      Lean's kernel again.
   4. The proved listings are, instruction by instruction, the machine code that Go links.
+  5. The proofs in go/ hold for zstd's Go code around buildDtable_asm, as it is now: see go/check.py.
 
 Needs git, lake, go, and GNU binutils for x86-64 and for aarch64-linux-gnu. Adapted from pierrec/lz4's proofs/check."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
@@ -109,4 +110,5 @@ with tempfile.TemporaryDirectory() as T:
             try: l,n=match.match(A,L[arch,f'{os.path.basename(pkg)}.{fn}'],code,frame,syms)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-print('ok')
+sys.stdout.flush()
+if subprocess.run([sys.executable,'go/check.py']).returncode: die('the proofs about the Go code: see above')

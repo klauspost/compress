@@ -13,8 +13,10 @@ README describes the packages themselves.
   build tags; use a fresh `GOCACHE` to confirm a stale-looking error.
 - `go test ./...` with and without `-tags=noasm` (and `nounsafe` if you
   touched `unsafe` code), on every architecture whose assembly changed.
-- zstd or huff0 assembly changes: also `proofs/check/check.py`, which fails if
-  a proof no longer holds or a new function has none (see `proofs/README.md`).
+- zstd or huff0 assembly changes, and changes to zstd's `readNCount`,
+  `buildDtable` or `byteReader`: also `proofs/check/check.py`, which fails if a
+  proof no longer holds or a new assembly function has none (see
+  `proofs/README.md`).
 - gzhttp changes: also `go test ./...` in `gzhttp/_brotli`, a separate module
   that tests brotli with github.com/andybalholm/brotli, which `./...` skips.
 - Decoder changes: run the fuzzers CI runs (see `.github/workflows/go.yml`),
