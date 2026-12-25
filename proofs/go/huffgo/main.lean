@@ -1,4 +1,5 @@
 import huffgo.lemmas
+import huffgo.table
 open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
@@ -47,21 +48,6 @@ theorem bitReaderShifted.fill.correct : bitReaderShifted.fill.spec := by
     | (have := fill_index (by with_reducible assumption) (by with_reducible assumption) hb; h_num; omega)
     | (h_num; omega)
 go_spec bitReaderShifted.fill.correct
-
-theorem highBit32.correct : highBit32.spec := by
-  intro v
-  vcgen [highBit32, Go2Lean.Bits.Len32]
-  all_goals go_zeta
-  all_goals z_dead
-  all_goals z_ptr
-  all_goals simp only [Go2Lean.natCast_eq_cast, UInt32.le_iff_toNat_le, UInt32.reduceToNat, UInt32.toNat_ofNat, Nat.reduceMod, Nat.reducePow] at *
-  all_goals first | (exfalso; omega) | skip
-  · rw [idx32 (by omega)]; omega
-  · rw [idx32 (by omega), Go2Lean.Bits.len8tab.size_eq]; omega
-  · have e := idx32 (v := v) (by omega)
-    show UInt32.toNat _ = _
-    rw [e, Int.toNat_natCast]; exact len8 ⟨v.toNat, by omega⟩ (by dsimp only; omega)
-go_spec highBit32.correct
 
 theorem bitReaderShifted.remaining.correct : bitReaderShifted.remaining.spec := by
   intro b

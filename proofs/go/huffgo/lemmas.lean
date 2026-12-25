@@ -1,46 +1,14 @@
 import huffgo.huffgo_gen
 import Bridge.Tac
 import Bridge.Slice
+import Bridge.Num
 open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 namespace huffgo
 
-/-! Go's operations as arithmetic. -/
-theorem conv8_64 (x : UInt8) : (conv x : UInt64).toNat = x.toNat := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt64.ofInt]; omega
-theorem conv32_64 (x : UInt32) : (conv x : UInt64).toNat = x.toNat := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt64.ofInt]; omega
-theorem conv8_32 (x : UInt8) : (conv x : UInt32).toNat = x.toNat := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt32.ofInt]; omega
-theorem conv32_8 (x : UInt32) : (conv x : UInt8).toNat = x.toNat % 256 := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt8.ofInt]; omega
-theorem conv16_8 (x : UInt16) : (conv x : UInt8).toNat = x.toNat % 256 := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt8.ofInt]; omega
-theorem conv64_16 (x : UInt64) : (conv x : UInt16).toNat = x.toNat % 65536 := by
-  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt16.ofInt]; omega
-theorem conv16_i (x : UInt16) : (conv x : Int64).toInt = x.toNat := by
-  have := x.toNat_lt
-  simp only [conv, GoInteger.toGoInt, GoInteger.ofGoInt]
-  rw [Int64.toInt_ofInt_of_le] <;> simp <;> omega
-theorem conv64_i {x : UInt64} (h : x.toNat < 2 ^ 63) : (conv x : Int64).toInt = x.toNat := by
-  simp only [conv, GoInteger.toGoInt, GoInteger.ofGoInt]
-  rw [Int64.toInt_ofInt_of_le] <;> simp <;> omega
-theorem shl (x : UInt64) (n : Nat) (h : n < 64) : (x <<< UInt64.ofNat n).toNat = x.toNat * 2 ^ n % 2 ^ 64 := by
-  rw [UInt64.toNat_shiftLeft, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (a := n) (by omega), Nat.mod_eq_of_lt h, Nat.shiftLeft_eq]
-theorem shr (x : UInt64) (n : Nat) (h : n < 64) : (x >>> UInt64.ofNat n).toNat = x.toNat / 2 ^ n := by
-  rw [UInt64.toNat_shiftRight, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (a := n) (by omega), Nat.mod_eq_of_lt h, Nat.shiftRight_eq_div_pow]
-theorem and63 (x : UInt8) : (x &&& 63).toNat = x.toNat % 64 := by
-  rw [UInt8.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 6
-
 open Zstd.Huff
 /-- The fields of Go's reader. -/
 abbrev rd (b : bitReaderShifted) : Rd := ⟨b.off.toNat, b.bitsRead.toNat, b.value.toNat⟩
-theorem sub8 {a : UInt8} {k : Nat} (hk : k < 256) (h : k ≤ a.toNat) : (a - UInt8.ofNat k).toNat = a.toNat - k := by
-  rw [UInt8.toNat_sub_of_le _ _ (by rw [UInt8.le_iff_toNat_le, UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk]; exact h), UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk]
-theorem sub64 {a : UInt64} {k : Nat} (hk : k < 256) (h : k ≤ a.toNat) : (a - UInt64.ofNat k).toNat = a.toNat - k := by
-  rw [UInt64.toNat_sub_of_le _ _ (by rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; exact h), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-theorem small8 {a : UInt8} {k : Nat} (hk : k < 256) : a < UInt8.ofNat k ↔ a.toNat < k := by rw [UInt8.lt_iff_toNat_lt, UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk]
-theorem small64 {a : UInt64} {k : Nat} (hk : k < 256) : UInt64.ofNat k < a ↔ k < a.toNat := by rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
 
 /-- `value |= x << ((bitsRead - 8k) & 63)`, with `k` bytes `x` from just below the window. -/
 theorem within_load {b : bitReaderShifted} {k : Nat} {x : UInt64} (h : within b b.«in») (h1 : k ≤ b.off.toNat) (h2 : 8 * k ≤ b.bitsRead.toNat) (h0 : 0 < k) (h5 : k ≤ 8)
@@ -104,24 +72,10 @@ theorem fill_index {b c : bitReaderShifted} (h : filling b c) (h0 : 0 < c.off) (
   refine ⟨by rw [e]; omega, ?_⟩
   rw [conv64_i (by omega), s64]; omega
 
-theorem len8 : ∀ i : Fin 256, i.val ≠ 0 → (conv ((0 : Int64) + conv (Go2Lean.Bits.len8tab.data[i.val]!) - 1) : UInt32).toNat = Nat.log2 i.val := by decide +kernel
-theorem conv8_i (x : UInt8) : (conv x : Int64).toInt = x.toNat := by
-  have := x.toNat_lt
-  simp only [conv, GoInteger.toGoInt, GoInteger.ofGoInt]
-  rw [Int64.toInt_ofInt_of_le] <;> simp <;> omega
-theorem idx32 {v : UInt32} (h : v.toNat < 256) : (conv (conv v : UInt8) : Int64).toInt = v.toNat := by rw [conv8_i, conv32_8]; omega
 
-theorem last_of {s : Slice UInt8} (h : 0 < s.data.size) : (nb s).getLastD 0 = (s.data[s.data.size - 1]!).toNat := by
-  have : s.data.size - 1 < s.data.size := by omega
-  rw [List.getLastD_eq_getLast?, List.getLast?_eq_getElem?]
-  simp [this]
 theorem last_none {s : Slice UInt8} (h : s.data.size = 0) : bad s := by
   have : s.data = #[] := Array.eq_empty_of_size_eq_zero h
   simp [bad, this]
-theorem size_lt (s : Slice UInt8) : s.data.size < 2 ^ 63 := s.size_lt
-theorem last_index {s : Slice UInt8} (h : 0 < s.data.size) : (s.len - 1).toInt = s.data.size - 1 := by
-  have := size_lt s; have := len_int s
-  rw [Int64.toInt_sub, this, show (1 : Int64).toInt = 1 from rfl, Int.bmod_eq_of_le] <;> omega
 theorem conv_len (s : Slice UInt8) : (conv s.len : UInt64).toNat = s.data.size := by
   have := size_lt s; have := len_int s
   simp only [conv, GoInteger.toGoInt, GoInteger.ofGoInt, this, UInt64.ofInt]; simp; omega

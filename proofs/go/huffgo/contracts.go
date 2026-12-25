@@ -1,9 +1,12 @@
-// Package huffgo is huff0's Decompress1X, with the contracts of the assembly that it calls.
+// Package huffgo is huff0's Decompress1X and Decompress4X, with the contracts of the assembly that they call, and ReadTable, which makes their tables.
 //
 //lean:import Bridge.HuffSpec
 //lean:import Bridge.HuffLoop
 //lean:import Bridge.HuffLoop4
+//lean:import Bridge.WeightFacts
 package huffgo
+
+import "slices"
 
 // valid says that the table is one that a Huffman code can have.
 //
@@ -267,3 +270,88 @@ func (d *Decoder) decompress4x_main_loop_asm(br []bitReaderShifted, dst []byte, 
 	dst[0] = src[0]
 	return 0
 }
+
+// fseWeights stands for the call of fse.Decompress, which puts the weights into s.huffWeight, or returns more of them than it holds. Nothing is said of the weights.
+//
+//lean:trusted
+//lean:requires s != nil && len(s.huffWeight) == 256
+//lean:ensures s != nil && len(s.huffWeight) == 256 && result0 >= 0
+func (s *Scratch) fseWeights(in []byte) (int, error) { s.huffWeight[0] = 0; return 0, nil }
+
+// tallied says that hist and seen have the weights w but the last ones, r.
+//
+//lean:def ∃ p, w.data.toList.map (·.toNat) = p ++ r.data.toList.map (·.toNat) ∧ Zstd.Huff.Tallied p (fun j x => ((hist.data[j]!).data[x]!).toNat) seen.toNat ∧ hist.data.size = 4 ∧ ∀ j, j < 4 → (hist.data[j]!).data.size = 16
+func tallied(w []byte, hist [4][16]uint32, seen uint8, r []byte) bool { return true }
+
+// tallies says that they have the first n of r too.
+//
+//lean:def ∃ p, w.data.toList.map (·.toNat) = p ++ r.data.toList.map (·.toNat) ∧ Zstd.Huff.Tallied (p ++ (r.data.toList.map (·.toNat)).take n.toInt.toNat) (fun j x => ((hist.data[j]!).data[x]!).toNat) seen.toNat ∧ hist.data.size = 4 ∧ ∀ j, j < 4 → (hist.data[j]!).data.size = 16
+func tallies(w []byte, hist [4][16]uint32, seen uint8, r []byte, n int) bool { return true }
+
+// added says that the first n numbers of r are the sums of hist.
+//
+//lean:def r.data.size = 16 ∧ ∀ x, x < n.toInt.toNat → (r.data[x]!).toNat = ((hist.data[0]!).data[x]!).toNat + ((hist.data[1]!).data[x]!).toNat + ((hist.data[2]!).data[x]!).toNat + ((hist.data[3]!).data[x]!).toNat
+func added(hist [4][16]uint32, r [16]uint32, n int) bool { return true }
+
+// totalled says that t is how many entries the weights below n fill.
+//
+//lean:def t.toNat = Zstd.Huff.acc (fun x => (r.data[x]!).toNat) (n.toInt.toNat - 1)
+func totalled(r [16]uint32, n int, t uint32) bool { return true }
+
+// counted says that r has how often each weight comes, that t is how many entries they fill, and that no weight is above seen.
+//
+//lean:def r.data.size = 16 ∧ (∀ x, x < 16 → (r.data[x]!).toNat = Zstd.Huff.cnt ((w.data.toList.map (·.toNat)).map (· % 16)) x) ∧ t.toNat = Zstd.Huff.acc (fun x => (r.data[x]!).toNat) 15 ∧ ∀ v ∈ w.data.toList.map (·.toNat), v ≤ seen.toNat
+func counted(w []byte, r [16]uint32, t uint32, seen uint8) bool { return true }
+
+// repeats says that the first n entries are d.
+//
+//lean:def ∀ k : Nat, k < n.toInt.toNat → single.data[k]! = d
+func repeats(single []dEntrySingle, d dEntrySingle, n int) bool { return true }
+
+// all says that all entries are d.
+//
+//lean:def ∀ k : Nat, k < single.data.size → single.data[k]! = d
+func all(single []dEntrySingle, d dEntrySingle) bool { return true }
+
+// fours says that the number of entries is a multiple of 4, or less than 4.
+//
+//lean:def single.data.size % 4 = 0 ∨ single.data.size < 4
+func fours(single []dEntrySingle) bool { return true }
+
+// ranked says that r has the first entry of each weight below n, and how often each other one comes. The entries before next are for the weights below n.
+//
+//lean:def Zstd.Huff.Ranked s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (r.data.toList.map (·.toNat)) n.toNat next.toNat
+func ranked(s Scratch, r [16]uint32, n uint8, next uint32) bool { return true }
+
+// laid says that the entries of the first n symbols are in the table, and that r has the next one of each weight.
+//
+//lean:def Zstd.Huff.Laid s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (r.data.toList.map (·.toNat)) (s.dt.single.data.toList.map (·.entry.toNat)) n.toInt.toNat
+func laid(s Scratch, r [16]uint32, n int) bool { return true }
+
+// made says that the table is one that a Decoder can use, for Decompress4X too.
+//
+//lean:def valid ⟨s.dt, s.actualTableLog⟩ ∧ codes ⟨s.dt, s.actualTableLog⟩
+func made(s Scratch) bool { return true }
+
+// after is b[n:].
+//
+//lean:requires 0 <= n && n <= len(b)
+//lean:ensures len(result) == len(b)-n
+func after(b []byte, n int) []byte { return slices.Clone(b[n:]) }
+
+// before is b[:n].
+//
+//lean:requires 0 <= n && n <= len(b)
+//lean:ensures len(result) == n
+func before(b []byte, n int) []byte { return slices.Clone(b[:n]) }
+
+// weights is w[:n].
+//
+//lean:requires len(w) == 256 && n <= 256
+//lean:ensures len(result) == int(n) && firsts(w, n, result)
+func weights(w [256]byte, n uint16) []byte { return slices.Clone(w[:n]) }
+
+// firsts says that r is the first n bytes of w.
+//
+//lean:def r.data.toList = w.data.toList.take n.toNat
+func firsts(w [256]byte, n uint16, r []byte) bool { return true }

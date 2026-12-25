@@ -6,6 +6,7 @@
 /zstdgo/zstdgo_gen.lean
 /huffgo/bitreader.go
 /huffgo/decompress.go
+/huffgo/table.go
 /huffgo/huffgo_gen.lean
 /huffgo/huffgo_proofs.lean
 /decgo/decode.go

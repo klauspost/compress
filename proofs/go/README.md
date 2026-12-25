@@ -9,8 +9,9 @@ keeps its side. This directory shows that the Go code does, for seven of the cal
   block's output from them, and `decodeSyncSimple`, which does both at once
 - the loop in zstd's `encode` that writes the sequences of a block
 
-It also shows that the functions that make the tables for these make the right ones:
-`initialize`, `buildCTable`, and the code for the predefined tables and those of one symbol.
+It also shows that the functions that make the tables for these make the right ones: huff0's
+`ReadTable`, zstd's `initialize`, `buildCTable`, and the code for the predefined tables and those of
+one symbol.
 
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
 other has run. The first run takes most of an hour, nearly all of it for `readNCount`.
@@ -32,6 +33,10 @@ any length.
   its stream decodes to. If it returns an error, the four streams decode to nothing of that size.
   This is for a buffer of 800 bytes or more, or a table log above 8. A smaller block goes to
   `decompress4X8bit`, which has no assembly, and nothing is claimed for it.
+
+`ReadTable` makes such a table, or returns an error: its codes are a prefix code that leaves no bits
+unused, and all entries that begin with the same code are equal, which `Decompress4X` needs. This is
+for any input below 2^48 bytes. Which weights the input stands for is not proved, see below.
 
 **Sequences.** Given the tables, states, bit reader and repeated offsets that `initialize` sets up,
 fewer than 2^40 sequences and bytes of literals, and a window that is not negative:
@@ -75,7 +80,7 @@ None of these functions reads or writes outside its slices and arrays, and all o
 
 | Step | Table building | Huffman decoding | Reading sequences | Writing sequences |
 |---|---|---|---|---|
-| The Go code before the call does its part | `zstdgo/main.lean`; `tables.lean`, the other tables | `huffgo/main.lean` and `main4.lean`, the bit reader | `decgo/start.lean`, the reader and the states; `decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
+| The Go code before the call does its part | `zstdgo/main.lean`; `tables.lean`, the other tables | `huffgo/main.lean` and `main4.lean`, the bit reader; `readtable.lean`, the table | `decgo/start.lean`, the reader and the states; `decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
 | That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` | `decode.lean`, `execute.lean`, `sync.lean` | the same |
 | The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` | `Bridge/Dec.lean`, `Exe.lean`, `Sync.lean` | `Bridge/Enc.lean` |
 
@@ -95,6 +100,8 @@ and adds contracts and loop invariants as comments.
   one that their last arguments ask for. `encodeSeqsChunk` has no such argument.
 - That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
   index is inside the slice is proved.
+- That `fse.Decompress` returns, and writes nothing but the weights. Nothing is assumed of what it writes, and
+  so nothing is proved of it.
 - The words of the contracts: `contracts.go` in `zstdgo/`, `huffgo/`, `decgo/` and `encgo/`;
   `Spec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean`, `EncSpec.lean`,
   `StartSpec.lean` and `CodeSpec.lean` in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
@@ -128,6 +135,14 @@ In `Decompress4X`:
 - The rest of the output after the assembly is `dst` from an offset on, where huff0 has a second slice.
 - The code that fills in the context is taken out here too.
 
+In `ReadTable`:
+
+- What it needs only for encoding is left out: `prepare`, and the table `cTable`. So is the `Scratch` that
+  it returns, which is the one that it gets.
+- The loops over the weights, and the two that write an entry, are functions of their own.
+- The call of `fse.Decompress` is `fseWeights`, which promises nothing of the weights.
+- `*rank` is written out as `rankStats[w]`, and the part of the input that is left is a copy.
+
 In `initialize`, the reader, the output and each decoder's table are copies, and the text of an error that it
 wraps is left out.
 
@@ -155,8 +170,8 @@ In `buildCTable`:
 
 ## What is not proved
 
-- That `ReadTable` makes a valid table, or, which `Decompress4X` needs too, that all entries that begin
-  with the same code are equal.
+- That the weights that `ReadTable` uses are the ones that its input stands for, when `fse.Decompress`
+  decodes them, or that its table for encoding is right.
 - That the Go code between these functions passes on what each needs: that `prepareSequences` chooses the
   table that the block asks for, or the one of the block before (`Repeat_Mode`), and that the repeated
   offsets are never 0. A dictionary can bring its own, which `loadDict` checks.
@@ -170,7 +185,7 @@ In `buildCTable`:
 CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or its contracts:
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
 `Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple`, thirteen in `decodeSyncSimple`, seven in the
-loop of `encode`, seven in `buildCTable`, five in the predefined tables and those of one symbol, and
-six in `initialize` and the reader. Lean must reject each
+loop of `encode`, seven in `buildCTable`, five in the predefined tables and those of one symbol, six in
+`ReadTable`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 `--all-mistakes` adds four in `readNCount`, which take much longer.
