@@ -54,6 +54,7 @@ roots = [
   "Bridge.SyncSpec",
   "Bridge.TableFacts",
   "Bridge.Tac",
+  "Bridge.Trusted",
   "Bridge.WeightFacts",
   "decgo.decgo_gen",
   "decgo.decode",

@@ -153,8 +153,14 @@ theorem left_at {b : bitReaderShifted} {n : UInt64} (h : left b n) (hb : b.bitsR
 theorem started_window {b : bitReaderShifted} {s : Slice UInt8} (h : within b s) (hs : started b s) (h8 : (8 : Int) ≤ b.off.toNat) :
     b.«in» = s ∧ b.off.toNat + 8 ≤ s.data.size ∧ (b.bitsRead.toNat : Int) ≤ 8 := by
   have := hs.2 (by omega); exact ⟨h.1, this.1, by omega⟩
+/-- What the assembly needs of the lengths. -/
+theorem short_in {b c : bitReaderShifted} {s : Slice UInt8} (h : within b s) (e : eq c.«in» b.«in») (hs : (s.data.size : Int) < 35184372088832) : (c.«in».data.size : Int) < 35184372088832 := by
+  rw [show c.«in» = s from Eq.trans e h.1]; exact hs
+theorem out_size {a : Slice UInt8} {r : Int64} (h : (a.data.size : Int) = r.toInt) (h16 : 16 ≤ r) (hr : r.toInt < 35184372088832) : 1 ≤ (a.data.size : Int) ∧ (a.data.size : Int) < 35184372088832 := by
+  have := Int64.le_iff_toInt_le.1 h16; rw [show Int64.toInt 16 = 16 from rfl] at this; omega
+theorem one_le {x : Int64} (h : 0 < x) : 1 ≤ x.toInt := by have := Int64.lt_iff_toInt_lt.1 h; rwa [show Int64.toInt 0 = 0 from rfl] at this
 theorem going_start {d : Decoder} {src dst : Slice UInt8} {b : bitReaderShifted} {n : UInt64} {room : Int64} (h : within b src) (hs : started b src) (hl : left b n)
-    (hsrc : (src.data.size : Int) < 281474976710656) (hr : 0 ≤ room.toInt) (hd : dst.data.size = 0) : going d src b dst n room := by
+    (hsrc : (src.data.size : Int) < 35184372088832) (hr : 0 ≤ room.toInt) (hd : dst.data.size = 0) : going d src b dst n room := by
   have e : nb dst = [] := List.eq_nil_of_length_eq_zero (by rw [nb_len, hd])
   have hb := h.2.bits; have ho := h.2.off; rw [nb_len] at ho; dsimp only at hb ho
   refine ⟨by omega, ?_⟩
@@ -171,7 +177,7 @@ theorem nb_take {a b : Slice UInt8} {k : Nat} (hs : a.data.size = k) (hk : k ≤
     simp [this]
 theorem going_loop {d : Decoder} {src dst0 dst1 dst : Slice UInt8} {b1 b2 b : bitReaderShifted} {k : Int64} {n : UInt64} {room : Int64} (h : within b1 src) (hs : started b1 src) (hw : same b1 b2)
     (e2 : eq b2.«in» b1.«in») (e : eq b.«in» b2.«in») (hf : full b2 b2.«in») (hl : looped d b2 b dst0 dst1 k) (hn : left b n)
-    (hsrc : (src.data.size : Int) < 281474976710656) (hr : (dst0.data.size : Int) = room.toInt)
+    (hsrc : (src.data.size : Int) < 35184372088832) (hr : (dst0.data.size : Int) = room.toInt)
     (hd : (dst.data.size : Int) = k.toInt - Int64.toInt 0) (hc : ∀ i, i < dst.data.size → dst.data[i]! = dst1.data[(Int64.toInt 0).toNat + i]!) : going d src b dst n room := by
   obtain ⟨k0, l⟩ := hl
   have z : Int64.toInt 0 = 0 := rfl
@@ -259,7 +265,7 @@ theorem going_filled {d : Decoder} {src dst : Slice UInt8} {b b' : bitReaderShif
     (e : eq b'.«in» b.«in») (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b') : going d src b' dst n room :=
   ⟨h.1, filled (T := tb d) (S := nb src) (out := nb dst) h.2 e f0 f1⟩
 theorem going_step {d : Decoder} {src dst dst' : Slice UInt8} {b b' c : bitReaderShifted} {n : UInt64} {room : Int64} {x : UInt16} (hv : valid d) (h : going d src b dst n room) (h0 : 0 < n)
-    (hr : room.toInt < 281474976710656) (hlt : dst.data.size < room.toInt)
+    (hr : room.toInt < 35184372088832) (hlt : dst.data.size < room.toInt)
     (e : eq b'.«in» b.«in») (hf : (b'.off.toNat : Int) = 0 ∨ (b'.bitsRead.toNat : Int) ≤ 32) (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b')
     (hx : peeked b'.value d.actualTableLog x) (ha : advanced b' c (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry))
     (hs : dst'.data.size = dst.data.size + 1)
@@ -270,7 +276,7 @@ theorem going_step {d : Decoder} {src dst dst' : Slice UInt8} {b b' c : bitReade
   rw [nb_push hs hp]
   exact turn hv (going_filled h e f0 f1).2 h0 (by rw [nb_len]; omega) hf hx ha
 theorem going_done {d : Decoder} {src dst : Slice UInt8} {b : bitReaderShifted} {n : UInt64} {room : Int64} (h : going d src b dst n room) (h0 : ¬ 0 < n)
-    (hr : room.toInt < 281474976710656) : (dst.data.size : Int) ≤ room.toInt ∧ decodes d src dst ∧ done' b := by
+    (hr : room.toInt < 35184372088832) : (dst.data.size : Int) ≤ room.toInt ∧ decodes d src dst ∧ done' b := by
   obtain ⟨r, g⟩ := h
   have : n.toNat = 0 := by have : ¬ 0 < n.toNat := fun q => h0 ((small64 (k := 0) (by decide)).2 q); omega
   rw [this] at g
@@ -297,7 +303,7 @@ theorem less {a b : Slice UInt8} {room : Int64} {m : Nat} (h : a.data.size = b.d
     (room.toInt - a.data.size).toNat < m ∧ (b.data.size : Int) < room.toInt := by
   rw [Int64.le_iff_toInt_le, Slice.toInt_len, Slice.size_eq] at hr; omega
 theorem more {b : Slice UInt8} {room : Int64} (hr : room ≤ b.len) : room.toInt ≤ b.data.size := by rwa [Int64.le_iff_toInt_le, Slice.toInt_len] at hr
-theorem push_ok {b : Slice UInt8} {room : Int64} (hr : ¬ room ≤ b.len) (h : room.toInt < 281474976710656) : b.data.size + 1 < 9223372036854775808 ∧ (b.data.size : Int) < room.toInt := by
+theorem push_ok {b : Slice UInt8} {room : Int64} (hr : ¬ room ≤ b.len) (h : room.toInt < 35184372088832) : b.data.size + 1 < 9223372036854775808 ∧ (b.data.size : Int) < room.toInt := by
   rw [Int64.le_iff_toInt_le, Slice.toInt_len, Slice.size_eq] at hr; omega
 theorem log_le {x : UInt8} : (x ≤ 4 → (x.toNat : Int) ≤ 4) ∧ (x ≤ 8 → (x.toNat : Int) ≤ 8) := by
   constructor <;> intro h <;> rw [UInt8.le_iff_toNat_le] at h <;> exact Int.ofNat_le.2 h
@@ -306,5 +312,5 @@ theorem err_some {a : Option Go2Lean.Err} (h : ¬ a.isSome = true) : a = none :=
 theorem ret_err {a : Option Go2Lean.Err} {P : Prop} (h : ¬ a = none) (f : ¬ a = none → P) : P := f h
 /-- `close` returns no error after the last symbol. -/
 theorem close_ok {d : Decoder} {src dst : Slice UInt8} {b : bitReaderShifted} {n : UInt64} {room : Int64} {a : Option Go2Lean.Err} {P : Prop} (h : going d src b dst n room) (h0 : ¬ 0 < n)
-    (hr : room.toInt < 281474976710656) (f : done' b → a = none) (ha : ¬ a = none) : P := absurd (f (going_done h h0 hr).2.2) ha
+    (hr : room.toInt < 35184372088832) (f : done' b → a = none) (ha : ¬ a = none) : P := absurd (f (going_done h h0 hr).2.2) ha
 end huffgo

@@ -59,6 +59,8 @@ theorem Decoder.Decompress4X.correct : Decoder.Decompress4X.spec := by
       | with_reducible exact (step_int a! a! a!).2.2
       | with_reducible exact split_step a! a! a! a! a! a! a! ⟨⟨⟨a!, a!⟩, a!⟩, a!⟩ a! a!
       -- before the assembly
+      | with_reducible exact one_le a!
+      | with_reducible exact one_le (can_use a! a! a! a! trivial not_false).1
       | with_reducible exact table_size a!
       | with_reducible exact (prepared_at a! (lt_len a! a!)).1
       | with_reducible exact (prepared_at a! (lt_len a! a!)).2.1

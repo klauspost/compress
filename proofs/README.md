@@ -59,8 +59,9 @@ that anything takes, Go's assembler for other versions of Go than the one that `
 needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`), Go, and GNU binutils for x86-64 and aarch64. It
 fetches Verified Garbage's models (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
 allowing only its three standard axioms, and compares the listings with the linked functions. The second time is `leanchecker`, which
-catches a proof that a compiler option let through. Last, it runs [go/check.py](go/README.md), which fetches go2lean and does the same
-for the Go code around `buildDtable_asm`. That part allows one more axiom, the contract of the function that calls the assembly.
+catches a proof that a compiler option let through. [go/check.py](go/README.md) fetches go2lean and does the same
+for the Go code. That part allows more axioms: the contracts of the functions that go2lean cannot translate. It proves those of the
+assembly functions from the theorems here (`go/Bridge/Trusted.lean`).
 
 The first run takes most of an hour, nearly all of it for the Go code. Later runs only repeat what a change touches. Run `check.py`
 once before opening the proofs in an editor, and again after changing the assembly: the models and the listings are not in git.

@@ -152,12 +152,14 @@ theorem seqs_eq {cap : Nat} (e : At v P m w g stop last cap b s) (h : Holds w m 
   · obtain ⟨⟨-, -, -, k, -⟩, a1, a2, a3⟩ := o2 p x j a c
     exact ⟨k, a1, a2, a3⟩
 
-/-- What a function leaves in memory are values of the model, and they are what the contract says. -/
+/-- The bits that wait and the states that are in memory. -/
+def waits (w : Where) (m : Mem) : bitState := { c := ⟨m.readW (w.ctx + 48) 64⟩, nb := ⟨m.readW (w.ctx + 56) 64⟩, pos := int m (w.ctx + 40) }
+def states (w : Where) (m : Mem) (p : Part) : UInt16 := ⟨m.readW (w.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16⟩
+/-- What a function leaves in memory is what the contract says. -/
 theorem wrote_of (e : At v P m w g stop last out.data.size b s) (h : Holds w m g out) (h1 : -1 ≤ stop.toInt) (h2 : last.toInt < g.seqs.data.size)
     (h256 : ∀ p, (g.tt p).data.size = 256) (f : fitsP g stop last s) (r : Enc.Post (given w g stop last out.data.size b) v P m m') :
-    ∃ (b' : bitState) (s' : Part → UInt16) (out' : Slice UInt8), Holds w m' g out' ∧ out'.data.size = out.data.size ∧
-      m'.readW (w.ctx + 40) 64 = b'.pos.toBitVec ∧ m'.readW (w.ctx + 48) 64 = b'.c.toBitVec ∧ m'.readW (w.ctx + 56) 64 = b'.nb.toBitVec ∧
-      (∀ p : Part, m'.readW (w.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16 = (s' p).toBitVec) ∧ 0 ≤ b'.pos.toInt ∧ wroteP g stop last s out b s' out' b' := by
+    Holds w m' g (slice m' w.out out.data.size out.size_lt) ∧ 0 ≤ (waits w m').pos.toInt ∧
+      wroteP g stop last s out b (states w m') (slice m' w.out out.data.size out.size_lt) (waits w m') := by
   obtain ⟨k, n, r⟩ := r
   have E := seqs_eq e h h1 h2 h256 f
   have fit : b.pos.toInt.toNat + k + 8 ≤ out.data.size := r.fits
@@ -197,14 +199,14 @@ theorem wrote_of (e : At v P m w g stop last out.data.size b s) (h : Holds w m g
   let out' : Slice UInt8 := slice m' w.out out.data.size out.size_lt
   have os : out'.data.size = out.data.size := slice_size
   have ob : bn m' w.out out.data.size = nb out' := slice_bn.symm
-  let b' : bitState := { c := ⟨m'.readW (w.ctx + 48) 64⟩, nb := ⟨m'.readW (w.ctx + 56) 64⟩, pos := int m' (w.ctx + 40) }
-  let s' : Part → UInt16 := fun p => ⟨m'.readW (w.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16⟩
+  let b' := waits w m'
+  let s' := states w m'
   have us := out.size_lt
   have pp : (m'.readW (w.ctx + 40) 64).toNat = b.pos.toInt.toNat + k := r.outPos
   have pi : b'.pos.toInt = b.pos.toInt.toNat + k := int_num pp (by omega)
   have pd : b'.pos.toInt.toNat - b.pos.toInt.toNat = k := by omega
   have bg : ∀ i, i < out.data.size → (nb out').getD i 0 = (m' (w.out + BitVec.ofNat 64 i)).toNat := fun i hi => by rw [← ob, bn_get hi]
-  refine ⟨b', s', out', ⟨fun i hi p => ?_, fun p c hc => ?_, fun p i hi => ?_, by rw [os]; exact ob⟩, os, rfl, rfl, rfl, fun _ => rfl, by omega, ?_⟩
+  refine ⟨⟨fun i hi p => ?_, fun p c hc => ?_, fun p i hi => ?_, by rw [slice_size]; exact ob⟩, by show 0 ≤ b'.pos.toInt; omega, ?_⟩
   · have q : (∀ r ∈ (given w g stop last out.data.size b).wr v P, r.Disjoint ⟨w.seqs, 16 * g.seqs.data.size⟩) ∧ (⟨w.seqs, 16 * g.seqs.data.size⟩ : Region).base.toNat + (⟨w.seqs, 16 * g.seqs.data.size⟩ : Region).len < 2 ^ 48 :=
       ⟨e.whole.2, e.whole.1⟩
     have pn : p.n ≤ 2 := by cases p <;> decide
@@ -251,18 +253,16 @@ theorem encode_amd64 (bmi2 : Bool) {v : VG.X86_64.State} (e : At (AMD64.kind bmi
     (h2 : last.toInt < g.seqs.data.size) (h0 : 0 ≤ b.pos.toInt) (room : b.pos.toInt + 12 * (last.toInt - stop.toInt) + 16 ≤ out.data.size) (hb : b.nb.toNat ≤ 37) (hf : few b)
     (h256 : ∀ p, (g.tt p).data.size = 256) (f : fitsP g stop last s)
     (rd : v.rd = (given w g stop last out.data.size b).rd P) (wr : v.wr = (given w g stop last out.data.size b).wr (AMD64.kind bmi2) P) (sp : (v.gpr .rsp).toNat + 64 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.enc bmi2) (fun u => (∃ (b' : bitState) (s' : Part → UInt16) (out' : Slice UInt8), Holds w u.mem g out' ∧ out'.data.size = out.data.size ∧
-      u.mem.readW (w.ctx + 40) 64 = b'.pos.toBitVec ∧ u.mem.readW (w.ctx + 48) 64 = b'.c.toBitVec ∧ u.mem.readW (w.ctx + 56) 64 = b'.nb.toBitVec ∧
-      (∀ p : Part, u.mem.readW (w.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16 = (s' p).toBitVec) ∧ 0 ≤ b'.pos.toInt ∧ wroteP g stop last s out b s' out' b') ∧ u.gpr .rsp = v.gpr .rsp) (AMD64.enc bmi2 .entry) v :=
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.enc bmi2) (fun u => (Holds w u.mem g (slice u.mem w.out out.data.size out.size_lt) ∧ 0 ≤ (waits w u.mem).pos.toInt ∧
+      wroteP g stop last s out b (states w u.mem) (slice u.mem w.out out.data.size out.size_lt) (waits w u.mem)) ∧ u.gpr .rsp = v.gpr .rsp) (AMD64.enc bmi2 .entry) v :=
   (AMD64.encodeSeqs_vg bmi2 (pre_of e h h1 h12 h2 h0 room hb hf h256 f) rd wr sp).mono fun _ r => ⟨wrote_of e h h1 h2 h256 f r.1, r.2⟩
 /-- arm64 -/
 theorem encode_arm64 {v : VG.AArch64.State} (e : At .arm64 P v.mem w g stop last out.data.size b s) (h : Holds w v.mem g out) (h1 : -1 ≤ stop.toInt) (h12 : stop.toInt < last.toInt)
     (h2 : last.toInt < g.seqs.data.size) (h0 : 0 ≤ b.pos.toInt) (room : b.pos.toInt + 12 * (last.toInt - stop.toInt) + 16 ≤ out.data.size) (hb : b.nb.toNat ≤ 37) (hf : few b)
     (h256 : ∀ p, (g.tt p).data.size = 256) (f : fitsP g stop last s)
     (rd : v.rd = (given w g stop last out.data.size b).rd P) (wr : v.wr = (given w g stop last out.data.size b).wr .arm64 P) (sp : v.sp.toNat + 72 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval ARM64.enc (fun u => (∃ (b' : bitState) (s' : Part → UInt16) (out' : Slice UInt8), Holds w u.mem g out' ∧ out'.data.size = out.data.size ∧
-      u.mem.readW (w.ctx + 40) 64 = b'.pos.toBitVec ∧ u.mem.readW (w.ctx + 48) 64 = b'.c.toBitVec ∧ u.mem.readW (w.ctx + 56) 64 = b'.nb.toBitVec ∧
-      (∀ p : Part, u.mem.readW (w.ctx + BitVec.ofNat 64 (112 + 2 * p.n)) 16 = (s' p).toBitVec) ∧ 0 ≤ b'.pos.toInt ∧ wroteP g stop last s out b s' out' b') ∧ ARM64.Kept v u) (ARM64.enc .entry) v :=
+    VRun ARM64.vexec VG.AArch64.eval ARM64.enc (fun u => (Holds w u.mem g (slice u.mem w.out out.data.size out.size_lt) ∧ 0 ≤ (waits w u.mem).pos.toInt ∧
+      wroteP g stop last s out b (states w u.mem) (slice u.mem w.out out.data.size out.size_lt) (waits w u.mem)) ∧ ARM64.Kept v u) (ARM64.enc .entry) v :=
   (ARM64.encodeSeqs_vg (pre_of e h h1 h12 h2 h0 room hb hf h256 f) rd wr sp).mono fun _ r => ⟨wrote_of e h h1 h2 h256 f r.1, r.2⟩
 end encgo
 

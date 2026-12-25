@@ -124,6 +124,7 @@ theorem fseDecoder.buildDtable.correct : fseDecoder.buildDtable.spec := by
     | exact (big (by assumption) (by assumption)).elim
     | with_reducible exact kept_maxBits (kept_of (by assumption))
     | with_reducible exact size_of (by assumption) (by assumption)
+    | exact congrArg Int.ofNat (by assumption : valid _ _ _).2.2.2.1
     | exact most_none (by assumption)
     | (refine most_of (by assumption) ?_ (conv_byte _); refine in_ext (by assumption) ?_ ?_ (by assumption) <;> first | with_reducible assumption | exact small (by assumption) | skip)
     | (simp_all; done)

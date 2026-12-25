@@ -18,8 +18,9 @@ import encgo.main
 import encgo.ctable
 import Bridge.FitFacts
 import Bridge.Enc
-/-! Everything together. `readAndBuild` is the end of zstd's `readNCount`: if it returns no error, the table is the one of RFC 8878. It trusts
-`fillDtable.trusted`, which is what `fillDtable_amd64` and `fillDtable_arm64` prove of the assembly. -/
+import Bridge.Trusted
+/-! Everything together. `readAndBuild` is the end of zstd's `readNCount`: if it returns no error, the table is the one of RFC 8878. It uses the
+contract `fillDtable.trusted`, which `fillDtable.contract` proves of the assembly. -/
 namespace zstdgo
 theorem fseDecoder.readAndBuild.correct : fseDecoder.readAndBuild.spec := fseDecoder.readAndBuild.of fseDecoder.readNCount.correct
 end zstdgo
@@ -56,3 +57,14 @@ end zstdgo
 #print axioms encgo.encode_arm64
 #print axioms encgo.fseEncoder.buildCTable.correct
 #print axioms Zstd.Enc.fits_of
+#print axioms zstdgo.fseDecoder.fillDtable.contract
+#print axioms huffgo.Decoder.decompress1x_4b_main_loop_asm.contract
+#print axioms huffgo.Decoder.decompress1x_8b_main_loop_asm.contract
+#print axioms huffgo.Decoder.decompress1x_main_loop_asm.contract
+#print axioms huffgo.Decoder.decompress4x_4b_main_loop_asm.contract
+#print axioms huffgo.Decoder.decompress4x_8b_main_loop_asm.contract
+#print axioms huffgo.Decoder.decompress4x_main_loop_asm.contract
+#print axioms decgo.sequenceDecs.decodeAsm.contract
+#print axioms decgo.executeSimpleAsm.contract
+#print axioms decgo.sequenceDecs.decodeSyncAsm.contract
+#print axioms encgo.encodeSeqsChunk.contract

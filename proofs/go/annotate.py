@@ -227,7 +227,7 @@ B='func (b *bitReaderShifted) '
 HCONTRACTS={
 'func highBit32(':'''requires val != 0
 ensures log2(val, n)''',
-B+'init(':'''requires b != nil && len(in) < 1<<48
+B+'init(':'''requires b != nil && len(in) < 1<<45
 ensures result == nil ==> b != nil && within(*b, in) && started(*b, in) && !bad(in)
 ensures result != nil ==> bad(in)''',
 B+'peekBitsFast(':'''requires b != nil
@@ -256,10 +256,10 @@ ensures b != nil && eq(b.in, old(b).in)
 ensures result == nil ==> back(*old(b), *b)
 ensures result != nil ==> gone(*old(b))'''
 DEC='func (d *Decoder) Decompress1X('; DEC4='func (d *Decoder) Decompress4X('
-HCONTRACTS[DEC4]='''requires d != nil && valid(*d) && codes(*d) && len(dst) < 1<<48 && len(src) < 1<<48
+HCONTRACTS[DEC4]='''requires d != nil && valid(*d) && codes(*d) && len(dst) < 1<<45 && len(src) < 1<<45
 ensures result1 == nil && (len(old(dst)) >= fallback8BitSize || d.actualTableLog > 8) ==> len(result0) == len(old(dst)) && decodes4(*d, src, result0)
 ensures result1 != nil && (len(old(dst)) >= fallback8BitSize || d.actualTableLog > 8) ==> nothing4(*d, src, old(dst))'''
-HCONTRACTS[DEC]='''requires d != nil && valid(*d) && 0 <= room && room < 1<<48 && len(src) < 1<<48
+HCONTRACTS[DEC]='''requires d != nil && valid(*d) && 0 <= room && room < 1<<45 && len(src) < 1<<45
 ensures result1 == nil ==> len(result0) <= room && decodes(*d, src, result0)
 ensures result1 != nil ==> bad(src) || nothing(*d, src, room)'''
 READ='func ReadTable('
@@ -411,7 +411,7 @@ DCUTS+=[
 	}
 
 ''','',CTX),
-('	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)\n','	out := make([]byte, outCap)\n	errCode, outPosition, litPosition, litRemain, ll, ml, mo := s.decodeSyncAsm(hist, out, windowSize, useSafe, lte56bits)\n',CTX),
+('	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)\n','	out := extend(s.out, outCap, outCap)\n	errCode, outPosition, litPosition, litRemain, ll, ml, mo := s.decodeSyncAsm(hist, out, windowSize, useSafe, lte56bits)\n',CTX),
 ('ctx.ll','ll',CTX),('ctx.ml','ml',CTX),('ctx.mo','mo',CTX),('ctx.outPosition','outPosition',CTX),
 ('		if debugDecoder {\n			println("msl:", s.maxSyncLen, "cap", cap(s.out), "bef:", startSize, "sz:", size-startSize, "mbs:", maxBlockSize, "outsz:", cap(s.out)-startSize)\n		}\n','',DBG),
 ('	err := br.close()\n	if err != nil {\n		printf("Closing sequences: %v, %+v\\n", err, *br)\n','	err := s.br.close()\n	if err != nil {\n',DBG),
@@ -424,18 +424,18 @@ DCONTRACTS={
 'func (b *bitReader) close(':'''requires b != nil
 ensures b != nil && (result == nil ==> old(b).bitsRead == 64) && (result != nil ==> old(b).bitsRead != 64)''',
 SEQ:'''requires s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s)
-requires 1 <= len(seqs) && len(seqs) < 1<<40 && len(s.literals) < 1<<40 && 0 <= s.windowSize
+requires 1 <= len(seqs) && len(seqs) < 1<<40 && len(s.literals) < 1<<40 && 0 <= s.windowSize && len(s.br.in) < 1<<45
 ensures s != nil
 ensures result == nil ==> len(seqs) == len(old(seqs)) && done(*old(s), *s, seqs)
 ensures result != nil ==> refused(*old(s), old(seqs))''',
-EXE:'''requires s != nil && 0 <= s.seqSize && s.seqSize < 1<<40 && len(s.out) < 1<<60 && len(s.literals) < 1<<40 && len(seqs) < 1<<40 && 0 <= windowSize
-requires len(s.out) <= s.outCap && len(s.literals) <= s.litCap && s.litCap < 1<<62 && s.outCap < 1<<62
+EXE:'''requires s != nil && 0 <= s.seqSize && s.seqSize < 1<<40 && len(hist) < 1<<45 && len(s.literals) < 1<<40 && len(seqs) < 1<<40 && 0 <= windowSize
+requires len(s.out) <= s.outCap && len(s.literals) <= s.litCap && s.litCap < 1<<45 && s.outCap < 1<<45
 requires able(seqs, s.literals) && sized(seqs, s.literals, s.seqSize)
 ensures s != nil
 ensures result == nil ==> whole(seqs, old(s).out, hist, old(s).literals, s.out, s.literals, windowSize)
 ensures result != nil ==> nothing(seqs, old(s).out, hist, old(s).literals, windowSize)''',
 }
-CAPOK='s != nil && len(s.out) <= s.outCap && s.outCap < 1<<61 && len(s.literals) <= s.litCap && s.litCap < 1<<61 && 0 <= s.outputLimit && s.outputLimit < 1<<61'
+CAPOK='s != nil && len(s.out) <= s.outCap && s.outCap < 1<<45 && len(s.literals) <= s.litCap && s.litCap < 1<<45 && 0 <= s.outputLimit && s.outputLimit < 1<<61'
 SCONTRACTS={
 'func (s *sequenceDecs) canUseDictAsHist(':'''requires s != nil && 0 <= s.windowSize && 0 <= blockBound
 ensures result ==> len(hist) == 0 && len(s.dict) <= math.MaxInt-s.windowSize''',
@@ -445,7 +445,7 @@ ensures room(*s, result)''',
 ensures !result ==> spare(*s)''',
 SYNC:f'''requires {CAPOK} && 0 <= s.windowSize && s.maxSyncLen < 1<<63
 requires s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s)
-requires 1 <= s.nSeqs && s.nSeqs < 1<<40 && len(s.literals) < 1<<40
+requires 1 <= s.nSeqs && s.nSeqs < 1<<40 && len(s.literals) < 1<<40 && len(hist) < 1<<45 && len(s.dict) < 1<<45 && len(s.br.in) < 1<<45
 ensures s != nil
 ensures !result0 ==> result1 == nil && same(*old(s), *s)
 ensures result0 && result1 == nil ==> written(*old(s), hist, *s)
@@ -510,8 +510,8 @@ ECUTS=[
 ]
 FIT=f'fits(seqs, -1, seq, {TA}, ofState, mlState, llState)'
 ELOOPS=[
-('	for seq >= 0 {',f'''invariant -1 <= seq && seq <= old(seq) && 0 <= w.pos && w.pos <= len(buf) && len(buf) < 1<<61 && w.nb <= 37 && few(w)
-invariant len(buf) < 1<<50 || seq < 0 || w.pos+12*(seq+1)+16 <= len(buf)
+('	for seq >= 0 {',f'''invariant -1 <= seq && seq <= old(seq) && 0 <= w.pos && w.pos <= len(buf) && len(buf) < 1<<46 && w.nb <= 37 && few(w)
+invariant len(buf) < 1<<45 || seq < 0 || w.pos+12*(seq+1)+16 <= len(buf)
 invariant {FIT}
 invariant wrote(seqs, seq, old(seq), {TA}, old(ofState), old(mlState), old(llState), wrOut, old(w), ofState, mlState, llState, buf, w)
 decreases left(seq, buf, w)'''),
@@ -570,8 +570,8 @@ E.write('encode.go','import "slices"\n',E.find('^const seqMaxBytes = .*$','seqMa
 // and wrOut is wr.out up to its capacity.
 //
 '''+lean(f'''requires -1 <= seq && seq < len(seqs) && len(seqs) < 1<<40
-requires 0 <= w.pos && w.pos <= len(wrOut) && len(wrOut) < 1<<50 && w.nb <= 37 && few(w)
-requires len(ofTT) == 256 && len(mlTT) == 256 && len(llTT) == 256
+requires 0 <= w.pos && w.pos <= len(wrOut) && len(wrOut) < 1<<45 && w.nb <= 37 && few(w)
+requires len(ofTT) == 256 && len(mlTT) == 256 && len(llTT) == 256 && len(ofTab) <= 512 && len(mlTab) <= 512 && len(llTab) <= 512
 requires {FIT}
 ensures 0 <= w2.pos && w2.pos <= len(out)
 ensures wrote(seqs, -1, seq, {TA}, ofState, mlState, llState, old(wrOut), w, ofState2, mlState2, llState2, out, w2)''')+

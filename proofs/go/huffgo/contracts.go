@@ -129,10 +129,10 @@ func load32(b []byte, i uint) uint32 { return uint32(b[i]) }
 //lean:ensures eq(b, old(b)) && loaded64(b, i, result)
 func load64(b []byte, i uint) uint64 { return uint64(b[i]) }
 
-// decompress1x_4b_main_loop_asm stands for the call of the assembly.
+// decompress1x_4b_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop_amd64 and huffgo.loop_arm64 prove it of the assembly
-//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 4 && full(*br, br.in)
+//lean:trusted
+//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 4 && full(*br, br.in) && len(br.in) < 1<<45 && 1 <= len(dst) && len(dst) < 1<<45
 //lean:ensures br != nil && eq(br.in, old(br).in) && looped(*d, *old(br), *br, old(dst), dst, result)
 func (d *Decoder) decompress1x_4b_main_loop_asm(br *bitReaderShifted, dst []byte) int {
 	br.off = 0
@@ -140,10 +140,10 @@ func (d *Decoder) decompress1x_4b_main_loop_asm(br *bitReaderShifted, dst []byte
 	return 0
 }
 
-// decompress1x_8b_main_loop_asm stands for the call of the assembly.
+// decompress1x_8b_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop_amd64 and huffgo.loop_arm64 prove it of the assembly
-//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 8 && full(*br, br.in)
+//lean:trusted
+//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 8 && full(*br, br.in) && len(br.in) < 1<<45 && 1 <= len(dst) && len(dst) < 1<<45
 //lean:ensures br != nil && eq(br.in, old(br).in) && looped(*d, *old(br), *br, old(dst), dst, result)
 func (d *Decoder) decompress1x_8b_main_loop_asm(br *bitReaderShifted, dst []byte) int {
 	br.off = 0
@@ -151,10 +151,10 @@ func (d *Decoder) decompress1x_8b_main_loop_asm(br *bitReaderShifted, dst []byte
 	return 0
 }
 
-// decompress1x_main_loop_asm stands for the call of the assembly.
+// decompress1x_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop_amd64 and huffgo.loop_arm64 prove it of the assembly
-//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 11 && full(*br, br.in)
+//lean:trusted
+//lean:requires d != nil && br != nil && valid(*d) && d.actualTableLog <= 11 && full(*br, br.in) && len(br.in) < 1<<45 && 1 <= len(dst) && len(dst) < 1<<45
 //lean:ensures br != nil && eq(br.in, old(br).in) && looped(*d, *old(br), *br, old(dst), dst, result)
 func (d *Decoder) decompress1x_main_loop_asm(br *bitReaderShifted, dst []byte) int {
 	br.off = 0
@@ -238,10 +238,10 @@ func (d *Decoder) decompress4X8bit(dst, src []byte) ([]byte, error) {
 	return nil, nil
 }
 
-// decompress4x_4b_main_loop_asm stands for the call of the assembly.
+// decompress4x_4b_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
-//lean:requires d != nil && valid(*d) && d.actualTableLog <= 4 && asked4(br, dst, every, limit, src)
+//lean:trusted
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 4 && asked4(br, dst, every, limit, src) && 1 <= limit && len(dst) < 1<<45 && len(src) < 1<<45
 //lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
 func (d *Decoder) decompress4x_4b_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
 	br[0].off = 0
@@ -249,10 +249,10 @@ func (d *Decoder) decompress4x_4b_main_loop_asm(br []bitReaderShifted, dst []byt
 	return 0
 }
 
-// decompress4x_8b_main_loop_asm stands for the call of the assembly.
+// decompress4x_8b_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
-//lean:requires d != nil && valid(*d) && d.actualTableLog <= 8 && asked4(br, dst, every, limit, src)
+//lean:trusted
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 8 && asked4(br, dst, every, limit, src) && 1 <= limit && len(dst) < 1<<45 && len(src) < 1<<45
 //lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
 func (d *Decoder) decompress4x_8b_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
 	br[0].off = 0
@@ -260,10 +260,10 @@ func (d *Decoder) decompress4x_8b_main_loop_asm(br []bitReaderShifted, dst []byt
 	return 0
 }
 
-// decompress4x_main_loop_asm stands for the call of the assembly.
+// decompress4x_main_loop_asm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
-//lean:requires d != nil && valid(*d) && d.actualTableLog <= 11 && asked4(br, dst, every, limit, src)
+//lean:trusted
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 11 && asked4(br, dst, every, limit, src) && 1 <= limit && len(dst) < 1<<45 && len(src) < 1<<45
 //lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
 func (d *Decoder) decompress4x_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
 	br[0].off = 0

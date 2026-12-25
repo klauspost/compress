@@ -103,7 +103,7 @@ theorem every_int {n : Int64} (h0 : 0 ≤ n.toInt) (h : n.toInt < 2 ^ 48) : ((n 
 theorem quarter {n : Int64} (h0 : 0 ≤ n.toInt) : (n / 4).toInt = n.toInt / 4 := by
   have := n.toInt_lt
   rw [Int64.toInt_div, show Int64.toInt 4 = 4 from rfl, Int.tdiv_eq_ediv_of_nonneg h0, Int.bmod_eq_of_le (by omega) (by omega)]
-theorem dst_int {dst : Slice UInt8} (h : (dst.data.size : Int) < 281474976710656) : ((dst.len + 3) / 4).toInt = every dst.data.size := by
+theorem dst_int {dst : Slice UInt8} (h : (dst.data.size : Int) < 35184372088832) : ((dst.len + 3) / 4).toInt = every dst.data.size := by
   have := len_int dst; rw [every_int (by omega) (by omega), this]; rfl
 
 /-- The size in the jump table. -/
@@ -139,7 +139,7 @@ theorem split_start (h : ¬ src.len < 10) (hs : (br.data.size : Int) = Int64.toI
   have f : Int64.toInt 4 = 4 := rfl
   exact ⟨by omega, by omega, by omega, rfl, by omega, fun j hj => absurd hj (by rw [z]; exact Nat.not_lt_zero j)⟩
 /-- The next stream begins where the jump table says. -/
-theorem split_next (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10) :
+theorem split_next (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10) :
     (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt = from4 (nb src) (i.toInt.toNat + 1) := by
   obtain ⟨-, b1, b2, b3, b4, -⟩ := split_def h
   have := len_int src
@@ -175,12 +175,12 @@ theorem not_long {d : Decoder} (h : src.len < 10) : nothing4 d src dst := by
   simp only [part, List.length_take, List.length_drop] at k0 k1 k2 k3
   have z : from4 (nb src) 0 = 6 := rfl
   simp at k0 k1 k2 k3; omega
-theorem split_over {d : Decoder} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10)
+theorem split_over {d : Decoder} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10)
     (ho : src.len ≤ start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)) : nothing4 d src dst := by
   rw [Int64.le_iff_toInt_le, len_int, split_next h h3 hl h10] at ho
   rw [Int64.lt_iff_toInt_lt, show Int64.toInt 3 = 3 from rfl] at h3
   exact no_size (j := i.toInt.toNat + 1) (by omega) (by omega)
-theorem part_eq (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10)
+theorem part_eq (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10)
     (ho : ¬ src.len ≤ start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8))
     (ha : (a.data.size : Int) = (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt - start.toInt)
     (hx : ∀ k : Nat, k < a.data.size → a.data[k]! = src.data[start.toInt.toNat + k]!) : nb a = part (nb src) i.toInt.toNat ∧ i.toInt.toNat < 3 := by
@@ -203,7 +203,7 @@ theorem last_eq (h : split4 src br i start) (h3 : ¬ i < 3) (ha : (a.data.size :
   have s : start.toInt.toNat = from4 (nb src) 3 := by omega
   rw [part, ite_eq_right (by decide), nb_len]
   exact nb_part (by omega) (Nat.le_refl _) (by rw [← s]; exact hx)
-theorem split_bad {d : Decoder} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10)
+theorem split_bad {d : Decoder} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10)
     (ho : ¬ src.len ≤ start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8))
     (ha : (a.data.size : Int) = (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt - start.toInt)
     (hx : ∀ k : Nat, k < a.data.size → a.data[k]! = src.data[start.toInt.toNat + k]!) (hb : bad a) : nothing4 d src dst := by
@@ -212,7 +212,7 @@ theorem split_bad {d : Decoder} (h : split4 src br i start) (h3 : i < 3) (hl : (
 theorem last_bad {d : Decoder} (h : split4 src br i start) (h3 : ¬ i < 3) (ha : (a.data.size : Int) = Int64.toInt src.len - start.toInt)
     (hx : ∀ k : Nat, k < a.data.size → a.data[k]! = src.data[start.toInt.toNat + k]!) (hb : bad a) : nothing4 d src dst :=
   no_part (j := 3) (by decide) (by rw [← last_eq h h3 ha hx]; exact hb)
-theorem split_step {b : Option bitReaderShifted} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10)
+theorem split_step {b : Option bitReaderShifted} (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10)
     (ho : ¬ src.len ≤ start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8))
     (ha : (a.data.size : Int) = (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt - start.toInt)
     (hx : ∀ k : Nat, k < a.data.size → a.data[k]! = src.data[start.toInt.toNat + k]!) (hb : ((¬ b = none ∧ within (b.getD default) a) ∧ started (b.getD default) a) ∧ ¬ bad a)
@@ -291,7 +291,7 @@ theorem prepared_step {b : Option bitReaderShifted} (h : prepared4 src br i) (hi
     exact Eq.trans (Eq.symm e3) p3
   · rw [ite_eq_right z]; exact ⟨p1, p2, p3, fun q => p4 (by omega), fun q => p5 (by omega)⟩
 /-- What the assembly asks for. -/
-theorem asked_of {n : Int64} (h : prepared4 src br i) (hi : ¬ i < br.len) (hd : (dst.data.size : Int) < 281474976710656) (hn : 2 ≤ n.toInt ∧ n.toInt ≤ 100) (hl : 0 < (dst.len + 3) / 4 - n - 2) :
+theorem asked_of {n : Int64} (h : prepared4 src br i) (hi : ¬ i < br.len) (hd : (dst.data.size : Int) < 35184372088832) (hn : 2 ≤ n.toInt ∧ n.toInt ≤ 100) (hl : 0 < (dst.len + 3) / 4 - n - 2) :
     asked4 br dst ((dst.len + 3) / 4) ((dst.len + 3) / 4 - n - 2) src ∧ ((dst.len + 3) / 4 - n - 2).toInt.toNat < every dst.data.size ∧ 3 * every dst.data.size + ((dst.len + 3) / 4 - n - 2).toInt.toNat < dst.data.size := by
   obtain ⟨a, b0, c, s, e⟩ := prepared_def h
   rw [Int64.lt_iff_toInt_lt, Slice.toInt_len, Slice.size_eq] at hi
@@ -311,7 +311,7 @@ theorem asked_of {n : Int64} (h : prepared4 src br i) (hi : ¬ i < br.len) (hd :
 theorem same_size {a b : Slice UInt8} (h : (a.data.size : Int) = Int64.toInt b.len) : a.data.size = b.data.size := by rw [len_int] at h; omega
 theorem mid_def (h : mid4 d src br dst ev base decoded i) : (br.data.size : Int) = 4 ∧ ev.toInt = every dst.data.size ∧ 0 ≤ i.toInt ∧ 0 ≤ base.toInt ∧ decoded.toInt = 4 * base.toInt ∧
     Mid (tb d) (nb src) (ins br) (rds br) (nb dst) base.toInt.toNat i.toInt.toNat := ⟨by have := h.1; omega, h.2⟩
-theorem mid_start {n : Int64} {dst1 : Slice UInt8} (h : prepared4 src br i) (hi : ¬ i < br.len) (hd : (dst.data.size : Int) < 281474976710656) (hn : 2 ≤ n.toInt ∧ n.toInt ≤ 100)
+theorem mid_start {n : Int64} {dst1 : Slice UInt8} (h : prepared4 src br i) (hi : ¬ i < br.len) (hd : (dst.data.size : Int) < 35184372088832) (hn : 2 ≤ n.toInt ∧ n.toInt ≤ 100)
     (hl : 0 < (dst.len + 3) / 4 - n - 2) (l : looped4 d br br' dst dst1 ((dst.len + 3) / 4) ((dst.len + 3) / 4 - n - 2) src k) :
     (br'.data.size : Int) = 4 ∧ dst1.data.size = dst.data.size ∧ mid4 d src br' dst1 ((dst.len + 3) / 4) (k / 4) k 0 := by
   obtain ⟨-, r1, r2⟩ := asked_of h hi hd hn hl
@@ -331,7 +331,7 @@ theorem mid_start {n : Int64} {dst1 : Slice UInt8} (h : prepared4 src br i) (hi 
   · obtain ⟨p1, -⟩ := e j hj; show nb (br'.data[j]!).«in» = _; rw [l2 j hj]; exact p1
   · obtain ⟨p1, p2, p3, p4, p5⟩ := e j hj
     refine ⟨?_, p3⟩; show (rd br.data[j]!).Full (nb (br'.data[j]!).«in»); rw [l2 j hj]; exact (p5 (by omega)).2
-theorem mid_pre (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 281474976710656) :
+theorem mid_pre (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 35184372088832) :
     ((br.data[i.toInt.toNat]!).off.toNat : Int) < 1152921504606846976 ∨ (9223372036854775808 : Int) ≤ (br.data[i.toInt.toNat]!).off.toNat := by
   obtain ⟨a, b, c, e, f, g⟩ := mid_def h
   rw [Int64.lt_iff_toInt_lt, Slice.toInt_len, Slice.size_eq] at hi
@@ -345,7 +345,7 @@ theorem others {b : Option bitReaderShifted} (hr : ∀ k : Nat, br'.data[k]! = i
   rw [hr, ite_eq_right hj]; exact ⟨rfl, rfl⟩
 theorem own {b : Option bitReaderShifted} (hr : ∀ k : Nat, br'.data[k]! = if k = i.toInt.toNat then b.getD default else br.data[k]!) : br'.data[i.toInt.toNat]! = b.getD default := by
   rw [hr, ite_eq_left rfl]
-theorem mid_step {b : Option bitReaderShifted} (hv : valid d) (hP : codes d) (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 281474976710656)
+theorem mid_step {b : Option bitReaderShifted} (hv : valid d) (hP : codes d) (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 35184372088832)
     (e1 : eq (b.getD default).«in» (br.data[i.toInt.toNat]!).«in») (e2 : back br.data[i.toInt.toNat]! (b.getD default)) (hs : br'.data.size = br.data.size)
     (hr : ∀ k : Nat, br'.data[k]! = if k = i.toInt.toNat then b.getD default else br.data[k]!) : mid4 d src br' dst ev base decoded (i + 1) := by
   obtain ⟨a, b1, c, e, f, g⟩ := mid_def h
@@ -360,7 +360,7 @@ theorem mid_step {b : Option bitReaderShifted} (hv : valid d) (hP : codes d) (h 
     · exact (others hr j z).1
   show Mid (tb d) (nb src) (ins br') (rds br') (nb dst) base.toInt.toNat (i + 1).toInt.toNat
   rw [funext same, show (i + 1).toInt.toNat = i.toInt.toNat + 1 by omega]; exact m
-theorem mid_gone {dst0 : Slice UInt8} (hv : valid d) (hP : codes d) (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 281474976710656)
+theorem mid_gone {dst0 : Slice UInt8} (hv : valid d) (hP : codes d) (h : mid4 d src br dst ev base decoded i) (hi : i < br.len) (hl : (src.data.size : Int) < 35184372088832)
     (hz : (dst.data.size : Int) = Int64.toInt dst0.len) (e2 : gone br.data[i.toInt.toNat]!) : nothing4 d src dst0 := by
   obtain ⟨a, b1, c, e, f, g⟩ := mid_def h
   rw [Int64.lt_iff_toInt_lt, Slice.toInt_len, Slice.size_eq] at hi
@@ -370,7 +370,7 @@ theorem mid_gone {dst0 : Slice UInt8} (hv : valid d) (hP : codes d) (h : mid4 d 
 theorem outer_def (h : outer4 d src br dst ev base remain decoded i) : (br.data.size : Int) = 4 ∧ ev.toInt = every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt ≤ 4 ∧ 0 ≤ base.toInt ∧ remain.toInt = ev.toInt - base.toInt ∧
     decoded.toInt = (min (every dst.data.size * i.toInt.toNat) dst.data.size + base.toInt.toNat * (4 - i.toInt.toNat) : Nat) ∧ Outer (tb d) (nb src) (ins br) (rds br) (nb dst) base.toInt.toNat i.toInt.toNat :=
   ⟨by have := h.1; omega, h.2⟩
-theorem outer_mid (h : mid4 d src br dst ev (k / 4) k i) (hi : ¬ i < br.len) (hk : (dst.data.size : Int) < 281474976710656) : outer4 d src br dst ev (k / 4) (ev - k / 4) k 0 := by
+theorem outer_mid (h : mid4 d src br dst ev (k / 4) k i) (hi : ¬ i < br.len) (hk : (dst.data.size : Int) < 35184372088832) : outer4 d src br dst ev (k / 4) (ev - k / 4) k 0 := by
   obtain ⟨a, b1, c, e, f, g⟩ := mid_def h
   rw [Int64.lt_iff_toInt_lt, Slice.toInt_len, Slice.size_eq] at hi
   have r := g.room; rw [nb_len] at r
@@ -378,7 +378,7 @@ theorem outer_mid (h : mid4 d src br dst ev (k / 4) k i) (hi : ¬ i < br.len) (h
   · rw [show (Int64.toInt 0).toNat = 0 from rfl, Nat.mul_zero, Nat.zero_min]; omega
   · refine Mid.done ⟨g.split, g.room, g.long, g.parts, g.out, fun j _ h4 => g.ready j (by omega) h4, fun j h4 hj => by omega⟩
 theorem outer_start (h : br.data.size = 4 ∧ Split (nb src) ∧ ∀ j : Nat, j < 4 → nb (br.data[j]!).«in» = part (nb src) j ∧ within br.data[j]! (br.data[j]!).«in» ∧ started br.data[j]! (br.data[j]!).«in»)
-    (hk : (dst.data.size : Int) < 281474976710656) : outer4 d src br dst ((dst.len + 3) / 4) 0 ((dst.len + 3) / 4 - 0 / 4) 0 0 := by
+    (hk : (dst.data.size : Int) < 35184372088832) : outer4 d src br dst ((dst.len + 3) / 4) 0 ((dst.len + 3) / 4 - 0 / 4) 0 0 := by
   obtain ⟨a, b, c⟩ := h
   have ev := dst_int hk
   have b2 : every dst.data.size ≤ dst.data.size + 1 := by rw [every]; omega
@@ -400,7 +400,7 @@ theorem outer_whole {dst0 : Slice UInt8} (h : outer4 d src br dst ev base remain
 
 theorem inner_def (h : inner4 d src br dst ev base i offset left') : (br.data.size : Int) = 4 ∧ ev.toInt = every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt < 4 ∧ 0 ≤ base.toInt ∧ ∃ m : Nat,
     offset.toInt + base.toInt = (every dst.data.size * i.toInt.toNat + m : Nat) ∧ Inner (tb d) (nb src) (ins br) (rds br) (nb dst) base.toInt.toNat i.toInt.toNat m left'.toNat := ⟨by have := h.1; omega, h.2⟩
-theorem size_mul (h : 0 ≤ i.toInt ∧ i.toInt < 4) (hk : (dst.data.size : Int) < 281474976710656) (he : ev.toInt = every dst.data.size) :
+theorem size_mul (h : 0 ≤ i.toInt ∧ i.toInt < 4) (hk : (dst.data.size : Int) < 35184372088832) (he : ev.toInt = every dst.data.size) :
     (ev * i).toInt = (every dst.data.size * i.toInt.toNat : Nat) ∧ every dst.data.size * i.toInt.toNat ≤ 3 * every dst.data.size ∧ every dst.data.size ≤ dst.data.size + 1 := by
   have m := mul_le (a := every dst.data.size) (show i.toInt.toNat < 4 by omega)
   have b : every dst.data.size ≤ dst.data.size + 1 := by rw [every]; omega
@@ -408,7 +408,7 @@ theorem size_mul (h : 0 ≤ i.toInt ∧ i.toInt < 4) (hk : (dst.data.size : Int)
     rw [Int.natCast_mul]; congr 1; omega
   refine ⟨?_, m, b⟩
   rw [Int64.toInt_mul, he, e, Int.bmod_eq_of_le] <;> omega
-theorem inner_start (h : outer4 d src br dst ev base remain decoded i) (hi : i < 4) (hk : (dst.data.size : Int) < 281474976710656) (hn : (src.data.size : Int) < 281474976710656) (hl : left br.data[i.toInt.toNat]! left') :
+theorem inner_start (h : outer4 d src br dst ev base remain decoded i) (hi : i < 4) (hk : (dst.data.size : Int) < 35184372088832) (hn : (src.data.size : Int) < 35184372088832) (hl : left br.data[i.toInt.toNat]! left') :
     inner4 d src br dst ev base i (ev * i) left' := by
   obtain ⟨a, b1, c, e, f, g, l, o⟩ := outer_def h
   rw [Int64.lt_iff_toInt_lt, show Int64.toInt 4 = 4 from rfl] at hi
@@ -433,7 +433,7 @@ theorem inner_start (h : outer4 d src br dst ev base remain decoded i) (hi : i <
   show Inner _ _ _ _ _ _ _ _ left'.toNat
   rw [e]; exact n
 /-- Where stream `i` ends in the output. -/
-theorem ends_def {dst0 : Slice UInt8} (h : outer4 d src br dst0 ev base remain decoded i) (hi : i < 4) (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst0.data.size : Int) = Int64.toInt dst.len) :
+theorem ends_def {dst0 : Slice UInt8} (h : outer4 d src br dst0 ev base remain decoded i) (hi : i < 4) (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst0.data.size : Int) = Int64.toInt dst.len) :
     (min (ev * i + remain) (dst0.len - base)).toInt + base.toInt = min (every dst.data.size * i.toInt.toNat + every dst.data.size : Nat) dst.data.size := by
   obtain ⟨a, b1, c, e, f, g, l, o⟩ := outer_def h
   rw [Int64.lt_iff_toInt_lt, show Int64.toInt 4 = 4 from rfl] at hi
@@ -445,7 +445,7 @@ theorem ends_def {dst0 : Slice UInt8} (h : outer4 d src br dst0 ev base remain d
   have r2 : (dst0.len - base).toInt = dst.data.size - base.toInt := by
     rw [Int64.toInt_sub, len_int, z, Int.bmod_eq_of_le] <;> omega
   rw [min_int, r1, r2, s1, g, b1]; omega
-theorem inner_pos (h : inner4 d src br dst ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) :
+theorem inner_pos (h : inner4 d src br dst ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) :
     ∃ m : Nat, 0 ≤ offset.toInt ∧ 0 ≤ base.toInt ∧ i.toInt.toNat < 4 ∧ base.toInt ≤ every dst.data.size ∧ every dst.data.size ≤ dst.data.size + 1 ∧ every dst.data.size * i.toInt.toNat ≤ 3 * every dst.data.size ∧
       offset.toInt + base.toInt = (every dst.data.size * i.toInt.toNat + m : Nat) ∧ base.toInt ≤ m ∧ m ≤ share dst.data.size i.toInt.toNat ∧
       Inner (tb d) (nb src) (ins br) (rds br) (nb dst) base.toInt.toNat i.toInt.toNat m left'.toNat := by
@@ -464,7 +464,7 @@ theorem inner_fill (h : inner4 d src br dst ev base i offset left') : within br.
 section
 variable {dst0 dst1 : Slice UInt8} {br0 : Slice bitReaderShifted}
 theorem inner_over (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : 0 < left')
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : 0 < left')
     (he : min (ev * i + remain) (dst0.len - base) ≤ offset) : nothing4 d src dst := by
   have e := ends_def o hi hk hz0
   have z := same_size hz
@@ -477,7 +477,7 @@ theorem left_zero (h : ¬ 0 < left') : left'.toNat = 0 := by
   have : ¬ 0 < left'.toNat := fun q => h ((small64 (k := 0) (by decide)).2 q)
   omega
 theorem inner_short (hv : valid d) (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
     (he : ¬ offset = min (ev * i + remain) (dst0.len - base)) : nothing4 d src dst := by
   have e := ends_def o hi hk hz0
   have z := same_size hz
@@ -487,7 +487,7 @@ theorem inner_short (hv : valid d) (o : outer4 d src br0 dst0 ev base remain dec
   rw [left_zero h0] at n
   have := n.short hv.1 (by rw [nb_len]; omega) (by rw [nb_len, z, share]; omega)
   rw [nb_len, z] at this; exact this
-theorem inner_closed (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left') : done' br.data[i.toInt.toNat]! := by
+theorem inner_closed (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left') : done' br.data[i.toInt.toNat]! := by
   have z := same_size hz
   obtain ⟨m, a1, a2, a3, a4, a5, a6, a7, a8, a9, n⟩ := inner_pos h (by omega)
   rw [left_zero h0] at n
@@ -496,7 +496,7 @@ theorem inner_closed (h : inner4 d src br dst1 ev base i offset left') (hk : (ds
   have q : (br.data[i.toInt.toNat]!).bitsRead.toNat = 64 := q
   exact ⟨by rw [p, q], by omega⟩
 theorem inner_leave {b : Option bitReaderShifted} (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
     (he : offset = min (ev * i + remain) (dst0.len - base)) (hs : br'.data.size = br.data.size) (hr : ∀ k : Nat, br'.data[k]! = if k = i.toInt.toNat then b.getD default else br.data[k]!) :
     outer4 d src br' dst1 ev base remain (decoded + (offset - ev * i)) (i + 1) := by
   have e := ends_def o hi hk hz0
@@ -528,7 +528,7 @@ theorem inner_leave {b : Option bitReaderShifted} (o : outer4 d src br0 dst0 ev 
     rw [q']
     exact n.leave (by rw [nb_len]; omega) (by rw [nb_len, z]; exact hm) (by rw [nb_len, z]; exact hf) (others hr)
 theorem inner_at (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len)
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len)
     (he : ¬ min (ev * i + remain) (dst0.len - base) ≤ offset) : 0 ≤ (base + offset).toInt ∧ (base + offset).toInt < dst1.data.size ∧ offset.toInt < dst1.data.size ∧ (offset + 1).toInt = offset.toInt + 1 ∧
       ∃ m : Nat, (base + offset).toInt.toNat = every dst1.data.size * i.toInt.toNat + m ∧ offset.toInt + base.toInt = (every dst1.data.size * i.toInt.toNat + m : Nat) ∧ m < share dst1.data.size i.toInt.toNat ∧
       Inner (tb d) (nb src) (ins br) (rds br) (nb dst1) base.toInt.toNat i.toInt.toNat m left'.toNat := by
@@ -540,13 +540,13 @@ theorem inner_at (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 
   have t : (base + offset).toInt = base.toInt + offset.toInt := add_int (by omega) (by omega) (by omega) (by omega)
   exact ⟨by omega, by omega, by omega, next_int a1 (by omega), m, by omega, a7, by rw [share]; omega, n⟩
 theorem inner_less {m : Nat} (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len)
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len)
     (he : ¬ min (ev * i + remain) (dst0.len - base) ≤ offset) (hs : dst'.data.size = dst1.data.size) (hm : (dst1.data.size - offset.toInt).toNat = m) : (dst'.data.size - (offset + 1).toInt).toNat < m := by
   obtain ⟨a, b, c, e, -⟩ := inner_at o hi hz0 h hk hz he
   omega
 /-- One symbol. -/
 theorem inner_push {b1 b2 : Option bitReaderShifted} {x : UInt16} {y : Int64} (hv : valid d) (o : outer4 d src br0 dst0 ev base remain decoded i) (hi : i < 4) (hz0 : (dst0.data.size : Int) = Int64.toInt dst.len)
-    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : 0 < left')
+    (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : 0 < left')
     (he : ¬ min (ev * i + remain) (dst0.len - base) ≤ offset)
     (e : eq (b1.getD default).«in» (br.data[i.toInt.toNat]!).«in») (hf : ((b1.getD default).off.toNat : Int) = 0 ∨ ((b1.getD default).bitsRead.toNat : Int) ≤ 32)
     (f0 : ((br.data[i.toInt.toNat]!).off.toNat : Int) = 0 → eqr (b1.getD default) br.data[i.toInt.toNat]!)
@@ -666,13 +666,13 @@ theorem four_lt (h : split4 src br i start) (hs : br1.data.size = br.data.size) 
   have := (split_len h).1
   rw [show Int64.toInt 0 = 0 from rfl, show Int64.toInt 1 = 1 from rfl, show Int64.toInt 2 = 2 from rfl, show Int64.toInt 3 = 3 from rfl]; omega
 theorem last_slice (h : split4 src br i start) : 0 ≤ start.toInt ∧ start.toInt ≤ Int64.toInt src.len ∧ Int64.toInt src.len ≤ src.data.size ∧
-    ((src.data.size : Int) < 281474976710656 → (a.data.size : Int) = Int64.toInt src.len - start.toInt → (a.data.size : Int) < 281474976710656) := by
+    ((src.data.size : Int) < 35184372088832 → (a.data.size : Int) = Int64.toInt src.len - start.toInt → (a.data.size : Int) < 35184372088832) := by
   obtain ⟨-, b, c⟩ := split_len h; rw [len_int]; omega
-theorem next_slice (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 281474976710656) (h10 : ¬ src.len < 10)
+theorem next_slice (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size : Int) < 35184372088832) (h10 : ¬ src.len < 10)
     (ho : ¬ src.len ≤ start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)) :
     start.toInt ≤ (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt ∧
     (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt ≤ src.data.size ∧
-    ((a.data.size : Int) = (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt - start.toInt → (a.data.size : Int) < 281474976710656) := by
+    ((a.data.size : Int) = (start + ((conv src.data[(i * 2).toInt.toNat]! : Int64) ||| (conv src.data[(i * 2 + 1).toInt.toNat]! : Int64) <<< 8)).toInt - start.toInt → (a.data.size : Int) < 35184372088832) := by
   have n := split_next h h3 hl h10
   obtain ⟨-, -, -, b, -⟩ := split_def h
   rw [Int64.le_iff_toInt_le, len_int] at ho
@@ -681,7 +681,7 @@ theorem next_slice (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size
   omega
 theorem inner_lt (h : inner4 d src br dst ev base i offset left') (hi : i < 4) (h1 : br1.data.size = br.data.size) (h2 : br2.data.size = br1.data.size) : i.toInt < br.data.size ∧ i.toInt < br1.data.size ∧ i.toInt < br2.data.size := by
   have := lt_four (inner_def h).1 hi; omega
-theorem closed_none {P : Prop} {e : Option Go2Lean.Err} (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 281474976710656) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
+theorem closed_none {P : Prop} {e : Option Go2Lean.Err} (h : inner4 d src br dst1 ev base i offset left') (hk : (dst.data.size : Int) < 35184372088832) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (h0 : ¬ 0 < left')
     (f : done' br.data[i.toInt.toNat]! → e = none) (he : ¬ e = none) : P := absurd (f (inner_closed h hk hz h0)) he
 theorem outer_all {decoded : Int64} {P : Prop} (h : outer4 d src br dst1 ev base remain decoded i) (hi : ¬ i < 4) (hz : (dst1.data.size : Int) = Int64.toInt dst.len) (he : ¬ dst.len = decoded) : P := absurd (outer_whole h hi hz).2 he
 end

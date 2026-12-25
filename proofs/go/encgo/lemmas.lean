@@ -19,7 +19,7 @@ theorem grow.correct : grow.spec := by
   case vc3 => exact start_of (by omega) (by with_reducible assumption) (by with_reducible assumption)
 go_spec grow.correct
 /-! The numbers of one round. -/
-theorem round {s p : Int64} {b : Slice UInt8} (hb : (b.data.size : Int) < 2305843009213693952) (p1 : p.toInt ≤ b.data.size) (p0 : 0 ≤ p.toInt) (h0 : Int64.toInt 0 ≤ s.toInt) (h1 : s.toInt < 1099511627776) :
+theorem round {s p : Int64} {b : Slice UInt8} (hb : (b.data.size : Int) < 70368744177664) (p1 : p.toInt ≤ b.data.size) (p0 : 0 ≤ p.toInt) (h0 : Int64.toInt 0 ≤ s.toInt) (h1 : s.toInt < 1099511627776) :
     ((s + 1) * 12 + 16).toInt = 12 * (s.toInt + 1) + 16 ∧ (((b.len - p - 16) / 12).toInt ≤ 0 ↔ (b.data.size : Int) < p.toInt + 28) ∧
     (¬ ((b.len - p - 16) / 12).toInt ≤ 0 → (12 * ((b.len - p - 16) / 12).toInt ≤ b.data.size - p.toInt - 16 ∧ b.data.size - p.toInt - 16 < 12 * ((b.len - p - 16) / 12).toInt + 12) ∧ (max (s - (b.len - p - 16) / 12) (-1)).toInt = max (s.toInt - ((b.len - p - 16) / 12).toInt) (-1)) := by
   have z0 : Int64.toInt 0 = 0 := rfl

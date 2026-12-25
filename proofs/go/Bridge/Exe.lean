@@ -65,12 +65,13 @@ theorem pre_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out hi
     | exact => show _ + 0 ≤ _; omega
     | over => have s : t.toInt + (size (sq q) : Int) + 32 ≤ c.toInt := hz rfl; show _ + 32 ≤ _; omega
 
-/-- What a function leaves in memory are values of the model. -/
+/-- What a function leaves in memory is what the contract says. -/
 theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out hist lits) (h0 : 0 ≤ t.toInt) (i : inside q t out)
-    (hq : (q.data.size : Int) < 1099511627776) (p : Exe.Post (givenX w q hist lits t c) v P m m') : ∃ (ok : Bool) (seqIndex outPosition litPosition : Int64) (out' : Slice UInt8),
-      HoldsX w m' q out' hist lits ∧ m' (P + 8) = (if ok then 1 else 0) ∧ m'.readW (w.ctx + 24) 64 = seqIndex.toBitVec ∧ m'.readW (w.ctx + 104) 64 = outPosition.toBitVec ∧
-      m'.readW (w.ctx + 112) 64 = litPosition.toBitVec ∧ out'.data.size = out.data.size ∧ (ok = true → 0 ≤ outPosition.toInt ∧ 0 ≤ litPosition.toInt ∧ runs q out hist lits out' t win outPosition litPosition) ∧
-      (ok = false → fails q out hist lits t win ∧ 0 ≤ seqIndex.toInt ∧ seqIndex.toInt < q.data.size) := by
+    (hq : (q.data.size : Int) < 1099511627776) (p : Exe.Post (givenX w q hist lits t c) v P m m') :
+      HoldsX w m' q (slice m' w.out out.data.size out.size_lt) hist lits ∧
+      (m' (P + 8) ≠ 0 → 0 ≤ (int m' (w.ctx + 104)).toInt ∧ 0 ≤ (int m' (w.ctx + 112)).toInt ∧
+        runs q out hist lits (slice m' w.out out.data.size out.size_lt) t win (int m' (w.ctx + 104)) (int m' (w.ctx + 112))) ∧
+      (m' (P + 8) = 0 → fails q out hist lits t win ∧ 0 ≤ (int m' (w.ctx + 24)).toInt ∧ (int m' (w.ctx + 24)).toInt < q.data.size) := by
   have i : t.toInt + (size (sq q) : Int) ≤ out.data.size := i
   have dr := result_eq e h (by omega)
   have us := out.size_lt
@@ -106,7 +107,8 @@ theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out 
       simp only [givenX, bytes, by8, List.length_append, List.length_map, List.length_range, List.length_take, Array.length_toList] at a len
       omega
     have i1 := int_num (m := m') (a := w.ctx) (k := 104) rfl (by omega); have i2 := int_num (m := m') (a := w.ctx) (k := 112) rfl (by omega)
-    refine ⟨true, int m' (w.ctx + 24), int m' (w.ctx + 104), int m' (w.ctx + 112), slice m' w.out out.data.size us, H, r0, rfl, rfl, rfl, os, fun _ => ⟨?_, ?_, l, o, x, ?_, ?_, ?_, ?_⟩, fun h => by cases h⟩
+    have r0 : m' (P + 8) = 1 := r0
+    refine ⟨H, fun _ => ⟨?_, ?_, l, o, x, ?_, ?_, ?_, ?_⟩, fun h => absurd (r0.symm.trans h) (by decide)⟩
     · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 104)).toInt; omega
     · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 112)).toInt; omega
     · show o = by8 (nb hist) ++ by8 ((nb (slice m' w.out out.data.size us)).take (int m' (w.ctx + BitVec.ofNat 64 104)).toInt.toNat)
@@ -126,7 +128,8 @@ theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out 
     rintro ⟨r0, r1⟩
     have r1 : num m' w.ctx 24 < q.data.size := r1
     have i1 := int_num (m := m') (a := w.ctx) (k := 24) rfl (by omega)
-    refine ⟨false, int m' (w.ctx + 24), int m' (w.ctx + 104), int m' (w.ctx + 112), slice m' w.out out.data.size us, H, r0, rfl, rfl, rfl, os, (fun h => by cases h), fun _ => ⟨x, ?_, ?_⟩⟩
+    have r0 : m' (P + 8) = 0 := r0
+    refine ⟨H, fun h => absurd r0 h, fun _ => ⟨x, ?_, ?_⟩⟩
     · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 24)).toInt; omega
     · show (int m' (w.ctx + BitVec.ofNat 64 24)).toInt < _; omega
 
@@ -134,19 +137,19 @@ theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out 
 theorem execute_amd64 (z : Slack) {v : VG.X86_64.State} (e : AtX .amd64 z P v.mem w q hist lits t win c) (h : HoldsX w v.mem q out hist lits) (a : able q lits) (h0 : 0 ≤ t.toInt) (i : inside q t out)
     (hc : (out.data.size : Int) ≤ c.toInt) (hz : z = .over → slack q t c) (hw : 0 ≤ win.toInt) (hq : (q.data.size : Int) < 1099511627776)
     (rd : v.rd = (givenX w q hist lits t c).rd z P) (wr : v.wr = (givenX w q hist lits t c).wr .amd64 P) (sp : (v.gpr .rsp).toNat + 48 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.exe z) (fun u => (∃ (ok : Bool) (seqIndex outPosition litPosition : Int64) (out' : Slice UInt8),
-      HoldsX w u.mem q out' hist lits ∧ u.mem (P + 8) = (if ok then 1 else 0) ∧ u.mem.readW (w.ctx + 24) 64 = seqIndex.toBitVec ∧ u.mem.readW (w.ctx + 104) 64 = outPosition.toBitVec ∧
-      u.mem.readW (w.ctx + 112) 64 = litPosition.toBitVec ∧ out'.data.size = out.data.size ∧ (ok = true → 0 ≤ outPosition.toInt ∧ 0 ≤ litPosition.toInt ∧ runs q out hist lits out' t win outPosition litPosition) ∧
-      (ok = false → fails q out hist lits t win ∧ 0 ≤ seqIndex.toInt ∧ seqIndex.toInt < q.data.size)) ∧ u.gpr .rsp = v.gpr .rsp) (AMD64.exe z .entry) v :=
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.exe z) (fun u => (HoldsX w u.mem q (slice u.mem w.out out.data.size out.size_lt) hist lits ∧
+      (u.mem (P + 8) ≠ 0 → 0 ≤ (int u.mem (w.ctx + 104)).toInt ∧ 0 ≤ (int u.mem (w.ctx + 112)).toInt ∧
+        runs q out hist lits (slice u.mem w.out out.data.size out.size_lt) t win (int u.mem (w.ctx + 104)) (int u.mem (w.ctx + 112))) ∧
+      (u.mem (P + 8) = 0 → fails q out hist lits t win ∧ 0 ≤ (int u.mem (w.ctx + 24)).toInt ∧ (int u.mem (w.ctx + 24)).toInt < q.data.size)) ∧ u.gpr .rsp = v.gpr .rsp) (AMD64.exe z .entry) v :=
   (AMD64.execute_vg z (pre_ofX e h a h0 i hc hz hw) rd wr sp).mono fun _ r => ⟨gives_ofX e h h0 i hq r.1, r.2⟩
 /-- arm64 -/
 theorem execute_arm64 (z : Slack) {v : VG.AArch64.State} (e : AtX .arm64 z P v.mem w q hist lits t win c) (h : HoldsX w v.mem q out hist lits) (a : able q lits) (h0 : 0 ≤ t.toInt) (i : inside q t out)
     (hc : (out.data.size : Int) ≤ c.toInt) (hz : z = .over → slack q t c) (hw : 0 ≤ win.toInt) (hq : (q.data.size : Int) < 1099511627776)
     (rd : v.rd = (givenX w q hist lits t c).rd z P) (wr : v.wr = (givenX w q hist lits t c).wr .arm64 P) (sp : v.sp.toNat + 56 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.exe z) (fun u => (∃ (ok : Bool) (seqIndex outPosition litPosition : Int64) (out' : Slice UInt8),
-      HoldsX w u.mem q out' hist lits ∧ u.mem (P + 8) = (if ok then 1 else 0) ∧ u.mem.readW (w.ctx + 24) 64 = seqIndex.toBitVec ∧ u.mem.readW (w.ctx + 104) 64 = outPosition.toBitVec ∧
-      u.mem.readW (w.ctx + 112) 64 = litPosition.toBitVec ∧ out'.data.size = out.data.size ∧ (ok = true → 0 ≤ outPosition.toInt ∧ 0 ≤ litPosition.toInt ∧ runs q out hist lits out' t win outPosition litPosition) ∧
-      (ok = false → fails q out hist lits t win ∧ 0 ≤ seqIndex.toInt ∧ seqIndex.toInt < q.data.size)) ∧ ARM64.Kept v u) (ARM64.exe z .entry) v :=
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.exe z) (fun u => (HoldsX w u.mem q (slice u.mem w.out out.data.size out.size_lt) hist lits ∧
+      (u.mem (P + 8) ≠ 0 → 0 ≤ (int u.mem (w.ctx + 104)).toInt ∧ 0 ≤ (int u.mem (w.ctx + 112)).toInt ∧
+        runs q out hist lits (slice u.mem w.out out.data.size out.size_lt) t win (int u.mem (w.ctx + 104)) (int u.mem (w.ctx + 112))) ∧
+      (u.mem (P + 8) = 0 → fails q out hist lits t win ∧ 0 ≤ (int u.mem (w.ctx + 24)).toInt ∧ (int u.mem (w.ctx + 24)).toInt < q.data.size)) ∧ ARM64.Kept v u) (ARM64.exe z .entry) v :=
   (ARM64.execute_vg z (pre_ofX e h a h0 i hc hz hw) rd wr sp).mono fun _ r => ⟨gives_ofX e h h0 i hq r.1, r.2⟩
 end decgo
 

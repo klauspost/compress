@@ -58,9 +58,12 @@ theorem pre_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) (hz
   · have := tb_entry hv hx
     exact (h.tbl x this.1).trans this.2.symm
 
-/-- What a loop leaves in memory are values of the model. -/
+/-- The reader that is in memory, with the input of `b`. -/
+def reader (w : Where) (m : Mem) (b : bitReaderShifted) : bitReaderShifted :=
+  { «in» := b.«in», off := ⟨m.readW (w.br + 24) 64⟩, value := ⟨m.readW (w.br + 32) 64⟩, bitsRead := ⟨m (w.br + 40)⟩ }
+/-- What a loop leaves in memory is what the contract says. -/
 theorem looped_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) (hf : full b b.«in») (p : Post (given w d b dst) z m m') :
-    ∃ (c : bitReaderShifted) (dst' : Slice UInt8) (k : Int64), Holds w m' d c dst' ∧ (m'.readW (w.ctx + 40) 64).toInt = k.toInt ∧ eq c.«in» b.«in» ∧ looped d b c dst dst' k := by
+    Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ looped d b (reader w m' b) dst (slice m' w.out dst.data.size dst.size_lt) (int m' (w.ctx + 40)) := by
   obtain ⟨k, o, c, l⟩ := p; obtain ⟨hs, ha⟩ := e.whole
   have hN := N_eq h
   have low := e.places.low
@@ -87,29 +90,24 @@ theorem looped_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) 
     · exact h1 (by bv_omega)
     · exact h2 (by bv_omega)
     · exact h3 (by bv_omega)
-  let c' : bitReaderShifted := { «in» := b.«in», off := ⟨BitVec.ofNat 64 o⟩, value := ⟨m'.readW (w.br + 32) 64⟩, bitsRead := ⟨BitVec.ofNat 8 c⟩ }
-  have co : c'.off.toNat = o := by have := size_lt b.«in»; exact Nat.mod_eq_of_lt (by omega)
-  have cb : c'.bitsRead.toNat = c := Nat.mod_eq_of_lt (by omega)
+  let c' := reader w m' b
+  have co : c'.off.toNat = o := l.off
+  have cb : c'.bitsRead.toNat = c := l.bitsRead
   let dst' : Slice UInt8 := slice m' w.out dst.data.size dst.size_lt
   have dl : dst'.data.size = dst.data.size := slice_size
   have dn : nb dst' = bn m' w.out dst.data.size := slice_bn
-  have ki : (Int64.ofNat k).toInt = k := Int64.toInt_ofNat_of_lt (by omega)
-  refine ⟨c', dst', Int64.ofNat k, ⟨?_, ?_, rfl, ?_, ?_, fun x hx => ?_⟩, ?_, rfl, ?_, ?_⟩
-  · rw [← h.src]; refine bn_same fun i hi => ?_
+  have ki : (int m' (w.ctx + 40)).toInt = k := int_num (k := 40) l.decoded (by omega)
+  refine ⟨⟨?_, rfl, rfl, rfl, ?_, fun x hx => ?_⟩, ?_, ?_⟩
+  · refine Eq.trans ?_ h.src; refine bn_same fun i hi => ?_
     have hi : i < b.«in».data.size := hi
     have : (w.src + BitVec.ofNat 64 i).toNat = w.src.toNat + i := by bv_omega
     apply same <;> rw [this] <;> omega
-  · rw [co]; exact l.off
-  · rw [cb]; exact l.bitsRead
-  · rw [dl]; exact dn.symm
+  · rw [slice_size]; exact dn.symm
   · rw [← h.tbl x hx]
     have := read_same (m := m) (m' := m') (a := w.tbl + BitVec.ofNat 64 (2 * x)) (w := 2) fun j hj => by
       have : (w.tbl + BitVec.ofNat 64 (2 * x) + BitVec.ofNat 64 j).toNat = w.tbl.toNat + 2 * x + j := by bv_omega
       apply same <;> rw [this] <;> omega
     simpa only [Mem.readW, BitVec.setWidth_eq] using this
-  · rw [ki]
-    have := l.decoded
-    rw [BitVec.toInt_eq_toNat_cond, show (m'.readW (w.ctx + 40) 64).toNat = k from this, ite_eq_left (by omega)]
   · rw [ki]; exact Int.natCast_nonneg k
   · rw [ki, Int.toNat_natCast]
     show Looped (tb d) (nb b.«in») (rd b) (rd c') (nb dst) (nb dst') k
@@ -144,14 +142,14 @@ theorem loop_possible (hf : full b b.«in») : ∃ c dst' k, eq c.«in» b.«in�
 /-- amd64, with BMI2 and without. -/
 theorem loop_amd64 (bmi2 : Bool) {v : VG.X86_64.State} (e : At P v.mem w d b dst) (h : Holds w v.mem d b dst) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log) (hf : full b b.«in»)
     (rd : v.rd = (given w d b dst).rd P) (wr : v.wr = (given w d b dst).wr) (sp : (v.gpr .rsp).toNat + 8 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff1 bmi2 z) (fun t => (∃ c dst' k, Holds w t.mem d c dst' ∧ (t.mem.readW (w.ctx + 40) 64).toInt = k.toInt ∧ eq c.«in» b.«in» ∧
-      looped d b c dst dst' k) ∧ t.gpr .rsp = v.gpr .rsp) (AMD64.huff1 bmi2 z .entry) v :=
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff1 bmi2 z) (fun t => (Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧
+      looped d b (reader w t.mem b) dst (slice t.mem w.out dst.data.size dst.size_lt) (int t.mem (w.ctx + 40))) ∧ t.gpr .rsp = v.gpr .rsp) (AMD64.huff1 bmi2 z .entry) v :=
   (AMD64.decompress1x_vg bmi2 (pre_of e h hv hz hf) rd wr sp).mono fun _ r => ⟨looped_of e h hv hf r.1, r.2⟩
 /-- arm64 -/
 theorem loop_arm64 {v : VG.AArch64.State} (e : At P v.mem w d b dst) (h : Holds w v.mem d b dst) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log) (hf : full b b.«in»)
     (rd : v.rd = (given w d b dst).rd P) (wr : v.wr = (given w d b dst).wr) (sp : v.sp.toNat + 8 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff1 z) (fun t => (∃ c dst' k, Holds w t.mem d c dst' ∧ (t.mem.readW (w.ctx + 40) 64).toInt = k.toInt ∧ eq c.«in» b.«in» ∧
-      looped d b c dst dst' k) ∧ ARM64.Kept v t) (ARM64.huff1 z .entry) v :=
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff1 z) (fun t => (Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧
+      looped d b (reader w t.mem b) dst (slice t.mem w.out dst.data.size dst.size_lt) (int t.mem (w.ctx + 40))) ∧ ARM64.Kept v t) (ARM64.huff1 z .entry) v :=
   (ARM64.decompress1x_vg (pre_of e h hv hz hf) rd wr sp).mono fun _ r => ⟨looped_of e h hv hf r.1, r.2⟩
 end huffgo
 

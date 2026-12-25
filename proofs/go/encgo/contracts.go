@@ -45,12 +45,12 @@ func left(seq int, buf []byte, w bitState) int { return 0 }
 //lean:def b.data.toList.take a.data.size = a.data.toList
 func start(a, b []byte) bool { return true }
 
-// encodeSeqsChunk stands for zstd's, which calls the assembly.
+// encodeSeqsChunk stands for zstd's, which calls the assembly. Bridge/Trusted.lean proves the contract.
 //
 //lean:trusted
 //lean:requires 0 <= stop+1 && stop < seqIdx && seqIdx < len(seqs) && len(seqs) < 1<<40
-//lean:requires 0 <= w.pos && w.pos+12*(seqIdx-stop)+16 <= len(buf) && len(buf) < 1<<61 && w.nb <= 37 && few(w)
-//lean:requires len(ofTT) == 256 && len(mlTT) == 256 && len(llTT) == 256
+//lean:requires 0 <= w.pos && w.pos+12*(seqIdx-stop)+16 <= len(buf) && len(buf) < 1<<46 && w.nb <= 37 && few(w)
+//lean:requires len(ofTT) == 256 && len(mlTT) == 256 && len(llTT) == 256 && len(ofTab) <= 512 && len(mlTab) <= 512 && len(llTab) <= 512
 //lean:requires fits(seqs, stop, seqIdx, ofTT, mlTT, llTT, ofTab, mlTab, llTab, ofState, mlState, llState)
 //lean:ensures len(buf) == len(old(buf)) && 0 <= w2.pos
 //lean:ensures wrote(seqs, stop, seqIdx, ofTT, mlTT, llTT, ofTab, mlTab, llTab, ofState, mlState, llState, old(buf), w, ofState2, mlState2, llState2, buf, w2)

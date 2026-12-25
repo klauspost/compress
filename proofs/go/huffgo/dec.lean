@@ -8,6 +8,7 @@ open Zstd.Huff
 
 attribute [local irreducible] going within full same started bad left looped decodes nothing eq eqr peeked advanced inside valid done'
 
+set_option maxRecDepth 8000 in
 set_option maxHeartbeats 0 in
 theorem Decoder.Decompress1X.correct : Decoder.Decompress1X.spec := by
   intro d room src
@@ -32,6 +33,9 @@ theorem Decoder.Decompress1X.correct : Decoder.Decompress1X.spec := by
     | exact .inl (by with_reducible apply_assumption; with_reducible assumption)
     | skip
   all_goals first
+    | with_reducible exact short_in (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
+    | with_reducible exact (out_size (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).1
+    | with_reducible exact (out_size (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).2
     | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).1
     | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.1
     | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.2

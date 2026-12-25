@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Checks that the Go code around some of the assembly keeps the promises that the proofs of the assembly assume. See README.md.
 
-  check.py              everything but the proofs of the assembly itself: proofs/check/check.py checks those, and then runs this
+  check.py              everything but the proofs of the assembly itself: proofs/check/check.py checks those, and runs this too
+  check.py STAGE        only that stage: fetch, model, proofs or report
   check.py --mistakes   then plants mistakes in the Go code around the call: Lean must reject each
   check.py --all-mistakes   also those in readNCount: about half an hour each
 
 GO2LEAN=dir uses that checkout of go2lean instead of the pinned commit. LEAN_NUM_THREADS and GOMAXPROCS limit the threads."""
-import os,re,shutil,subprocess,sys,time
-sys.dont_write_bytecode=True
+import os,re,shutil,subprocess,sys
+sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
 PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='91b6beb7e0a08d803fa3bfe5c612992c235063c8'
@@ -15,13 +16,15 @@ STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
 TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]+['Scratch.fseWeights'],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
 PACKAGES=list(TRUSTED)
+# The ones that stand for the assembly, which Bridge/Trusted.lean proves from the theorems about it.
+ASM=[f'{p}.{t}' for p in PACKAGES for t in TRUSTED[p] if t not in ('load32','load64','Decoder.decompress4X8bit','Scratch.fseWeights')]
 def of(p,*xs): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if any(x in t for x in xs)]
-AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes','decodeSync_amd64','decodeSync_arm64')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
+AXIOMS={**{a+'.contract':STD for a in ASM},**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes','decodeSync_amd64','decodeSync_arm64')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','load','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','load','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
  'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
  'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightFacts')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightFacts','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
  ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
@@ -29,7 +32,7 @@ def must(what,*a,**k):
     r=run(*a,**k)
     if r.returncode: die(what+':',(r.stdout+r.stderr)[-4000:])
     return r.stdout+r.stderr
-def go2lean():
+def fetch():
     os.makedirs('.lake',exist_ok=True); L='.lake/go2lean'
     if d:=os.environ.get('GO2LEAN'):
         if os.path.islink(L): os.unlink(L)
@@ -42,7 +45,7 @@ def go2lean():
         if os.path.islink(L) or not os.path.isdir(L+'/.git') or g('rev-parse','HEAD')!=COMMIT or g('status','--porcelain','-uno'):
             if os.path.islink(L): os.unlink(L)
             shutil.rmtree(L,ignore_errors=True); os.makedirs(L); g('init','-q'); g('fetch','-q','--depth=1',REPO,COMMIT); g('-c','advice.detachedHead=false','checkout','-q','FETCH_HEAD')
-        print('go2lean:',COMMIT[:12])
+        print('fetched: go2lean at',COMMIT[:12])
     must('go2lean','go','build','-o',os.path.join(HERE,'.lake/go2lean.bin'),'./cmd/go2lean',cwd=L,env=dict(os.environ,GOTOOLCHAIN='auto'))
 def generate(*dirs):
     # gen adds proofs that it guesses for the functions that are proved elsewhere: put the files back, and do without the one that has only those.
@@ -54,24 +57,38 @@ def generate(*dirs):
             if os.path.exists(q): os.unlink(q)
 def build(*m): return run('lake','build',*(m or ['Verify']))
 
-if not os.path.exists(PROOFS+'/Zstd/Fse/Code.lean') or not os.path.isdir(PROOFS+'/.lake/verified-garbage'): die('run proofs/check/check.py once: it makes the listings and fetches the models')
-go2lean()
-print(must('annotate.py',sys.executable,'-I','annotate.py','-v').strip())
-generate(*PACKAGES); t=time.time(); r=build()
-if r.returncode: die('Lean:',(r.stdout+r.stderr)[-6000:])
-print(f'proofs: Lean accepts all of them ({time.time()-t:.0f} s)')
-for m in MODULES:
-    s=open(m.replace('.','/')+'.lean').read()
-    if x:=re.search(r'\b(sorry|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
-        if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
-out=must('All.lean','lake','env','lean','All.lean')
-got={n:[a.strip() for a in x.split(',')] for n,x in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",out)}
-if {n:sorted(x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
-print('axioms: the three standard ones, and the contracts of',', '.join(t for x in TRUSTED.values() for t in x))
-for m in MODULES: must('leanchecker '+m,'lake','env','leanchecker',m)
-print(f'leanchecker: accepts all {len(MODULES)} modules')
+def model():
+    must('annotate.py',sys.executable,'-I','annotate.py'); generate(*PACKAGES)
+    print('model: up to date with the Go code')
+def proofs():
+    r=build(); out=r.stdout+r.stderr
+    if r.returncode:
+        # A signal, as when memory runs out, leaves no error to print.
+        print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
+        die(f'lake build, exit status {r.returncode}. If the Go code has changed, the proofs about what changed need repair')
+    for m in MODULES:
+        s=open(m.replace('.','/')+'.lean').read()
+        if x:=re.search(r'\b(sorry|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
+            if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
+    out=must('All.lean','lake','env','lean','All.lean')
+    got={n:[a.strip() for a in x.split(',')] for n,x in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",out)}
+    if {n:sorted(x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
+    for m in MODULES: must('leanchecker '+m,'lake','env','leanchecker',m)
+    print(f'proofs: Lean accepts all {len(AXIOMS)} theorems about the Go code, and leanchecker all {len(MODULES)} modules')
+def report():
+    for n,x in AXIOMS.items():
+        if not n.endswith('.correct'): continue
+        ts=[a[:-len('.trusted')] for a in x if a.endswith('.trusted')]
+        names=lambda w,asm:w.join(t.rsplit('.',1)[1] for t in ts if (t in ASM)==asm)
+        ifs=[f'a call of {names(" or ",True)} is a run of its machine code']*bool(names('',True))+[f'the contract of {names(" and ",False)} holds']*bool(names('',False))
+        print('Go code: '+n.split('.',1)[1][:-len('.correct')]+', if '*bool(ifs)+' and '.join(ifs))
+STAGES=dict(fetch=fetch,model=model,proofs=proofs,report=report)
 
-# name: (file, the Go code, what is there instead, the module that must fail, what Lean must say is open there)
+if not os.path.exists(PROOFS+'/Zstd/Fse/Code.lean') and 'fetch' not in sys.argv or not os.path.isdir(PROOFS+'/.lake/verified-garbage'): die('run proofs/check/check.py once: it makes the listings and fetches the models')
+if sys.argv[1:] and sys.argv[1] in STAGES: STAGES[sys.argv[1]](); sys.exit()
+for f in STAGES.values(): f()
+
+# name: (file, the Go code or a contract, what is there instead, the module that must fail, what Lean must say is open there)
 MISTAKES={
  'buildDtable does not check the number of symbols':('zstdgo/fse.go','	if int(s.symbolLen) > len(ext) {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n	if err := s.fill','	if err := s.fill','zstdgo.join',r'symbolLen\.toNat ≤ 53$'),
  'another log for the assembly than the one that was checked':('zstdgo/fse.go','	if err := s.fillDtable(ext)','	s.actualTableLog = 9\n	if err := s.fillDtable(ext)','zstdgo.join',r'^valid .*actualTableLog := 9'),
@@ -147,6 +164,13 @@ MISTAKES={
  'buildCTable puts all states of a symbol in one place':('encgo/ctable.go','			cumul[v]++\n','','encgo.ctable',r'^placed '),
  'buildCTable is one off for a symbol with one cell':('encgo/ctable.go','deltaFindState = total - 1','deltaFindState = total','encgo.ctable',r'^entries '),
  'buildCTable takes the log of v and not of v-1':('encgo/ctable.go','highBit(uint32(v-1))','highBit(uint32(v))','encgo.ctable',r'^entries '),
+ 'the contract of buildDtable_asm asks for any description':('zstdgo/contracts.go','full(*ext) && asmOk(*s, *ext)\n//lean:ensures s != nil && result == nil','full(*ext) && full(*ext)\n//lean:ensures s != nil && result == nil','Bridge.Trusted',r'asmOk|\.Ok'),
+ 'the contract of the loop for 4 bits allows codes of 5':('huffgo/contracts.go','d.actualTableLog <= 4 && full(','d.actualTableLog <= 5 && full(','Bridge.Trusted',r'≤ .*Z\.n14\.log|≤ .*4'),
+ 'the contract of the loop for four streams allows codes of 12 bits':('huffgo/contracts.go','d.actualTableLog <= 11 && asked4(','d.actualTableLog <= 12 && asked4(','Bridge.Trusted',r'≤ .*Z\.n5\.log|≤ .*11'),
+ 'the contract of decode does not ask for few bits':('decgo/contracts.go','len(s.br.in) < 1<<45 && (lte56bits ==> few(*s))','len(s.br.in) < 1<<45 && (lte56bits ==> good(*s))','Bridge.Trusted',r'^few '),
+ 'the contract of executeSimple asks for 31 bytes behind the literals':('decgo/contracts.go','!useSafe ==> len(literals)+32 <=','!useSafe ==> len(literals)+31 <=','Bridge.Trusted',r'\+ 32 ≤'),
+ 'the contract of decodeSync asks for 31 bytes behind the literals':('decgo/contracts.go','(!useSafe ==> len(s.literals)+32 <=','(!useSafe ==> len(s.literals)+31 <=','Bridge.Trusted',r'\+ 32 ≤'),
+ 'the contract of encodeSeqs asks for one byte too few':('encgo/contracts.go','12*(seqIdx-stop)+16 <= len(buf)','12*(seqIdx-stop)+15 <= len(buf)','Bridge.Trusted',r'\+ 16 ≤'),
 }
 SLOW={
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
@@ -156,20 +180,19 @@ SLOW={
 }
 if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
     bad=0; open('.lake/mistake.log','w').close()
-    try:
-        for n,(f,a,b,m,w) in {**MISTAKES,**(SLOW if '--all-mistakes' in sys.argv else {})}.items():
-            p=f; d=os.path.dirname(f); s=open(p).read()
-            if s.count(a)!=1: die('no place for the mistake:',n)
-            open(p,'w').write(s.replace(a,b))
-            try:
-                generate(d); r=build(m); o=r.stdout+r.stderr
-                goals=re.findall(r'^⊢ (.*(?:\n[ ]+.*)*)',o,re.M)  # a goal can go on, indented, on the next lines
-                goals+=re.findall(r'^a possible counterexample may satisfy the constraints\n((?:[ ]+.*\n|where\n)*)',o,re.M)  # what omega leaves
-                ok=r.returncode and any(re.search(w,re.sub(r'\s+',' ',g).strip()) for g in goals) and re.search(r'error: '+re.escape(m.replace('.','/'))+r'\.lean',o) and not re.search(r'error: \S*(_gen|_proofs|lemmas)\.lean',o)
-                print('mistake','caught:' if ok else 'MISSED:',n,'\n   open:','; '.join(sorted({re.sub(r'\s+',' ',g)[:110] for g in goals})[:3])); bad+=not ok
-                if not ok: print(o[-1500:])
-                open('.lake/mistake.log','a').write(f'== {n}\n{o}\n')
-            finally: open(p,'w').write(s)
-    finally: generate(*PACKAGES)
+    for n,(f,a,b,m,w) in {**MISTAKES,**(SLOW if '--all-mistakes' in sys.argv else {})}.items():
+        p=f; d=os.path.dirname(f); s=open(p).read()
+        if s.count(a)!=1: die('no place for the mistake:',n)
+        open(p,'w').write(s.replace(a,b))
+        try:
+            generate(d); r=build(m); o=r.stdout+r.stderr
+            goals=re.findall(r'^⊢ (.*(?:\n[ ]+.*)*)',o,re.M)  # a goal can go on, indented, on the next lines
+            goals+=re.findall(r'is expected to have type\n((?:  .*\n)+)',o)  # what a step of a contract's proof needs
+            goals+=re.findall(r'^a possible counterexample may satisfy the constraints\n((?:[ ]+.*\n|where\n)*)',o,re.M)  # what omega leaves
+            ok=r.returncode and any(re.search(w,re.sub(r'\s+',' ',g).strip()) for g in goals) and re.search(r'error: '+re.escape(m.replace('.','/'))+r'\.lean',o) and not re.search(r'error: \S*(_gen|_proofs|lemmas)\.lean',o)
+            print('mistake','caught:' if ok else 'MISSED:',n,'\n   open:','; '.join(sorted({re.sub(r'\s+',' ',g)[:110] for g in goals})[:3])); bad+=not ok
+            if not ok: print(o[-1500:])
+            open('.lake/mistake.log','a').write(f'== {n}\n{o}\n')
+        finally: open(p,'w').write(s); generate(d)
     if bad: die(bad,'mistakes were not caught')
 print('ok')

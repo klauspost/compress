@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
 """Checks that the assembly that zstd uses is what the proofs in this directory are about, and that the proofs hold.
 
-  0. Fetches Verified Garbage's instruction models, at the commit VG, into .lake/verified-garbage.
-  1. Writes the listings, the files Code.lean, from the assembly. Git does not keep them.
+  0. Fetches Verified Garbage's instruction models, at the commit VG, and go2lean, at the commit that go/check.py names.
+  1. Writes the listings, the files Code.lean, from the assembly, and has go2lean write a model in Lean of the Go code
+     around it. Git keeps neither.
   2. The proofs cover every assembly function that zstd uses, for any system or build tag, but for those in OTHERS.
-  3. Lean accepts every proof, from Lean's three standard axioms alone, and so does leanchecker, which gives each one to
-     Lean's kernel again.
+  3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
+     Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts.
   4. The proved listings are, instruction by instruction, the machine code that Go links.
-  5. The proofs in go/ hold for the Go code around buildDtable_asm, huff0's loops and the sequence functions, as it is now: see go/check.py.
+go/check.py does the parts for the Go code.
 
 Needs git, lake, go, and GNU binutils for x86-64 and for aarch64-linux-gnu. Adapted from pierrec/lz4's proofs/check."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
-sys.dont_write_bytecode=True
+sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(os.path.dirname(D)); sys.path.insert(0,D)
 import gen,match
 MODULE='github.com/klauspost/compress/'
 def die(*a): print('FAIL:',*a); sys.exit(1)
+def go(stage):
+    if subprocess.run([sys.executable,'go/check.py',stage]).returncode: sys.exit(1)
 
 # Git names a commit by a hash of its files, so this fixes what the models say.
 VG='5dc5451069df4f38adb965d7b678796b816e373a'
@@ -31,15 +34,17 @@ if not have():
         git('fetch','-q','--depth=1','--filter=blob:none','origin',VG); git('-c','advice.detachedHead=false','checkout','-q',VG)
     except subprocess.CalledProcessError as e: die('cannot fetch Verified Garbage:',e.stderr.strip())
     if not have(): die('.lake/verified-garbage is not Verified Garbage at',VG)
-print('models: Verified Garbage at',VG[:12])
+print('fetched: verified-garbage at',VG[:12])
+go('fetch')
 
 for n in gen.FUNCS:
     out=f'Zstd/{n}/Code.lean'
     r=subprocess.run([sys.executable,'-I','check/gen.py',n],capture_output=True,text=True)
     if r.returncode: die('gen.py does not know something in',gen.FUNCS[n]['file'][3:]+':',r.stderr.strip().split('\n')[-1])
     if os.path.exists(out) and r.stdout==open(out).read(): continue
-    os.makedirs(os.path.dirname(out),exist_ok=True); open(out,'w').write(r.stdout); print('wrote',out)
+    os.makedirs(os.path.dirname(out),exist_ok=True); open(out,'w').write(r.stdout); print('wrote',out,'from',gen.FUNCS[n]['file'][3:]+'_*.s')
 print('listings: up to date with the assembly')
+go('model')
 
 # Each proved function: the architecture, the package, the name, and the size of its frame.
 FUNCS=[(a,os.path.dirname(F['file'][3:]),n,F['frame']) for F in gen.FUNCS.values() for a,n in gen.fns(F)]
@@ -70,7 +75,7 @@ for n in sorted(found.keys()|listed.keys()):
     if n not in listed or have-want: die('assembly with no proof:',n,*sorted(have-want),'- prove it, or list it in OTHERS in check/check.py')
     if n not in found or want-have: die('check/check.py lists assembly that is not there:',n,*sorted(want-have))
     if len(found[n])!=len(have): die(n,'has a function twice:',*found[n])
-print('functions:',sum(map(len,PROVED.values())),'proved, and',sum(map(len,OTHERS.values())),'without a proof:',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
+print('functions: all assembly that zstd uses is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
 THEOREMS=[f'Zstd.{a}.{F["theorem"]}' for F in gen.FUNCS.values() for a in('AMD64','ARM64')]
 for p,_,fs in os.walk('Zstd'):
@@ -91,6 +96,7 @@ with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) 
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
 print(f'proofs: Lean accepts all {len(THEOREMS)} theorems, and leanchecker all {len(mods)} modules')
+go('proofs')
 
 with tempfile.TemporaryDirectory() as T:
     L={}
@@ -110,5 +116,5 @@ with tempfile.TemporaryDirectory() as T:
             try: l,n=match.match(A,L[arch,f'{os.path.basename(pkg)}.{fn}'],code,frame,syms)
             except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
             print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
-sys.stdout.flush()
-if subprocess.run([sys.executable,'go/check.py']).returncode: die('the proofs about the Go code: see above')
+go('report')
+print('ok')

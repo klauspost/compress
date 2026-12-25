@@ -49,10 +49,10 @@ func known(t tableIndex, n uint16) bool { return true }
 //lean:def ext.data.size = 53
 func full(ext symbolExt) bool { return true }
 
-// fillDtable stands for zstd's, which calls buildDtable_asm.
+// fillDtable stands for zstd's, which calls buildDtable_asm. Bridge/Trusted.lean proves the contract.
 //
-//lean:trusted Zstd.AMD64.buildDtable_go and Zstd.ARM64.buildDtable_go prove it of the assembly
-//lean:requires s != nil && ext != nil && asmOk(*s, *ext)
+//lean:trusted
+//lean:requires s != nil && ext != nil && len(s.dt) == 512 && len(s.norm) == 256 && full(*ext) && asmOk(*s, *ext)
 //lean:ensures s != nil && result == nil && asmBuilt(*old(s), *s, *ext)
 func (s *fseDecoder) fillDtable(ext *symbolExt) error {
 	s.dt[0] = ext[0]

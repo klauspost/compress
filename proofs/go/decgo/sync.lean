@@ -6,7 +6,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 namespace decgo
 local macro "a!" : term => `((by with_reducible assumption))
-attribute [local irreducible] room spare good few syncs written rejected same
+attribute [local irreducible] room spare good few syncs written rejected same start
 set_option maxRecDepth 8000 in
 theorem sequenceDecs.canUseDictAsHist.correct : sequenceDecs.canUseDictAsHist.spec := by
   intro s hist bound
@@ -91,6 +91,8 @@ theorem sequenceDecs.decodeSyncSimple.correct : sequenceDecs.decodeSyncSimple.sp
     all_goals try have B := before_of (by assumption)
     all_goals try have R := roomy f a! a! (zero_of a! a!) C
     all_goals first
+      | with_reducible exact Int.le_refl _
+      | with_reducible exact B.short a! a!
       | exact win_ok f.window B
       | (have := R.1; have := lits32.2; omega)
       | (have := R.2.1; omega)

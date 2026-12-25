@@ -33,11 +33,11 @@ func done(s, t sequenceDecs, seqs []seqVals) bool { return true }
 //lean:def (⟨(s.br.getD default).«in».data.toList.map (·.toNat), (s.br.getD default).value.toNat, (s.br.getD default).cursor.toBitVec.toNat, (s.br.getD default).bitsRead.toNat, fun | .ll => (s.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (s.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (s.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (s.litLengths.fse.getD default).actualTableLog.toNat | .ml => (s.matchLengths.fse.getD default).actualTableLog.toNat | .off => (s.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (s.litLengths.fse.getD default).maxBits.toNat | .ml => (s.matchLengths.fse.getD default).maxBits.toNat | .off => (s.offsets.fse.getD default).maxBits.toNat, fun | .ll => s.litLengths.state.state.toNat | .ml => s.matchLengths.state.state.toNat | .off => s.offsets.state.state.toNat, ⟨(s.prevOffset.data[0]!).toBitVec.toNat, (s.prevOffset.data[1]!).toBitVec.toNat, (s.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In).Refused seqs.data.size s.literals.data.size (min s.windowSize.toInt.toNat 131072)
 func refused(s sequenceDecs, seqs []seqVals) bool { return true }
 
-// decodeAsm stands for the call of the assembly.
+// decodeAsm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
 //lean:trusted
 //lean:requires s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s) && s.seqSize == 0
-//lean:requires 1 <= len(seqs) && len(seqs) < 1<<40 && len(s.literals) < 1<<40 && (lte56bits ==> few(*s))
+//lean:requires 1 <= len(seqs) && len(seqs) < 1<<40 && len(s.literals) < 1<<40 && len(s.br.in) < 1<<45 && (lte56bits ==> few(*s))
 //lean:ensures s != nil && s.br != nil && len(seqs) == len(old(seqs)) && gives(*old(s), *s, seqs, errCode, iteration, litRemain)
 func (s *sequenceDecs) decodeAsm(seqs []seqVals, lte56bits bool) (errCode, iteration, litRemain int) {
 	seqs[0] = seqVals{}
@@ -100,12 +100,12 @@ func extend(b []byte, n, c int) []byte {
 	return r
 }
 
-// executeSimpleAsm stands for the call of the assembly.
+// executeSimpleAsm stands for the call of the assembly. Bridge/Trusted.lean proves the contract.
 //
 //lean:trusted
 //lean:requires able(seqs, literals) && 0 <= t && t <= len(out) && 0 <= windowSize && inside(seqs, t, out) && len(literals) <= litCap && len(out) <= outCap
 //lean:requires !useSafe ==> len(literals)+32 <= litCap && slack(seqs, t, outCap)
-//lean:requires len(seqs) < 1<<40
+//lean:requires len(seqs) < 1<<40 && len(hist) < 1<<45 && litCap < 1<<45 && outCap < 1<<47
 //lean:ensures len(out) == len(old(out))
 //lean:ensures ok ==> 0 <= outPosition && 0 <= litPosition && runs(seqs, old(out), hist, literals, out, t, windowSize, outPosition, litPosition)
 //lean:ensures !ok ==> fails(seqs, old(out), hist, literals, t, windowSize) && 0 <= seqIndex && seqIndex < len(seqs)
@@ -147,12 +147,13 @@ func written(s sequenceDecs, hist []byte, t sequenceDecs) bool { return true }
 //lean:def (⟨if s.dict.data.size = 0 then (hist.data.toList.map (·.toNat)) else (s.dict.data.toList.map (·.toNat)), (s.out.data.toList.map (·.toNat)), (s.literals.data.toList.map (·.toNat)), s.nSeqs.toInt.toNat, s.windowSize.toInt.toNat + s.dict.data.size⟩ : Zstd.Sync.Block).Refused (⟨(s.br.getD default).«in».data.toList.map (·.toNat), (s.br.getD default).value.toNat, (s.br.getD default).cursor.toBitVec.toNat, (s.br.getD default).bitsRead.toNat, fun | .ll => (s.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (s.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (s.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (s.litLengths.fse.getD default).actualTableLog.toNat | .ml => (s.matchLengths.fse.getD default).actualTableLog.toNat | .off => (s.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (s.litLengths.fse.getD default).maxBits.toNat | .ml => (s.matchLengths.fse.getD default).maxBits.toNat | .off => (s.offsets.fse.getD default).maxBits.toNat, fun | .ll => s.litLengths.state.state.toNat | .ml => s.matchLengths.state.state.toNat | .off => s.offsets.state.state.toNat, ⟨(s.prevOffset.data[0]!).toBitVec.toNat, (s.prevOffset.data[1]!).toBitVec.toNat, (s.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In) (if s.maxSyncLen = 0 then (if s.limitToCap then min (min s.windowSize.toInt.toNat 131072) s.outputLimit.toInt.toNat else min s.windowSize.toInt.toNat 131072) else min (if s.limitToCap then min (min s.windowSize.toInt.toNat 131072) s.outputLimit.toInt.toNat else min s.windowSize.toInt.toNat 131072) (min s.maxSyncLen.toNat (s.outCap.toInt - s.out.data.size).toNat))
 func rejected(s sequenceDecs, hist []byte) bool { return true }
 
-// decodeSyncAsm stands for the call of the assembly. out is the output with all of its room. Its first bytes are those of s.out, in zstd and behind the call.
+// decodeSyncAsm stands for the call of the assembly. out is the output with all of its room, and begins with s.out. Bridge/Trusted.lean proves the contract.
 //
 //lean:trusted
 //lean:requires s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s) && s.seqSize == 0
 //lean:requires 1 <= s.nSeqs && s.nSeqs < 1<<40 && len(s.literals) < 1<<40 && 0 <= windowSize && (lte56bits ==> few(*s))
-//lean:requires len(s.out) <= len(out) && len(out) <= s.outCap && (!useSafe ==> len(s.literals)+32 <= s.litCap)
+//lean:requires len(hist) < 1<<45 && len(s.br.in) < 1<<45 && s.litCap < 1<<45 && s.outCap < 1<<45 && start(s.out, out)
+//lean:requires len(s.out) <= len(out) && len(out) <= s.outCap && len(s.literals) <= s.litCap && (!useSafe ==> len(s.literals)+32 <= s.litCap)
 //lean:ensures s != nil && s.br != nil && len(out) == len(old(out)) && syncs(*old(s), *s, hist, out, windowSize, useSafe, errCode, outPosition, litPosition, litRemain)
 func (s *sequenceDecs) decodeSyncAsm(hist, out []byte, windowSize int, useSafe, lte56bits bool) (errCode, outPosition, litPosition, litRemain, ll, ml, mo int) {
 	s.seqSize = 1

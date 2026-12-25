@@ -18,15 +18,15 @@ theorem mb_int {s : sequenceDecs} (h : 0 ≤ s.windowSize.toInt) : (min s.window
   rw [min_int, show Int64.toInt 131072 = 131072 from rfl]; omega
 /-- What the numbers have to be, for nothing to overflow. -/
 structure Fit (s : sequenceDecs) : Prop where
-  out : (s.out.data.size : Int) ≤ s.outCap.toInt ∧ s.outCap.toInt < 2305843009213693952
-  lit : (s.literals.data.size : Int) ≤ s.litCap.toInt ∧ s.litCap.toInt < 2305843009213693952
+  out : (s.out.data.size : Int) ≤ s.outCap.toInt ∧ s.outCap.toInt < 35184372088832
+  lit : (s.literals.data.size : Int) ≤ s.litCap.toInt ∧ s.litCap.toInt < 35184372088832
   limit : 0 ≤ s.outputLimit.toInt ∧ s.outputLimit.toInt < 2305843009213693952
   window : 0 ≤ s.windowSize.toInt
   sync : (s.maxSyncLen.toNat : Int) < 9223372036854775808
 variable {s : sequenceDecs} {r : Int64}
 theorem some_sync {x : UInt64} (h : ¬ x = 0) : 0 < x := by
   rw [UInt64.lt_iff_toNat_lt]; exact Nat.pos_of_ne_zero fun e => h (UInt64.toNat_inj.1 e)
-theorem room_min (h1 : (s.out.data.size : Int) ≤ s.outCap.toInt) (h2 : s.outCap.toInt < 2305843009213693952) (h3 : 0 ≤ s.outputLimit.toInt) (h4 : s.outputLimit.toInt < 2305843009213693952)
+theorem room_min (h1 : (s.out.data.size : Int) ≤ s.outCap.toInt) (h2 : s.outCap.toInt < 35184372088832) (h3 : 0 ≤ s.outputLimit.toInt) (h4 : s.outputLimit.toInt < 2305843009213693952)
     (h : s.limitToCap = true) : room s (min s.outCap (s.out.len + s.outputLimit)) := by
   have := len_int s.out
   unfold room; rw [ite_eq_left h, min_int, add_ok (by omega), this]
@@ -113,6 +113,10 @@ theorem win_ok (f : 0 ≤ s.windowSize.toInt) (h : Before s hist h1 win) : 0 ≤
   cases h with
   | hist => exact f
   | dict a b => have := len_int s.dict; rw [Int64.toInt_add, Int.bmod_eq_of_le] <;> omega
+theorem Before.short (h : Before s hist h1 win) (a : (hist.data.size : Int) < 35184372088832) (b : (s.dict.data.size : Int) < 35184372088832) : (h1.data.size : Int) < 35184372088832 := by
+  cases h with
+  | hist => exact a
+  | dict => exact b
 theorem block_gives (h : syncs { s with seqSize := 0 } t h1 o win u ret pos lpos lr) (f : 0 ≤ s.windowSize.toInt) (b : Before s hist h1 win) :
     (blk s hist).Gives (inp s) o.data.size (if u = true then 0 else 32) (outs t o ret pos lpos lr) := by
   have dl := len_int s.dict; have z := lits32.2

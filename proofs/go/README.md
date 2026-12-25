@@ -24,7 +24,7 @@ them. After that, only a change to what is proved here takes long.
 description, and leaves the decoding table that RFC 8878, 4.1.1, defines. This is for input of
 any length.
 
-**Huffman decoding.** Given a valid table, and input and an output buffer below 2^48 bytes:
+**Huffman decoding.** Given a valid table, and input and an output buffer below 2^45 bytes:
 
 - If huff0's `Decompress1X` returns no error, the output fits in the buffer and is what the
   stream decodes to, with no bits left over and none missing.
@@ -39,7 +39,8 @@ unused, and all entries that begin with the same code are equal, which `Decompre
 for any input below 2^48 bytes. Which weights the input stands for is not proved, see below.
 
 **Sequences.** Given the tables, states, bit reader and repeated offsets that `initialize` sets up,
-fewer than 2^40 sequences and bytes of literals, and a window that is not negative:
+fewer than 2^40 sequences and bytes of literals, a window that is not negative, and buffers below 2^45
+bytes (the stream, the history or dictionary, and the capacities of the literals and the output):
 
 - If zstd's `decode` returns no error, the sequences and the new repeated offsets are the ones that
   the format says, all bits are used, and the block is not above the maximum size. If it returns an
@@ -63,7 +64,7 @@ RFC, or for offsets its text, give it:
 - those of one symbol (`RLE_Mode`), where zstd returns an error for a symbol that is no code
 
 **Writing sequences.** Given tables that have a code for each sequence, fewer than 2^40 sequences and
-an output below 2^50 bytes, the loop in `encode` writes all sequences, from the last to the first,
+an output below 2^45 bytes, the loop in `encode` writes all sequences, from the last to the first,
 with the bits that the format gives each. What was in the output stays there. That decoding these bits
 gives the sequences back is proved in `proofs/Zstd/Enc/Inverse.lean`.
 
@@ -75,7 +76,7 @@ involved. Such tables are what the loop in `encode` needs, for codes with a prob
 extra bits, and a first state that is in the table: `fits_of` in `Bridge/FitFacts.lean`.
 
 None of these functions reads or writes outside its slices and arrays, and all of them end
-(`decompress4X8bit` aside). The results hold on amd64 and arm64. There are three steps, and
+(`decompress4X8bit` aside). The results hold on amd64 and arm64. There are four steps, and
 `All.lean` puts them together:
 
 | Step | Table building | Huffman decoding | Reading sequences | Writing sequences |
@@ -83,6 +84,7 @@ None of these functions reads or writes outside its slices and arrays, and all o
 | The Go code before the call does its part | `zstdgo/main.lean`; `tables.lean`, the other tables | `huffgo/main.lean` and `main4.lean`, the bit reader; `readtable.lean`, the table | `decgo/start.lean`, the reader and the states; `decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
 | That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` | `decode.lean`, `execute.lean`, `sync.lean` | the same |
 | The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` | `Bridge/Dec.lean`, `Exe.lean`, `Sync.lean` | `Bridge/Enc.lean` |
+| So the contract that the Go proofs use holds | `Bridge/Trusted.lean` | the same | the same | the same |
 
 The Go code is the library's own. `annotate.py` copies it from `zstd/` and `huff0/` each time,
 and adds contracts and loop invariants as comments.
@@ -91,18 +93,21 @@ and adds contracts and loop invariants as comments.
 ## What is trusted
 
 - go2lean's translation of Go into Lean, and Verified Garbage's models of the processors.
-- The calls of the assembly. The first two steps see only a contract for each. The third shows
-  that the assembly does what the contract says if Go passes it the right pointers and sizes,
-  and if the objects they point to do not overlap in memory. Nothing here proves those two
-  things. `At` in `Bridge/Call.lean`, `Huff1.lean`, `Dec.lean` and `Enc.lean`, `At4` in `Huff4.lean`, `AtX`
-  in `Exe.lean` and `AtS` in `Sync.lean` state them.
-- That `decodeAsm`, `executeSimpleAsm` and `decodeSyncAsm`, which choose the function for the processor, take the
-  one that their last arguments ask for. `encodeSeqsChunk` has no such argument.
+- That a Go call of an assembly function is a run of its machine code. go2lean sees only a contract for each of the
+  11 functions. `Bridge/Trusted.lean` proves each contract, `X.contract`, from the theorems about the assembly and one
+  assumption, `X.IsAsm`: that the call begins with Go's values in memory, at the pointers and sizes that the
+  `At…` and `Holds…` in the files of `Bridge/` say, in objects that do not overlap, and that it returns what the
+  code leaves there. The words of a contract need no such trust: a wrong one would have no proof.
+- Nothing here proves an `IsAsm`. So it is trusted, and not proved, that the Go code that fills in the context
+  passes the right pointers, that what they point to does not overlap, and that `decodeAsm`, `executeSimpleAsm`
+  and `decodeSyncAsm`, which choose the function for the processor, take the one that their last arguments ask for.
+  Each speaks only of arguments that a real call can have: slices that are not empty where Go takes the
+  address of the first element, arrays of the length that Go's have, and sizes that fit in memory together.
 - That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
   index is inside the slice is proved.
 - That `fse.Decompress` returns, and writes nothing but the weights. Nothing is assumed of what it writes, and
   so nothing is proved of it.
-- The words of the contracts: `contracts.go` in `zstdgo/`, `huffgo/`, `decgo/` and `encgo/`;
+- The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `decgo/` and `encgo/`;
   `Spec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean`, `EncSpec.lean`,
   `StartSpec.lean` and `CodeSpec.lean` in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
   `Enc.lean` in `proofs/Zstd/Spec/`.
@@ -110,7 +115,7 @@ and adds contracts and loop invariants as comments.
 ## What is left out or changed
 
 go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS` and `ECUTS` in `annotate.py` list
-every change with its reason, and `check.py` prints the reasons.
+every change with its reason, and `./annotate.py -v` prints the reasons.
 
 In `readNCount`, the last line, `s.buildDtable(&symbolExtX[t])`, is taken out. `readAndBuild` in
 `contracts.go` makes the call instead, for any table of 53 entries, which it has as a
@@ -186,7 +191,7 @@ In `buildCTable`:
 CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or its contracts:
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
 `Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple`, thirteen in `decodeSyncSimple`, seven in the
-loop of `encode`, seven in `buildCTable`, five in the predefined tables and those of one symbol, six in
+loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, six in
 `ReadTable`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 `--all-mistakes` adds four in `readNCount`, which take much longer.
