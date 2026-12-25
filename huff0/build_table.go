@@ -21,6 +21,7 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	if s == nil {
 		return errors.New("huff0: BuildCTable on nil Scratch")
 	}
+	s.canRestore = false
 	if count == nil {
 		return errors.New("huff0: nil count passed to BuildCTable")
 	}
@@ -29,25 +30,20 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	if err != nil {
 		return err
 	}
-	s.count = *count
 	var total, nonZero uint64
-	var maxCount uint32
 	var symLen uint16
-	for i, v := range s.count {
+	for i, v := range count {
 		if v == 0 {
 			continue
 		}
 		total += uint64(v)
-		if v > maxCount {
-			maxCount = v
-		}
 		symLen = uint16(i) + 1
 		nonZero++
 	}
 	if total == 0 {
 		return errors.New("huff0: empty histogram")
 	}
-	if symLen < 2 || uint64(maxCount) == total {
+	if nonZero < 2 {
 		return ErrUseRLE
 	}
 	// huff0's internal rank table assumes total ≤ BlockSizeMax (it uses
@@ -63,26 +59,23 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 		}
 		round := (uint64(1) << shift) - 1
 		var newTotal uint64
-		var newMax uint32
-		for i, v := range s.count {
+		for i, v := range count {
 			if v == 0 {
+				s.count[i] = 0
 				continue
 			}
 			scaled := uint32((uint64(v) + round) >> shift)
 			s.count[i] = scaled
 			newTotal += uint64(scaled)
-			if scaled > newMax {
-				newMax = scaled
-			}
 		}
 		total = newTotal
-		maxCount = newMax
-		if uint64(maxCount) == total {
-			return ErrUseRLE
-		}
+	} else {
+		s.count = *count
 	}
+	// Force the next Compress* to recount from real input even if buildCTable fails.
+	s.clearCount = true
+	s.maxCount = 0
 	s.symbolLen = symLen
-	s.maxCount = int(maxCount)
 	s.srcLen = int(total)
 	if err := s.buildCTable(); err != nil {
 		return err
@@ -93,9 +86,6 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	s.prevTable = s.prevTable[:len(s.cTable)]
 	copy(s.prevTable, s.cTable)
 	s.prevTableLog = s.actualTableLog
-	// Force the next Compress* to recount from real input.
-	s.clearCount = true
-	s.maxCount = 0
 	return nil
 }
 

@@ -487,3 +487,112 @@ func TestEstimateSizeLargeHistogram(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildCTableErrorPreservesScratch(t *testing.T) {
+	input := bytes.Repeat([]byte("abracadabra"), 10)
+	for _, tc := range []struct {
+		name     string
+		count    uint32
+		compress func([]byte, *Scratch) ([]byte, bool, error)
+		is4X     bool
+	}{
+		{"1X-large-rle", 1000, Compress1X, false},
+		{"4X-large-rle", 1000, Compress4X, true},
+		{"1X-small-rle", 5, Compress1X, false},
+		{"4X-small-rle", 5, Compress4X, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Scratch
+			var single [256]uint32
+			single[42] = tc.count
+			if err := s.BuildCTable(&single); !errors.Is(err, ErrUseRLE) {
+				t.Fatalf("BuildCTable: got %v, want ErrUseRLE", err)
+			}
+			out, _, err := tc.compress(input, &s)
+			if err != nil {
+				t.Fatalf("compress after ErrUseRLE: %v", err)
+			}
+			var bits [256]uint8
+			if !s.TableBits(&bits) {
+				t.Fatal("TableBits returned false")
+			}
+			if bits[42] != 0 {
+				t.Fatalf("stale symbol 42 leaked into table (nBits=%d)", bits[42])
+			}
+			dec, rem, err := ReadTable(out, nil)
+			if err != nil {
+				t.Fatalf("ReadTable: %v", err)
+			}
+			var got []byte
+			if tc.is4X {
+				got, err = dec.Decoder().Decompress4X(make([]byte, 0, len(input)), rem)
+			} else {
+				got, err = dec.Decoder().Decompress1X(make([]byte, 0, len(input)), rem)
+			}
+			if err != nil || !bytes.Equal(got, input) {
+				t.Fatalf("roundtrip failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildCTableClearsRestore(t *testing.T) {
+	inputA := bytes.Repeat([]byte("aaabbc"), 100)
+	inputB := bytes.Repeat([]byte("xxxyyz"), 100)
+	var histC [256]uint32
+	histC['p'] = 60
+	histC['q'] = 30
+	histC['r'] = 10
+
+	t.Run("after-success", func(t *testing.T) {
+		var s Scratch
+		if _, _, err := Compress1X(inputA, &s); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Compress1X(inputB, &s); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.BuildCTable(&histC); err != nil {
+			t.Fatal(err)
+		}
+		var want [256]uint8
+		if !s.TableBits(&want) {
+			t.Fatal("TableBits returned false")
+		}
+		if !s.RestorePrevTable() {
+			t.Fatal("RestorePrevTable returned false")
+		}
+		var got [256]uint8
+		s.TableBits(&got)
+		if got != want {
+			t.Fatalf("RestorePrevTable overwrote table from BuildCTable: got %v, want %v", got['p'], want['p'])
+		}
+	})
+
+	t.Run("after-error", func(t *testing.T) {
+		var s Scratch
+		if _, _, err := Compress1X(inputA, &s); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Compress1X(inputB, &s); err != nil {
+			t.Fatal(err)
+		}
+		var want [256]uint8
+		if !s.TableBits(&want) {
+			t.Fatal("TableBits returned false")
+		}
+		var single [256]uint32
+		single['z'] = 100
+		if err := s.BuildCTable(&single); !errors.Is(err, ErrUseRLE) {
+			t.Fatalf("BuildCTable: got %v, want ErrUseRLE", err)
+		}
+		if !s.RestorePrevTable() {
+			t.Fatal("RestorePrevTable returned false")
+		}
+		var got [256]uint8
+		s.TableBits(&got)
+		if got != want {
+			t.Fatalf("RestorePrevTable restored stale table after failed BuildCTable")
+		}
+	})
+}
