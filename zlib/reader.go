@@ -176,6 +176,12 @@ func (z *reader) Reset(r io.Reader, dict []byte) error {
 			z.decompressor = flate.NewReader(z.r)
 		}
 	} else {
+		if !haveDict {
+			// The stream does not refer to a dictionary, so ignore it
+			// as the fresh-reader path above does. Passing it on would
+			// let back-references decode into undeclared history.
+			dict = nil
+		}
 		z.decompressor.(flate.Resetter).Reset(z.r, dict)
 	}
 
