@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go and decgo/{decode,execute}.go: the Go code of zstd and huff0 that is proved,
-with contracts and loop invariants as comments.
+"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute}.go and encgo/encode.go: the Go code of zstd and huff0
+that is proved, with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
 longer has stops the script."""
@@ -36,6 +36,12 @@ class Package:
             if t.count('\n'+a+'\n')==1: t=t.replace('\n'+a+'\n','\n'+lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
         if x in p.contracts:
             i=t.index(x); t=t[:i]+('//\n' if i else '')+lean(p.contracts[x])+t[i:]
+        return t
+    def piece(p,a,b):
+        """The lines from a, with the comments of the loops, to the line before b."""
+        t=p.cut(p.find('^'+re.escape(a)+r'(?:.*\n)*?(?='+re.escape(b)+')',a).group(0))
+        for a,c in p.loops:
+            if t.count(a+'\n')==1: t=t.replace(a+'\n',lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
         return t
     def write(p,file,*parts):
         t=subprocess.run(['gofmt'],input=HEAD%(p.dir,p.name)+'\n'.join(parts),capture_output=True,text=True,check=True).stdout
@@ -297,3 +303,36 @@ D.write('decode.go','import (\n\t"fmt"\n\t"io"\n)\n','const (\n'+'\n'.join(map(D
  D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE))
 D.write('execute.go','import "fmt"\n','const (\n'+D.const('compressedBlockOverAlloc')+'\n)\n',D.fn(EXE))
 D.done()
+
+# The loop of encode that writes the sequences, for amd64 and arm64.
+TT,TA='ofTT, mlTT, llTT []symbolTransform, ofTab, mlTab, llTab []uint16','ofTT, mlTT, llTT, ofTab, mlTab, llTab'
+ECUTS=[
+('			buf = slices.Grow(buf[:w.pos], (seq+1)*seqMaxBytes+16)\n			buf = buf[:cap(buf)]\n','			buf = grow(buf[:w.pos], (seq+1)*seqMaxBytes+16)\n','go2lean has no capacity: grow has the least that Go guarantees, and puts the longer slice in new memory'),
+('		if seqEncAsmEnabled && !debugSequences {\n			w, ofState','		w, ofState','only the call of the assembly is left, without the loop in Go that the debug output needs'),
+('		} else {\n			w, ofState, mlState, llState = encodeSeqsGo(seqs, seq, stop, buf, w, '+TA+', ofState, mlState, llState)\n		}\n','','only the call of the assembly is left, without the loop in Go that the debug output needs'),
+]
+FIT=f'fits(seqs, -1, seq, {TA}, ofState, mlState, llState)'
+ELOOPS=[
+('	for seq >= 0 {',f'''invariant -1 <= seq && seq <= old(seq) && 0 <= w.pos && w.pos <= len(buf) && len(buf) < 1<<61 && w.nb <= 37 && few(w)
+invariant len(buf) < 1<<50 || seq < 0 || w.pos+12*(seq+1)+16 <= len(buf)
+invariant {FIT}
+invariant wrote(seqs, seq, old(seq), {TA}, old(ofState), old(mlState), old(llState), wrOut, old(w), ofState, mlState, llState, buf, w)
+decreases left(seq, buf, w)'''),
+]
+E=Package('encgo','zstd',['blockenc.go','bitwriter.go','fse_encoder.go','seqdec.go'],ECUTS,ELOOPS,{})
+E.write('encode.go','import "slices"\n',E.find('^const seqMaxBytes = .*$','seqMaxBytes').group(0)+'\n',*(E.decl(f'type {t} struct') for t in ('symbolTransform','seq','bitState')),
+'''// encodeSeqs is the loop of encode that writes the sequences, as a function of its own: its parameters are the variables that encode has there,
+// and wrOut is wr.out up to its capacity.
+//
+'''+lean(f'''requires -1 <= seq && seq < len(seqs) && len(seqs) < 1<<40
+requires 0 <= w.pos && w.pos <= len(wrOut) && len(wrOut) < 1<<50 && w.nb <= 37 && few(w)
+requires len(ofTT) == 256 && len(mlTT) == 256 && len(llTT) == 256
+requires {FIT}
+ensures 0 <= w2.pos && w2.pos <= len(out)
+ensures wrote(seqs, -1, seq, {TA}, ofState, mlState, llState, old(wrOut), w, ofState2, mlState2, llState2, out, w2)''')+
+f'''func encodeSeqs(seqs []seq, seq int, wrOut []byte, w bitState, {TT}, ofState, mlState, llState uint16) (out []byte, w2 bitState, ofState2, mlState2, llState2 uint16) {{
+	buf := slices.Clone(wrOut)
+'''+E.piece('	for seq >= 0 {\n		n := (len(buf)','	wr.bitContainer, wr.nBits, wr.out =')+'''	return buf, w, ofState, mlState, llState
+}
+''')
+E.done()

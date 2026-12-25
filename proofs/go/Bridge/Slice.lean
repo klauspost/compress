@@ -17,4 +17,16 @@ theorem sub_ok {a b : Int64} (h : -4611686018427387904 ≤ a.toInt ∧ a.toInt <
 theorem min_int (a b : Int64) : (min a b).toInt = min a.toInt b.toInt := by
   rw [show min a b = if a ≤ b then a else b from rfl]
   split <;> rename_i h <;> rw [Int64.le_iff_toInt_le] at h <;> omega
+theorem max_int (a b : Int64) : (max a b).toInt = max a.toInt b.toInt := by
+  rw [show max a b = if a ≤ b then b else a from rfl]
+  split <;> rename_i h <;> rw [Int64.le_iff_toInt_le] at h <;> omega
+/-- What `append` and `copy` leave begins with what was there. -/
+theorem start_of {b c e : Slice UInt8} (h : (b.data.size : Int) ≤ c.data.size) (hc : c.data.size = e.data.size) (g : ∀ k, k < e.data.size → c.data[k]! = if k < b.data.size then b.data[k]! else e.data[k]!) :
+    c.data.toList.take b.data.size = b.data.toList := by
+  refine List.ext_getElem? fun k => ?_
+  by_cases hk : k < b.data.size
+  · have := g k (by omega); rw [ite_eq_left hk] at this
+    rw [List.getElem?_take_of_lt hk]
+    simpa [hk, show k < c.data.size by omega] using this
+  · rw [List.getElem?_eq_none (by rw [List.length_take]; omega), List.getElem?_eq_none (by simpa using Nat.le_of_not_lt hk)]
 end Bridge

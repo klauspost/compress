@@ -47,7 +47,6 @@ theorem done (G : Fx W M cnt pos cap lim en ok) (a0 : W.arg 0 = W.base .k0) (a1 
     repeat (x1; try simp only [m0, a0, a1, b2, b3, hx, o, r0, r1, r2])
     exact .ret (fin _ rfl rfl)
 
-theorem step_lt (T : Table) (s c : Nat) (h : ∀ i, T.next i < 65536) : T.step s c < 65536 := h _
 theorem run_lt : ∀ j x, (∀ p, x.2 p < 65536) → ∀ p, (run W M j x).2 p < 65536
   | 0, _, h => h
   | j + 1, x, _ => run_lt j _ fun _ => le_lt2 ..

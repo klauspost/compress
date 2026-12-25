@@ -134,9 +134,9 @@ theorem looped_of4 (e : At4 v P m w d br dst src ev limit) (h : Holds4 w m d br 
     same a (fun i => by have := out4 i; omega) (by omega) (fun i => by have := S.lt i; omega) h4
   let c' : Slice bitReaderShifted := ⟨((List.range 4).map fun j => { br.data[j]! with off := ⟨m'.readW (rdAt w j 24) 64⟩, value := ⟨m'.readW (rdAt w j 32) 64⟩ }).toArray, by simp⟩
   have cj : ∀ j, j < 4 → c'.data[j]! = { br.data[j]! with off := ⟨m'.readW (rdAt w j 24) 64⟩, value := ⟨m'.readW (rdAt w j 32) 64⟩ } := fun j hj => by simp [c', hj]
-  let dst' : Slice UInt8 := ⟨((List.range dst.data.size).map fun i => (⟨m' (w.out + BitVec.ofNat 64 i)⟩ : UInt8)).toArray, by simpa using dst.size_lt⟩
-  have dl : dst'.data.size = dst.data.size := by simp [dst']
-  have dn : nb dst' = bn m' w.out dst.data.size := by simp [dst', nb, bn]
+  let dst' : Slice UInt8 := slice m' w.out dst.data.size dst.size_lt
+  have dl : dst'.data.size = dst.data.size := slice_size
+  have dn : nb dst' = bn m' w.out dst.data.size := slice_bn
   have ds := size_lt dst
   have k4 : 4 * k ≤ 4 * dst.data.size := by omega
   have ki : (Int64.ofNat (4 * k)).toInt = (4 * k : Nat) := Int64.toInt_ofNat_of_lt (by omega)

@@ -13,14 +13,15 @@ PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='566da797bcf8e6b5a30911a38b7ae25a9010022e'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm']}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm'],'encgo':['encodeSeqsChunk']}
 PACKAGES=list(TRUSTED)
 def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.startswith('load')]
-AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes')},'huffgo.loop_possible':STD[:2],
+AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4'),
- 'decgo.sequenceDecs.decode.correct':of('decgo','decode'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute')]+['All']
+ 'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
+ 'encgo.encodeSeqs.correct':of('encgo','encode')}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','EncSpec','EncFacts','Enc')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute')]+['encgo.'+m for m in ('encgo_gen','lemmas','main')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -48,7 +49,7 @@ def generate(*dirs):
     try: must('go2lean gen','.lake/go2lean.bin','gen',*('./'+d for d in dirs))
     finally:
         for p,t in keep.items(): open(p,'w').write(t)
-        for q in ('huffgo/huffgo_proofs.lean','decgo/decgo_proofs.lean'):
+        for q in (f'{p}/{p}_proofs.lean' for p in PACKAGES if p!='zstdgo'):
             if os.path.exists(q): os.unlink(q)
 def build(*m): return run('lake','build',*(m or ['Verify']))
 
@@ -101,6 +102,13 @@ MISTAKES={
  'executeSimple forgets the slack that the literals need':('decgo/execute.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.execute',r'\+ 32 ≤ s\.litCap\.toInt$'),
  'executeSimple puts the last literals where the output began':('decgo/execute.go','	t = outPosition\n','','decgo.execute',r'^whole '),
  'executeSimple copies all literals at the end':('decgo/execute.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.execute',r'^whole '),
+ 'encode counts 11 bytes for a sequence':('encgo/encode.go','const seqMaxBytes = 12','const seqMaxBytes = 11','encgo.main',r'\* 11 \+ 16\)'),
+ 'encode forgets the 16 bytes that the assembly may write behind a sequence':('encgo/encode.go','(len(buf) - w.pos - 16) / seqMaxBytes','(len(buf) - w.pos) / seqMaxBytes','encgo.main',r'\(buf\.len - w_\d+\.pos\) / 12'),
+ 'encode makes room for one sequence too few':('encgo/encode.go','(seq+1)*seqMaxBytes+16)','seq*seqMaxBytes+16)','encgo.main',r'12 \* \(seq_\d+\.toInt \+ 1\) \+ 16 ≤ .*data\.size$'),
+ 'encode loses what is written when the output grows':('encgo/encode.go','grow(buf[:w.pos]','grow(buf[:0]','encgo.main',r'^wrote seqs seq_\d+ last '),
+ 'encode goes back past the first sequence':('encgo/encode.go','max(seq-n, -1)','seq - n','encgo.main',r'^-1 ≤ \(seq_\d+ - '),
+ 'encode skips a sequence between two calls':('encgo/encode.go','		seq = stop\n','		seq = max(stop-1, -1)\n','encgo.main',r'^wrote seqs '),
+ 'encode mixes up two states':('encgo/encode.go','w, ofState, mlState, llState = encodeSeqsChunk','w, mlState, ofState, llState = encodeSeqsChunk','encgo.main',r'^wrote seqs '),
 }
 SLOW={
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),

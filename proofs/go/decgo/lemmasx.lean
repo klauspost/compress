@@ -21,14 +21,6 @@ theorem slice_ext {a b : Slice UInt8} (h : a.data.size = b.data.size) (g : ∀ k
 theorem lits32 : Int64.toInt 32 = 32 ∧ Int64.toInt 0 = 0 := by decide
 
 variable {s : sequenceDecs} {seqs : Slice seqVals} {hist b c d e o x lits lits' : Slice UInt8} {n t w pos lpos : Int64}
-theorem start_of (h : (b.data.size : Int) ≤ c.data.size) (hc : c.data.size = e.data.size) (g : ∀ k, k < e.data.size → c.data[k]! = if k < b.data.size then b.data[k]! else e.data[k]!) : start b c := by
-  show c.data.toList.take b.data.size = b.data.toList
-  refine List.ext_getElem? fun k => ?_
-  by_cases hk : k < b.data.size
-  · have := g k (by omega); rw [ite_eq_left hk] at this
-    rw [List.getElem?_take_of_lt hk]
-    simpa [hk, show k < c.data.size by omega] using this
-  · rw [List.getElem?_eq_none (by rw [List.length_take]; omega), List.getElem?_eq_none (by simpa using Nat.le_of_not_lt hk)]
 /-- When `s.out` grows, only its capacity changes. -/
 theorem grown (h1 : c.data.size = o.data.size + b.data.size) (h2 : ∀ k : Nat, c.data[k]! = if k < o.data.size then o.data[k]! else b.data[k - o.data.size]!) (h3 : (b.data.size : Int) = n.toInt)
     (h4 : (d.data.size : Int) = (c.len - n).toInt - Int64.toInt 0) (h5 : ∀ k : Nat, k < d.data.size → d.data[k]! = c.data[(Int64.toInt 0).toNat + k]!)

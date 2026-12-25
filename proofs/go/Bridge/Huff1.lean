@@ -1,4 +1,4 @@
-import Bridge.Mem
+import Bridge.Bytes
 import Zstd.AMD64.Huff1
 import Zstd.ARM64.Huff1
 import Zstd.Fse.Test
@@ -90,9 +90,9 @@ theorem looped_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) 
   let c' : bitReaderShifted := { «in» := b.«in», off := ⟨BitVec.ofNat 64 o⟩, value := ⟨m'.readW (w.br + 32) 64⟩, bitsRead := ⟨BitVec.ofNat 8 c⟩ }
   have co : c'.off.toNat = o := by have := size_lt b.«in»; exact Nat.mod_eq_of_lt (by omega)
   have cb : c'.bitsRead.toNat = c := Nat.mod_eq_of_lt (by omega)
-  let dst' : Slice UInt8 := ⟨((List.range dst.data.size).map fun i => (⟨m' (w.out + BitVec.ofNat 64 i)⟩ : UInt8)).toArray, by simpa using dst.size_lt⟩
-  have dl : dst'.data.size = dst.data.size := by simp [dst']
-  have dn : nb dst' = bn m' w.out dst.data.size := by simp [dst', nb, bn]
+  let dst' : Slice UInt8 := slice m' w.out dst.data.size dst.size_lt
+  have dl : dst'.data.size = dst.data.size := slice_size
+  have dn : nb dst' = bn m' w.out dst.data.size := slice_bn
   have ki : (Int64.ofNat k).toInt = k := Int64.toInt_ofNat_of_lt (by omega)
   refine ⟨c', dst', Int64.ofNat k, ⟨?_, ?_, rfl, ?_, ?_, fun x hx => ?_⟩, ?_, rfl, ?_, ?_⟩
   · rw [← h.src]; refine bn_same fun i hi => ?_
