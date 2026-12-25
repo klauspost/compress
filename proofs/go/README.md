@@ -1,9 +1,9 @@
 # From Go to the assembly
 
 `proofs/` shows that zstd's assembly does what its contracts say, if the Go code around it
-keeps its side. This directory shows that the Go code does, for two of the callers: zstd's
+keeps its side. This directory shows that the Go code does, for three of the callers: zstd's
 `buildDtable`, which builds a decoding table from the description in a block, and huff0's
-`Decompress1X`, which decodes a single Huffman stream.
+`Decompress1X` and `Decompress4X`, which decode one Huffman stream and four.
 
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
 other has run. The first run takes most of an hour, nearly all of it for `readNCount`, and at
@@ -15,20 +15,24 @@ most 3 GB of memory. After that, only a change to what is proved here takes long
 description, and leaves the decoding table that RFC 8878, 4.1.1, defines. This is for input of
 any length.
 
-**Decoding.** Given a valid table, and a stream and output buffer below 2^48 bytes:
+**Decoding.** Given a valid table, and input and an output buffer below 2^48 bytes:
 
 - If huff0's `Decompress1X` returns no error, the output fits in the buffer and is what the
   stream decodes to, with no bits left over and none missing.
 - If it returns an error, the stream is empty, or has no start, or decodes to nothing that fits.
+- If `Decompress4X` returns no error, it fills the buffer to its capacity, and each quarter is what
+  its stream decodes to. If it returns an error, the four streams decode to nothing of that size.
+  This is for a buffer of 800 bytes or more, or a table log above 8. A smaller block goes to
+  `decompress4X8bit`, which has no assembly, and nothing is claimed for it.
 
-None of these functions reads or writes outside its slices and arrays, and all of them end.
-Both results hold on amd64 and arm64. There are three steps, and `All.lean` puts them together:
+None of these functions reads or writes outside its slices and arrays, and all of them end
+(`decompress4X8bit` aside). The results hold on amd64 and arm64. There are three steps, and `All.lean` puts them together:
 
 | Step | Table building | Decoding |
 |---|---|---|
-| The Go code before the call does its part | `zstdgo/main.lean` | `huffgo/main.lean`, the bit reader |
-| That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` |
-| The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` |
+| The Go code before the call does its part | `zstdgo/main.lean` | `huffgo/main.lean` and `main4.lean`, the bit reader |
+| That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` |
+| The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` |
 
 The Go code is the library's own. `annotate.py` copies it from `zstd/` and `huff0/` each time,
 and adds contracts and loop invariants as comments.
@@ -40,7 +44,8 @@ and adds contracts and loop invariants as comments.
 - The calls of the assembly. The first two steps see only a contract for each. The third shows
   that the assembly does what the contract says if Go passes it the right pointers and sizes,
   and if the objects they point to do not overlap in memory. Nothing here proves those two
-  things. `At` in `Bridge/Call.lean` and in `Bridge/Huff1.lean` states them.
+  things. `At` in `Bridge/Call.lean` and in `Bridge/Huff1.lean`, and `At4` in `Bridge/Huff4.lean`,
+  state them.
 - That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
   index is inside the slice is proved.
 - The words of the contracts: `zstdgo/contracts.go`, `huffgo/contracts.go`, `Bridge/Spec.lean`,
@@ -65,12 +70,21 @@ In `Decompress1X`:
 - The `sync.Pool` of a `Decoder`, which this function does not use, is left out.
 - One call of `close` whose result is not used is taken out, and the last `return` is two statements.
 
-Nothing here says that `ReadTable` makes a valid table. The other callers of assembly in zstd and
-huff0 have no proof like these.
+In `Decompress4X`:
+
+- The four readers are in a slice, not an array, and each has a copy of its stream.
+- The length of `dst` stands for its capacity, and the result is a copy of `dst`.
+- The rest of the output after the assembly is `dst` from an offset on, where huff0 has a second slice.
+- The code that fills in the context is taken out here too.
+
+Nothing here says that `ReadTable` makes a valid table, or, which `Decompress4X` needs too, that
+all entries that begin with the same code are equal. The other callers of assembly in zstd have no
+proof like these.
 
 ## Mistakes
 
 CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or its contracts:
-four around the call in `buildDtable`, and seven in `Decompress1X` and its bit reader. Lean must
-reject each one, and the condition that it cannot prove must be the one that the mistake breaks.
+four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, and eight in
+`Decompress4X` and `restoreFromAsm`. Lean must reject each one, and the condition that it cannot
+prove must be the one that the mistake breaks.
 `--all-mistakes` adds four in `readNCount`, which take much longer.

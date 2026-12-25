@@ -2,6 +2,7 @@
 //
 //lean:import Bridge.HuffSpec
 //lean:import Bridge.HuffLoop
+//lean:import Bridge.HuffLoop4
 package huffgo
 
 // valid says that the table is one that a Huffman code can have.
@@ -155,5 +156,106 @@ func (d *Decoder) decompress1x_8b_main_loop_asm(br *bitReaderShifted, dst []byte
 func (d *Decoder) decompress1x_main_loop_asm(br *bitReaderShifted, dst []byte) int {
 	br.off = 0
 	dst[0] = br.in[0]
+	return 0
+}
+
+// codes says that a code in the table has all the entries that begin with it.
+//
+//lean:def (⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ : Zstd.Huff.Table).Prefix
+func codes(d Decoder) bool { return true }
+
+// back says that c is what restoreFromAsm should make of b.
+//
+//lean:def Zstd.Huff.Back (b.«in».data.toList.map (·.toNat)) (⟨b.off.toNat, b.bitsRead.toNat, b.value.toNat⟩ : Zstd.Huff.Rd) (⟨c.off.toNat, c.bitsRead.toNat, c.value.toNat⟩ : Zstd.Huff.Rd)
+func back(b, c bitReaderShifted) bool { return true }
+
+// gone says that b is where its stream has no more bits.
+//
+//lean:def Zstd.Huff.Gone (b.«in».data.toList.map (·.toNat)) (⟨b.off.toNat, b.bitsRead.toNat, b.value.toNat⟩ : Zstd.Huff.Rd)
+func gone(b bitReaderShifted) bool { return true }
+
+// split4 says that the first i of the four readers are at the start of their streams, and that stream i is at start.
+//
+//lean:def br.data.size = 4 ∧ 0 ≤ i.toInt ∧ i.toInt ≤ 3 ∧ start.toInt = Zstd.Huff.from4 (src.data.toList.map (·.toNat)) i.toInt.toNat ∧ start.toInt < src.data.size ∧ ∀ j : Nat, j < i.toInt.toNat → ((br.data[j]!).«in».data.toList.map (·.toNat)) = Zstd.Huff.part (src.data.toList.map (·.toNat)) j ∧ (Zstd.Huff.part (src.data.toList.map (·.toNat)) j).getLastD 0 ≠ 0 ∧ within (br.data[j]!) (br.data[j]!).«in» ∧ started (br.data[j]!) (br.data[j]!).«in»
+func split4(src []byte, br []bitReaderShifted, i, start int) bool { return true }
+
+// prepared4 says that prepareForAsm is done for the first i of the readers.
+//
+//lean:def br.data.size = 4 ∧ 0 ≤ i.toInt ∧ i.toInt ≤ 4 ∧ Zstd.Huff.Split (src.data.toList.map (·.toNat)) ∧ ∀ j : Nat, j < 4 → ((br.data[j]!).«in».data.toList.map (·.toNat)) = Zstd.Huff.part (src.data.toList.map (·.toNat)) j ∧ within (br.data[j]!) (br.data[j]!).«in» ∧ (⟨(br.data[j]!).off.toNat, (br.data[j]!).bitsRead.toNat, (br.data[j]!).value.toNat⟩ : Zstd.Huff.Rd).at = Zstd.Huff.start (Zstd.Huff.part (src.data.toList.map (·.toNat)) j) ∧ (i.toInt.toNat ≤ j → 8 ≤ (br.data[j]!).off.toNat ∧ started (br.data[j]!) (br.data[j]!).«in») ∧ (j < i.toInt.toNat → full (br.data[j]!) (br.data[j]!).«in»)
+func prepared4(src []byte, br []bitReaderShifted, i int) bool { return true }
+
+// asked4 is what the assembly for four streams asks for.
+//
+//lean:def br.data.size = 4 ∧ 0 ≤ ev.toInt ∧ 0 ≤ limit.toInt ∧ Zstd.Huff.Asked4 (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) dst.data.size ev.toInt.toNat limit.toInt.toNat (Zstd.Huff.from4 (src.data.toList.map (·.toNat)))
+func asked4(br []bitReaderShifted, dst []byte, ev, limit int, src []byte) bool { return true }
+
+// looped4 is what it promises.
+//
+//lean:def c.data.size = 4 ∧ (∀ j : Nat, j < 4 → (c.data[j]!).«in» = (b.data[j]!).«in») ∧ ∃ n : Nat, k.toInt = 4 * n ∧ Zstd.Huff.Looped4 ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => ⟨(b.data[i]!).off.toNat, (b.data[i]!).bitsRead.toNat, (b.data[i]!).value.toNat⟩) (fun i => ⟨(c.data[i]!).off.toNat, (c.data[i]!).bitsRead.toNat, (c.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) (dst2.data.toList.map (·.toNat)) ev.toInt.toNat limit.toInt.toNat (Zstd.Huff.from4 (src.data.toList.map (·.toNat))) n
+func looped4(d Decoder, b, c []bitReaderShifted, dst, dst2 []byte, ev, limit int, src []byte, k int) bool { return true }
+
+// mid4 says that restoreFromAsm is done for the first i of the readers.
+//
+//lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ 0 ≤ base.toInt ∧ decoded.toInt = 4 * base.toInt ∧ Zstd.Huff.Mid ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat
+func mid4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, decoded, i int) bool { return true }
+
+// outer4 says that the first i of the streams are decoded, and that the others are where the assembly stopped.
+//
+//lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt ≤ 4 ∧ 0 ≤ base.toInt ∧ remain.toInt = ev.toInt - base.toInt ∧ decoded.toInt = (min (Zstd.Huff.every dst.data.size * i.toInt.toNat) dst.data.size + base.toInt.toNat * (4 - i.toInt.toNat) : Nat) ∧ Zstd.Huff.Outer ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat
+func outer4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, remain, decoded, i int) bool { return true }
+
+// inner4 says that stream i is decoded up to offset.
+//
+//lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt < 4 ∧ 0 ≤ base.toInt ∧ ∃ m : Nat, offset.toInt + base.toInt = (Zstd.Huff.every dst.data.size * i.toInt.toNat + m : Nat) ∧ Zstd.Huff.Inner ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat m left.toNat
+func inner4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, i, offset int, left uint) bool { return true }
+
+// decodes4 says that out is what the four streams in src decode to.
+//
+//lean:def Zstd.Huff.Decodes4 ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (out.data.toList.map (·.toNat))
+func decodes4(d Decoder, src, out []byte) bool { return true }
+
+// nothing4 says that nothing is that has the length of dst.
+//
+//lean:def Zstd.Huff.Nothing4 ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) dst.data.size
+func nothing4(d Decoder, src, dst []byte) bool { return true }
+
+// decompress4X8bit stands for huff0's, which has no assembly. Nothing is said of what it does.
+//
+//lean:trusted
+func (d *Decoder) decompress4X8bit(dst, src []byte) ([]byte, error) {
+	dst[0] = src[0]
+	return nil, nil
+}
+
+// decompress4x_4b_main_loop_asm stands for the call of the assembly.
+//
+//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 4 && asked4(br, dst, every, limit, src)
+//lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
+func (d *Decoder) decompress4x_4b_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
+	br[0].off = 0
+	dst[0] = src[0]
+	return 0
+}
+
+// decompress4x_8b_main_loop_asm stands for the call of the assembly.
+//
+//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 8 && asked4(br, dst, every, limit, src)
+//lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
+func (d *Decoder) decompress4x_8b_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
+	br[0].off = 0
+	dst[0] = src[0]
+	return 0
+}
+
+// decompress4x_main_loop_asm stands for the call of the assembly.
+//
+//lean:trusted huffgo.loop4_amd64 and huffgo.loop4_arm64 prove it of the assembly
+//lean:requires d != nil && valid(*d) && d.actualTableLog <= 11 && asked4(br, dst, every, limit, src)
+//lean:ensures looped4(*d, old(br), br, old(dst), dst, every, limit, src, result)
+func (d *Decoder) decompress4x_main_loop_asm(br []bitReaderShifted, dst []byte, every, limit int, src []byte) int {
+	br[0].off = 0
+	dst[0] = src[0]
 	return 0
 }

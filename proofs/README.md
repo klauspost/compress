@@ -49,7 +49,7 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
   what it should be, but no proof covers it.
 
-Not covered: the Go code that calls the assembly (but [go/](go/README.md) covers most of it for `buildDtable_asm` and huff0's single-stream loops), the 32-bit arm decoder, the time
+Not covered: the Go code that calls the assembly (but [go/](go/README.md) covers most of it for `buildDtable_asm` and huff0's loops), the 32-bit arm decoder, the time
 that anything takes, Go's assembler for other versions of Go than the one that `check.py` ran with, and faults in Lean or in the processor.
 
 ## Checking

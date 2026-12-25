@@ -13,11 +13,12 @@ PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='3ff66754a0cfd81a19db4a2881b04a244d14807b'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64']+[f'Decoder.decompress1x_{b}main_loop_asm' for b in ('4b_','8b_','')]}
-AXIOMS={'zstdgo.fillDtable_possible':STD,'zstdgo.fillDtable_amd64':STD,'zstdgo.fillDtable_arm64':STD,'huffgo.loop_possible':STD[:2],'huffgo.loop_amd64':STD,'huffgo.loop_arm64':STD,
- **{f:STD+[f"{p}.{t}.trusted" for p in [f.split('.')[0]] for t in TRUSTED[p]] for f in ('zstdgo.fseDecoder.readAndBuild.correct','huffgo.Decoder.Decompress1X.correct')}}
-MODULES=['Bridge.'+m for m in ('Tac','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec')]+['All']
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]}
+def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.startswith('load')]
+AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},'huffgo.loop_possible':STD[:2],
+ 'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4')}
+MODULES=['Bridge.'+m for m in ('Tac','Mem','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -73,9 +74,17 @@ MISTAKES={
  'readNCount does not promise a valid description':('zstdgo/fse.go','//lean:ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)\n','','zstdgo.join',r'valid .*norm .*symbolLen .*actualTableLog$'),
  'Decompress1X does not prepare the reader for the assembly':('huffgo/decompress.go','		br.prepareForAsm()\n','','huffgo.dec',r'^full '),
  'Decompress1X calls the assembly near the end of the stream':('huffgo/decompress.go','>= 16 && br.canUseAsm()','>= 16','huffgo.dec',r'^8 ≤ .*off\.toNat$'),
- 'Decompress1X takes the loop for 4 bits when codes have 5':('huffgo/decompress.go','actualTableLog <= 4','actualTableLog <= 5','huffgo.dec',r'actualTableLog\.toNat ≤ 4$'),
+ 'Decompress1X takes the loop for 4 bits when codes have 5':('huffgo/decompress.go','		if d.actualTableLog <= 4','		if d.actualTableLog <= 5','huffgo.dec',r'actualTableLog\.toNat ≤ 4$'),
  'Decompress1X writes one byte more than there is room for':('huffgo/decompress.go','len(dst) >= maxD','len(dst) > maxD','huffgo.dec',r'^bad src ∨ nothing d src room$'),
  'Decompress1X reads the same bits again':('huffgo/decompress.go','		br.advance(nBits)\n','','huffgo.dec',r'^going d src '),
+ 'Decompress4X does not prepare the readers for the assembly':('huffgo/decompress.go','			br[i].prepareForAsm()\n','			_ = i\n','huffgo.dec4',r'^prepared4 '),
+ 'Decompress4X does not look whether the last stream is long enough for the assembly':('huffgo/decompress.go',' && br[3].canUseAsm()','','huffgo.dec4',r'^prepared4 '),
+ 'Decompress4X lets the assembly write past the end of a stream\'s output':('huffgo/decompress.go','limit := dstEvery - nSyms - 2','limit := dstEvery','huffgo.dec4',r'^asked4 '),
+ 'Decompress4X takes the loop for 4 bits when codes have 5':('huffgo/decompress.go','	if d.actualTableLog <= 4 {\n		nSyms','	if d.actualTableLog <= 5 {\n		nSyms','huffgo.dec4',r'actualTableLog\.toNat ≤ 4$'),
+ 'Decompress4X goes on in the wrong place after the assembly':('huffgo/decompress.go','base = decoded / 4','base = decoded / 2','huffgo.dec4',r'^mid4 '),
+ 'Decompress4X writes one byte more than there is room for':('huffgo/decompress.go','offset >= endsAt','offset > endsAt','huffgo.dec4',r'\.data\.size$'),
+ 'Decompress4X takes a last stream of no bytes':('huffgo/decompress.go','start+length >= len(src)','start+length > len(src)','huffgo.dec4',r'^split4 '),
+ 'restoreFromAsm counts too few bits for the bytes below the stream':('huffgo/bitreader.go','uint(-off) * 8','uint(-off) * 4','huffgo.main4',r'-conv b\.off\) \* 4\)\.toNat'),
  'fill puts bytes where there is no space yet':('huffgo/bitreader.go','b.bitsRead < 32','b.bitsRead < 40','huffgo.main',r'^c ≥ 40 .*c := ↑b\.bitsRead\.toNat$'),
  'the stream starts one bit too high':('huffgo/bitreader.go','8 - uint8(highBit32','7 - uint8(highBit32','huffgo.main',r'^started '),
 }

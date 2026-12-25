@@ -189,6 +189,11 @@ theorem started_long {s : Slice UInt8} {b c : bitReaderShifted} {n : UInt32} (h8
     (hl : ¬ s.data[(s.len - 1).toInt.toNat]! = 0) (hn : log2 (conv s.data[(s.len - 1).toInt.toNat]!) n) (hc : advanced b c (8 - conv n)) : within c s ∧ started c s := by
   rw [conv_len] at ho
   exact started_of h (by simp only [Rd.at]; omega) (by omega) (by omega) (fun _ => by omega) hl hn hc
+theorem not_bad {s : Slice UInt8} (h : 0 < s.data.size) (hl : ¬ s.data[(s.len - 1).toInt.toNat]! = 0) : ¬ bad s := by
+  intro q
+  have e : (s.len - 1).toInt.toNat = s.data.size - 1 := by rw [last_index h]; omega
+  rw [e] at hl
+  exact hl (UInt8.toNat_inj.1 ((last_of h).symm.trans q))
 theorem byte_ne {x : UInt8} (h : ¬ x = 0) : ¬ ((conv x : UInt32).toNat : Int) = 0 := by
   rw [conv8_32]; exact fun q => h (UInt8.toNat_inj.1 (Int.ofNat.inj q))
 theorem byte_lt (x : UInt8) : ((conv x : UInt32).toNat : Int) < 256 := by rw [conv8_32]; have := x.toNat_lt; omega
@@ -258,13 +263,9 @@ theorem nb_push {a b : Slice UInt8} {x : UInt8} (hs : b.data.size = a.data.size 
     · rw [ite_eq_left q] at this; subst q; simp [this]
     · rw [ite_eq_right q, getElem!_pos a.data i (by omega)] at this
       simp [this, List.getElem_append, show i < a.data.size by omega]
-/-- `fill` keeps the place. -/
-theorem going_filled {d : Decoder} {src dst : Slice UInt8} {b b' : bitReaderShifted} {n : UInt64} {room : Int64} (h : going d src b dst n room)
-    (e : eq b'.«in» b.«in») (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b') : going d src b' dst n room := by
-  obtain ⟨r, g⟩ := h
-  have g : Going (tb d) (nb src) (nb b.«in») (rd b) (nb dst) n.toNat := g
-  refine ⟨r, ?_⟩
-  show Going (tb d) (nb src) (nb b'.«in») (rd b') (nb dst) n.toNat
+/-- `fill` keeps the place. `S` is the stream. -/
+theorem filled {T : Table} {S out : List Nat} {b b' : bitReaderShifted} {n : Nat} (g : Going T S (nb b.«in») (rd b) out n)
+    (e : eq b'.«in» b.«in») (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b') : Going T S (nb b'.«in») (rd b') out n := by
   rw [show b'.«in» = b.«in» from e]
   cases g with
   | good s ok at' l ho =>
@@ -275,22 +276,19 @@ theorem going_filled {d : Decoder} {src dst : Slice UInt8} {b b' : bitReaderShif
   | over h l i hi m bad =>
     have : b' = b := f0 (by dsimp only at h; omega)
     rw [this]; exact .over h l i hi m bad
-theorem going_step {d : Decoder} {src dst dst' : Slice UInt8} {b b' c : bitReaderShifted} {n : UInt64} {room : Int64} {x : UInt16} (hv : valid d) (h : going d src b dst n room) (h0 : 0 < n)
-    (hr : room.toInt < 281474976710656) (hlt : dst.data.size < room.toInt)
-    (e : eq b'.«in» b.«in») (hf : (b'.off.toNat : Int) = 0 ∨ (b'.bitsRead.toNat : Int) ≤ 32) (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b')
-    (hx : peeked b'.value d.actualTableLog x) (ha : advanced b' c (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry))
-    (hs : dst'.data.size = dst.data.size + 1)
-    (hp : ∀ k : Nat, dst'.data[k]! = if k = dst.data.size then conv (d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry >>> 8) else dst.data[k]!) :
-    going d src c dst' (n - conv (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry : UInt8)) room := by
+/-- One symbol, after `fill`. -/
+theorem turn {d : Decoder} {S out : List Nat} {b c : bitReaderShifted} {n : UInt64} {x : UInt16} (hv : valid d) (g : Going (tb d) S (nb b.«in») (rd b) out n.toNat) (h0 : 0 < n)
+    (hl : out.length < 2 ^ 48) (hf : (b.off.toNat : Int) = 0 ∨ (b.bitsRead.toNat : Int) ≤ 32) (hx : peeked b.value d.actualTableLog x)
+    (ha : advanced b c (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry)) :
+    Going (tb d) S (nb c.«in») (rd c) (out ++ [(conv (d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry >>> 8) : UInt8).toNat])
+      (n - conv (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry : UInt8)).toNat := by
   have hT := hv.1; have hL := hT.log; dsimp only at hL
-  have g' : Going (tb d) (nb src) (nb b'.«in») (rd b') (nb dst) n.toNat := (going_filled h e f0 f1).2
-  rw [show b'.«in» = b.«in» from e] at g'
   have hx := hx (by omega) (by omega)
   have lt : x.toNat < 2 ^ d.actualTableLog.toNat := by
-    rw [hx, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add, show d.actualTableLog.toNat + (64 - d.actualTableLog.toNat) = 64 by omega]; exact b'.value.toNat_lt
+    rw [hx, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add, show d.actualTableLog.toNat + (64 - d.actualTableLog.toNat) = 64 by omega]; exact b.value.toNat_lt
   have l11 : 2 ^ d.actualTableLog.toNat ≤ 2 ^ 11 := Nat.pow_le_pow_right (by decide) hL.2
   have hi : (conv (x &&& 2047) : Int64).toInt.toNat = x.toNat := by rw [mask]; omega
-  rw [hi] at ha hp ⊢
+  rw [hi] at ha ⊢
   generalize hy : d.dt.single.data[x.toNat]!.entry = y at *
   have he : y.toNat = (tb d).entry x.toNat := by
     have := hv.2
@@ -298,20 +296,32 @@ theorem going_step {d : Decoder} {src dst dst' : Slice UInt8} {b b' c : bitReade
   obtain ⟨a1, a2, a3, a4⟩ := ha
   have hb8 : (conv y : UInt8).toNat = y.toNat % 256 := conv16_8 y
   have hn : 0 < n.toNat := (small64 (k := 0) (by decide)).1 h0
-  refine ⟨by omega, ?_⟩
-  show Going (tb d) (nb src) (nb c.«in») (rd c) (nb dst') _
   have hpv : (conv (y >>> 8) : UInt8).toNat = y.toNat / 256 := by
     rw [conv16_8, UInt16.toNat_shiftRight]
     show y.toNat >>> 8 % 256 = _
     rw [Nat.shiftRight_eq_div_pow]; have := y.toNat_lt; omega
-  rw [a1, show b'.«in» = b.«in» from e, nb_push hs hp, hpv]
+  rw [a1, hpv]
   show Going _ _ _ ⟨c.off.toNat, _, _⟩ _ _
   rw [a2]
-  refine g'.step hT hn (by omega) (by rw [nb_len]; omega) n.toNat_lt (e := y.toNat) (by rw [he, hx]) b'.value.toNat_lt (fun q => ?_) (fun q => ?_) ?_ rfl
+  refine g.step hT hn (by omega) hl n.toNat_lt (e := y.toNat) (by rw [he, hx]) b.value.toNat_lt (fun q => ?_) (fun q => ?_) ?_ rfl
   · rw [a3, UInt8.toNat_add, hb8]; omega
   · rw [a4 (by rw [hb8]; exact q), hb8]
   · rw [UInt64.toNat_sub, conv8_64, hb8]
     have := n.toNat_lt; omega
+theorem going_filled {d : Decoder} {src dst : Slice UInt8} {b b' : bitReaderShifted} {n : UInt64} {room : Int64} (h : going d src b dst n room)
+    (e : eq b'.«in» b.«in») (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b') : going d src b' dst n room :=
+  ⟨h.1, filled (T := tb d) (S := nb src) (out := nb dst) h.2 e f0 f1⟩
+theorem going_step {d : Decoder} {src dst dst' : Slice UInt8} {b b' c : bitReaderShifted} {n : UInt64} {room : Int64} {x : UInt16} (hv : valid d) (h : going d src b dst n room) (h0 : 0 < n)
+    (hr : room.toInt < 281474976710656) (hlt : dst.data.size < room.toInt)
+    (e : eq b'.«in» b.«in») (hf : (b'.off.toNat : Int) = 0 ∨ (b'.bitsRead.toNat : Int) ≤ 32) (f0 : (b.off.toNat : Int) = 0 → eqr b' b) (f1 : within b b.«in» → within b' b'.«in» ∧ same b b')
+    (hx : peeked b'.value d.actualTableLog x) (ha : advanced b' c (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry))
+    (hs : dst'.data.size = dst.data.size + 1)
+    (hp : ∀ k : Nat, dst'.data[k]! = if k = dst.data.size then conv (d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry >>> 8) else dst.data[k]!) :
+    going d src c dst' (n - conv (conv d.dt.single.data[(conv (x &&& 2047) : Int64).toInt.toNat]!.entry : UInt8)) room := by
+  refine ⟨by omega, ?_⟩
+  show Going (tb d) (nb src) (nb c.«in») (rd c) (nb dst') _
+  rw [nb_push hs hp]
+  exact turn hv (going_filled h e f0 f1).2 h0 (by rw [nb_len]; omega) hf hx ha
 theorem going_done {d : Decoder} {src dst : Slice UInt8} {b : bitReaderShifted} {n : UInt64} {room : Int64} (h : going d src b dst n room) (h0 : ¬ 0 < n)
     (hr : room.toInt < 281474976710656) : (dst.data.size : Int) ≤ room.toInt ∧ decodes d src dst ∧ done' b := by
   obtain ⟨r, g⟩ := h

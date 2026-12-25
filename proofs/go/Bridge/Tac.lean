@@ -76,3 +76,41 @@ macro "z_ptr" : tactic => `(tactic| (
     Lean.Order.CompleteLattice.ofProp_prop_eq, true_implies, false_implies, true_and, and_true, Classical.not_not, ne_eq, not_true_eq_false,
     Bool.false_and, Bool.false_eq_true, not_false_eq_true] at *) <;>
   z_ands))
+
+open Lean Elab Tactic Meta in
+/-- Replace each variable that the context says is `none`. -/
+elab "z_none" : tactic => do
+  for _ in [0:20] do
+    let done ← withMainContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let ty ← instantiateMVars d.type
+        let hit ← do
+          if let some (_, a, b) := ty.eq? then
+            if a.isFVar && b.isAppOf ``Option.none then pure (some d.toExpr) else pure none
+          else match ty.not? >>= (·.eq?) with
+            | some (_, a, _) =>
+              if a.isAppOf ``Option.isSome && a.appArg!.isFVar then
+                pure (some (← mkAppM ``Iff.mp #[← mkAppOptM ``Option.not_isSome_iff_eq_none #[none, some a.appArg!], d.toExpr]))
+              else pure none
+            | none => pure none
+        if let some pf := hit then
+          liftMetaTactic fun g => do
+            let g ← g.assert `h (← inferType pf) pf
+            let (h, g) ← g.intro1
+            return [← subst g h]
+          return true
+      return false
+    unless done do return
+
+open Lean Elab Tactic Meta in
+/-- `z_or c h` gives the name `h` to the alternatives in the context that speak of `c`. -/
+elab "z_or " c:ident n:ident : tactic => do
+  let cn ← Lean.Elab.realizeGlobalConstNoOverloadWithInfo c
+  let f ← withMainContext do
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      if ty.isAppOfArity ``Or 2 && (ty.find? (·.isConstOf cn)).isSome then return d.fvarId
+    throwError "z_or: no alternatives with {cn}"
+  liftMetaTactic fun g => return [← g.rename f n.getId]

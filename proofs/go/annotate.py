@@ -33,7 +33,7 @@ class Package:
     def fn(p,x):
         t=p.decl(x)
         for a,c in p.loops:
-            if t.count(a+'\n')==1: t=t.replace(a+'\n',lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
+            if t.count('\n'+a+'\n')==1: t=t.replace('\n'+a+'\n','\n'+lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
         if x in p.contracts:
             i=t.index(x); t=t[:i]+('//\n' if i else '')+lean(p.contracts[x])+t[i:]
         return t
@@ -127,18 +127,64 @@ HCUTS=[
 ('			br.close()\n			return nil, ErrMaxDecodedSizeExceeded\n','			return nil, ErrMaxDecodedSizeExceeded\n','go2lean wants the invariant of a loop at a return too: the last call of close in the loop, whose result is not used, is left out'),
 ('	return dst, br.close()\n','	err = br.close()\n	return dst, err\n','go2lean wants a call that writes in a statement of its own: the last return is two statements'),
 ]
+ARR='go2lean has the address of an element for a slice, and not for an array: the four readers are in a slice'
+NAME='go2lean has one name for a place: the last loop says br[i] for its br'
+OUT='go2lean has no two names for the same memory: Decompress4X writes to dst, and base is where the rest of it starts, which huff0 calls out'
+CAP4='go2lean has no capacity: the length of the dst of Decompress4X is its capacity'
+HCUTS+=[
+('	if cap(dst) < fallback8BitSize && use8BitTables {\n','	if len(dst) < fallback8BitSize && use8BitTables {\n',CAP4),
+('	var br [4]bitReaderShifted\n','	br := make([]bitReaderShifted, 4)\n',ARR),
+('	dstSize := cap(dst)\n	dst = dst[:dstSize]\n	out := dst\n','	dstSize := len(dst)\n	base := 0\n',OUT),
+('''		ctx := decompress4xContext{
+			pbr:      &br,
+			peekBits: uint8((64 - d.actualTableLog) & 63), // see: bitReaderShifted.peekBitsFast()
+			out:      &out[0],
+			dstEvery: dstEvery,
+			tbl:      &single[0],
+			limit:    &out[limit],
+			// The 6-byte jump table sits below stream 0 inside src, so the
+			// lowest window may reach into it; restoreFromAsm accounts for
+			// bytes below a stream's start. Bounding by src rather than by
+			// stream 0 keeps the asm running about six bytes longer, which
+			// matters for streams with very short codes.
+			ilowest: &src[0],
+		}
+		for i := range br {
+			ctx.ip[i] = &br[i].in[br[i].off]
+		}
+''','',ASM),
+('			decompress4x_4b_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_4b_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
+('			decompress4x_8b_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_8b_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
+('			decompress4x_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
+('		out = out[decoded/4:]\n','		base = decoded / 4\n',OUT),
+('min(offset+remainBytes, len(out))','min(offset+remainBytes, len(dst)-base)',OUT),
+('	for i := range br {\n		offset := dstEvery * i','	for i := range 4 {\n		offset := dstEvery * i',ARR),
+('		br := &br[i]\n		bitsLeft := br.rem','		bitsLeft := br[i].rem',NAME),
+('			br.fill()\n			if offset','			br[i].fill()\n			if offset',NAME),
+('			val := br.peek','			val := br[i].peek',NAME),
+('			nBits := uint8(v)\n			br.adv','			nBits := uint8(v)\n			br[i].adv',NAME),
+('		err = br.close()\n		if err','		err = br[i].close()\n		if err',NAME),
+('			out[offset] = ','			dst[base+offset] = ',OUT),
+('	return dst, nil\n','	return slices.Clone(dst), nil\n',OUT),
+]
 HLOOPS=[
 ('	for b.off > 0 {','''invariant b != nil && filling(*old(b), *b)
 decreases b.off'''),
 ('	for bitsLeft > 0 {','''invariant d != nil && going(*d, src, br, dst, bitsLeft, maxDecodedSize)
 decreases maxDecodedSize - len(dst)'''),
+('	for i := range 3 {','''invariant split4(src, br, i, start)'''),
+('		for i := range br {\n			br[i].prepareForAsm()','''invariant prepared4(src, br, i)'''),
+('		for i := range br {\n			if err := br[i].restoreFromAsm(); err != nil {','''invariant len(dst) == dstSize && d != nil && mid4(*d, src, br, dst, dstEvery, base, decoded, i)'''),
+('	for i := range 4 {\n		offset := dstEvery * i','''invariant len(dst) == dstSize && d != nil && outer4(*d, src, br, dst, dstEvery, base, remainBytes, decoded, i)'''),
+('		for bitsLeft > 0 {','''invariant len(dst) == dstSize && d != nil && inner4(*d, src, br, dst, dstEvery, base, i, offset, bitsLeft)
+decreases len(dst) - offset'''),
 ]
 B='func (b *bitReaderShifted) '
 HCONTRACTS={
 'func highBit32(':'''requires val != 0 && val < 256
 ensures log2(val, n)''',
 B+'init(':'''requires b != nil && len(in) < 1<<48
-ensures result == nil ==> b != nil && within(*b, in) && started(*b, in)
+ensures result == nil ==> b != nil && within(*b, in) && started(*b, in) && !bad(in)
 ensures result != nil ==> bad(in)''',
 B+'peekBitsFast(':'''requires b != nil
 ensures peeked(b.value, n, result)''',
@@ -161,12 +207,19 @@ B+'close(':'''requires b != nil
 ensures done(*old(b)) ==> result == nil
 ensures result == nil ==> done(*old(b))''',
 }
-DEC='func (d *Decoder) Decompress1X('
+HCONTRACTS[B+'restoreFromAsm(']='''requires b != nil && (b.off < 1<<60 || b.off >= 1<<63)
+ensures b != nil && eq(b.in, old(b).in)
+ensures result == nil ==> back(*old(b), *b)
+ensures result != nil ==> gone(*old(b))'''
+DEC='func (d *Decoder) Decompress1X('; DEC4='func (d *Decoder) Decompress4X('
+HCONTRACTS[DEC4]='''requires d != nil && valid(*d) && codes(*d) && len(dst) < 1<<48 && len(src) < 1<<48
+ensures result1 == nil && (len(old(dst)) >= fallback8BitSize || d.actualTableLog > 8) ==> len(result0) == len(old(dst)) && decodes4(*d, src, result0)
+ensures result1 != nil && (len(old(dst)) >= fallback8BitSize || d.actualTableLog > 8) ==> nothing4(*d, src, old(dst))'''
 HCONTRACTS[DEC]='''requires d != nil && valid(*d) && 0 <= room && room < 1<<48 && len(src) < 1<<48
 ensures result1 == nil ==> len(result0) <= room && decodes(*d, src, result0)
 ensures result1 != nil ==> bad(src) || nothing(*d, src, room)'''
 H=Package('huffgo','huff0',['bitreader.go','huff0.go','decompress.go','decompress_asm.go'],HCUTS,HLOOPS,HCONTRACTS)
-H.write('bitreader.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math/bits"\n\t"slices"\n)\n',H.decl('type bitReaderShifted struct'),*(H.fn(x) for x in HCONTRACTS if x!=DEC))
-H.write('decompress.go','import "errors"\n','const '+H.const('tableLogMax').strip()+'\n\nvar '+H.find(r'^\t(ErrMaxDecodedSizeExceeded = .*)$','ErrMaxDecodedSizeExceeded').group(1)+'\n',
- H.decl('type dTable struct'),H.decl('type dEntrySingle struct'),H.decl('type Decoder struct'),H.fn(DEC))
+H.write('bitreader.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math/bits"\n\t"slices"\n)\n',H.decl('type bitReaderShifted struct'),*(H.fn(x) for x in HCONTRACTS if x not in (DEC,DEC4)))
+H.write('decompress.go','import (\n\t"errors"\n\t"fmt"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(H.const,['tableLogMax','fallback8BitSize','fastSymbols','fast8bSymbols','fast4bSymbols']))+'\n)\n\nvar '+H.find(r'^\t(ErrMaxDecodedSizeExceeded = .*)$','ErrMaxDecodedSizeExceeded').group(1)+'\n',
+ H.decl('type dTable struct'),H.decl('type dEntrySingle struct'),H.decl('type Decoder struct'),H.fn(DEC),H.fn(DEC4))
 H.done()

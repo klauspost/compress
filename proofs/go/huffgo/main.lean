@@ -170,20 +170,21 @@ theorem bitReaderShifted.init.correct : bitReaderShifted.init.spec := by
   all_goals go_zeta
   all_goals h_ptr b
   all_goals simp only [Go2Lean.natCast_eq_cast, Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, len_int, show (1 : Int64).toInt = 1 from rfl, show (8 : Int64).toInt = 8 from rfl] at *
-  case vc4.some => exact last_none (by omega)
+  case vc5.some => exact last_none (by omega)
   all_goals have hs : 0 < s.data.size := by omega
   all_goals first | (rw [last_index hs]; omega) | skip
-  case vc12.some => 
+  case vc14.some =>
     show List.getLastD _ _ = _
     rw [last_of hs]
     have e : (s.len - 1).toInt.toNat = s.data.size - 1 := by rw [last_index hs]; omega
     simp_all
-  case vc16.some => exact within_new s
-  case vc17.some => rw [conv_len]; omega
+  case vc18.some => exact within_new s
+  case vc19.some => rw [conv_len]; omega
   all_goals first | with_reducible assumption | skip
   all_goals first
     | exact byte_ne (by with_reducible assumption)
     | exact byte_lt _
+    | exact not_bad hs (by with_reducible assumption)
     | exact .inl (within_new s)
     | exact .inl (filled_one (by with_reducible assumption)).1
     | exact (started_long (by omega) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).1

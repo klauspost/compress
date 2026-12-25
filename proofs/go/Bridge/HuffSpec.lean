@@ -33,4 +33,36 @@ structure Looped (T : Table) (src : List Nat) (r r' : Rd) (dst dst' : List Nat) 
   rest : ∀ i, k ≤ i → dst'.getD i 0 = dst.getD i 0
   reader : r'.Full src
   at' : r'.at = pos T (stream src) r.at k
+
+/-! Four streams. -/
+/-- The entries for a code are all that begin with its bits. `ReadTable` makes such tables. -/
+def Table.Prefix (T : Table) : Prop :=
+  ∀ x y, x < 2 ^ T.L → y < 2 ^ T.L → x / 2 ^ (T.L - T.entry x % 256) = y / 2 ^ (T.L - T.entry x % 256) → T.entry y = T.entry x
+/-- Where stream `i` of four starts: six bytes with the sizes of the first three come before them. RFC 8878, 4.2.2. -/
+def from4 (src : List Nat) : Nat → Nat
+  | 0 => 6
+  | i + 1 => from4 src i + (src.getD (2 * i) 0 + 256 * src.getD (2 * i + 1) 0)
+/-- Stream `i`. The last one has all that is left. -/
+def part (src : List Nat) (i : Nat) : List Nat := (src.drop (from4 src i)).take ((if i < 3 then from4 src (i + 1) else src.length) - from4 src i)
+/-- How many bytes each stream but the last decodes to, if `n` are to come out. -/
+def every (n : Nat) : Nat := (n + 3) / 4
+/-- What stream `i` puts into the output. -/
+def slot (out : List Nat) (i : Nat) : List Nat := (out.drop (every out.length * i)).take (every out.length)
+/-- `out` is what the four streams decode to. -/
+structure Decodes4 (T : Table) (src out : List Nat) : Prop where
+  sizes : from4 src 3 < src.length ∧ 3 * every out.length ≤ out.length
+  streams : ∀ i, i < 4 → (part src i).getLastD 0 ≠ 0 ∧ Decodes T (stream (part src i)) (start (part src i)) (slot out i)
+/-- The stream `inn` is in the input from byte `s` on. -/
+def Within (src inn : List Nat) (s : Nat) : Prop := s + inn.length ≤ src.length ∧ inn = (src.drop s).take inn.length
+/-- What a `decompress4x_…main_loop_asm` asks for: the four readers are full, their streams are at `st` in the input, and there is room for `limit` symbols of each. -/
+structure Asked4 (src : List Nat) (inn : Nat → List Nat) (r : Nat → Rd) (cap ev limit : Nat) (st : Nat → Nat) : Prop where
+  streams : ∀ i, i < 4 → Within src (inn i) (st i) ∧ (r i).Full (inn i)
+  room : limit ≤ ev ∧ 3 * ev + limit ≤ cap
+/-- It decoded `k` symbols of each stream, and left the readers at `r'` and the output `dst'`. A reader can be below the start of its stream: `o` and `c` say where in the
+input. In `value` there is a one bit just below the bits that are left. -/
+structure Looped4 (T : Table) (src : List Nat) (r r' : Nat → Rd) (dst dst' : List Nat) (ev limit : Nat) (st : Nat → Nat) (k : Nat) : Prop where
+  size : k ≤ limit ∧ dst'.length = dst.length
+  out : ∀ i, i < 4 → ∀ j, j < k → dst'.getD (ev * i + j) 0 = sym T (stream src) (8 * st i + (r i).at) j
+  readers : ∀ i, i < 4 → ∃ o c, o + 8 ≤ src.length ∧ c ≤ 7 ∧ 8 * o + 64 - c = pos T (stream src) (8 * st i + (r i).at) k ∧
+    (r' i).o = (o + 2 ^ 64 - st i) % 2 ^ 64 ∧ (r' i).v = (stream src / 2 ^ (8 * o) % 2 ^ 64 ||| 1) * 2 ^ c % 2 ^ 64
 end Zstd.Huff
