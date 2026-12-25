@@ -114,7 +114,7 @@ In `decode`, `executeSimple` and `decodeSyncSimple`:
 - The fields `outCap` and `litCap` stand for the capacities of `out` and `literals`. After `append`,
   `outCap` is the least that Go guarantees.
 - `executeSimple` puts the longer output in new memory, where zstd reslices the old. So does
-  `decodeSyncSimple`, and its history is a copy of the dictionary when it takes that.
+  `decodeSyncSimple`.
 - The debug output is left out.
 
 Of `encode`, only the loop that calls the assembly is here, as a function `encodeSeqs`: its parameters
