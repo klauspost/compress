@@ -3,7 +3,10 @@
 //lean:import Bridge.DecFacts
 //lean:import Bridge.ExeSpec
 //lean:import Bridge.SyncSpec
+//lean:import Bridge.StartSpec
 package decgo
+
+import "slices"
 
 // good says that the tables, the states, the reader and the repeated offsets are what initialize makes.
 //
@@ -156,3 +159,148 @@ func (s *sequenceDecs) decodeSyncAsm(hist, out []byte, windowSize int, useSafe, 
 	out[0] = 0
 	return
 }
+
+// reads says that b is somewhere in its stream.
+//
+//lean:def (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).Ok (b.«in».data.toList.map (·.toNat))
+func reads(b bitReader) bool { return true }
+
+// begins says that b is at the start of the stream in.
+//
+//lean:def b.«in» = in_ ∧ (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).Ok (in_.data.toList.map (·.toNat)) ∧ (b.cursor.toBitVec.toNat = 0 ∨ b.cursor.toBitVec.toNat + 8 ≤ in_.data.size) ∧ b.bitsRead.toNat ≤ 64 ∧ (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).at = Zstd.Huff.start (in_.data.toList.map (·.toNat)) ∧ (in_.data.toList.map (·.toNat)).getLastD 0 ≠ 0
+func begins(b bitReader, in_ []byte) bool { return true }
+
+// empty says that in has no start: it is empty, or its last byte is 0.
+//
+//lean:def (in_.data.toList.map (·.toNat)).getLastD 0 = 0
+func empty(in_ []byte) bool { return true }
+
+// loaded32 says that v is the 4 bytes at i.
+//
+//lean:def v.toNat = Zstd.Huff.stream (b.data.toList.map (·.toNat)) / 2 ^ (8 * i.toBitVec.toNat) % 2 ^ 32
+func loaded32(b []byte, i int, v uint32) bool { return true }
+
+// loaded64 says that v is the 8 bytes at i.
+//
+//lean:def v.toNat = Zstd.Huff.stream (b.data.toList.map (·.toNat)) / 2 ^ (8 * i.toBitVec.toNat) % 2 ^ 64
+func loaded64(b []byte, i int, v uint64) bool { return true }
+
+// load32 stands for internal/le's Load32, which needs unsafe.
+//
+//lean:trusted
+//lean:requires 0 <= i && i <= len(b)-4
+//lean:ensures loaded32(b, i, result)
+func load32(b []byte, i int) uint32 { return uint32(b[i]) }
+
+// load64 stands for internal/le's Load64, which needs unsafe.
+//
+//lean:trusted
+//lean:requires 0 <= i && i <= len(b)-8
+//lean:ensures loaded64(b, i, result)
+func load64(b []byte, i int) uint64 { return uint64(b[i]) }
+
+// log2 is n == log2(v).
+//
+//lean:def n.toNat = Nat.log2 v.toNat
+func log2(v, n uint32) bool { return true }
+
+// first64 says that c is b with the first 8 bytes in value.
+//
+//lean:def c.«in» = b.«in» ∧ (⟨c.value.toNat, c.cursor.toBitVec.toNat, c.bitsRead.toNat⟩ : Zstd.Dec.Bits).Ok (b.«in».data.toList.map (·.toNat)) ∧ c.cursor.toBitVec.toNat + 8 = b.cursor.toBitVec.toNat ∧ c.bitsRead = 0
+func first64(b, c bitReader) bool { return true }
+
+// filled says that c is b at the same bit, with at least 32 bits in value or the rest of the stream.
+//
+//lean:def c.«in» = b.«in» ∧ (⟨c.value.toNat, c.cursor.toBitVec.toNat, c.bitsRead.toNat⟩ : Zstd.Dec.Bits).Ok (b.«in».data.toList.map (·.toNat)) ∧ 8 * c.cursor.toBitVec.toNat + b.bitsRead.toNat = 8 * b.cursor.toBitVec.toNat + c.bitsRead.toNat ∧ (c.cursor.toBitVec.toNat = 0 ∨ c.bitsRead.toNat ≤ 32) ∧ (c = b ∧ b.bitsRead.toNat < 32 ∨ c.cursor.toBitVec.toNat = 0 ∨ c.cursor.toBitVec.toNat + 4 = b.cursor.toBitVec.toNat)
+func filled(b, c bitReader) bool { return true }
+
+// filling says that c is b with some of the last bytes of the stream in value, and all of them counted in bitsRead.
+//
+//lean:def c.«in» = b.«in» ∧ c.value.toNat = Zstd.Huff.stream (b.«in».data.toList.map (·.toNat)) / 2 ^ (8 * c.cursor.toBitVec.toNat) % 2 ^ 64 ∧ c.cursor.toBitVec.toNat ≤ b.cursor.toBitVec.toNat ∧ b.cursor.toBitVec.toNat ≤ 3 ∧ c.bitsRead.toNat + 8 * b.cursor.toBitVec.toNat = b.bitsRead.toNat
+func filling(b, c bitReader) bool { return true }
+
+// shifted says that r is the n bits of value behind the first bitsRead ones, and that c is b behind them.
+//
+//lean:def c = { b with bitsRead := b.bitsRead + n } ∧ r.toNat < 2 ^ n.toNat ∧ (b.bitsRead.toNat + n.toNat ≤ 64 → r.toNat = b.value.toNat / 2 ^ (64 - b.bitsRead.toNat - n.toNat) % 2 ^ n.toNat)
+func shifted(b, c bitReader, n uint8, r uint32) bool { return true }
+
+// got says that r is the next n bits, if value has as many, and that c is b behind them.
+//
+//lean:def c = { b with bitsRead := b.bitsRead + n } ∧ 0 ≤ r.toInt ∧ r.toInt < 2 ^ n.toNat ∧ (b.bitsRead.toNat + n.toNat ≤ 64 → Zstd.Seq.take (Zstd.Huff.stream (b.«in».data.toList.map (·.toNat))) (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).at n.toNat = some (r.toInt.toNat, (⟨c.value.toNat, c.cursor.toBitVec.toNat, c.bitsRead.toNat⟩ : Zstd.Dec.Bits).at))
+func got(b, c bitReader, n uint8, r int) bool { return true }
+
+// words says that dt has 1<<log words.
+//
+//lean:def log.toNat ≤ 9 ∧ dt.data.size = 2 ^ log.toNat
+func words(dt []decSymbol, log uint8) bool { return true }
+
+// began says that st is the state that the next log bits of b choose from dt, and that c is b behind them. If b has not as many, bitsRead is above 64.
+//
+//lean:def c.«in» = b.«in» ∧ (⟨c.value.toNat, c.cursor.toBitVec.toNat, c.bitsRead.toNat⟩ : Zstd.Dec.Bits).Ok (b.«in».data.toList.map (·.toNat)) ∧ (c.cursor.toBitVec.toNat = 0 ∨ c.cursor.toBitVec.toNat = b.cursor.toBitVec.toNat ∨ c.cursor.toBitVec.toNat + 4 = b.cursor.toBitVec.toNat) ∧ c.bitsRead.toNat ≤ b.bitsRead.toNat + log.toNat ∧ (64 < b.bitsRead.toNat → 64 < c.bitsRead.toNat) ∧ ∃ i, i < 2 ^ log.toNat ∧ st = dt.data[i]! ∧ (b.bitsRead.toNat ≤ 64 → Zstd.Seq.take (Zstd.Huff.stream (b.«in».data.toList.map (·.toNat))) (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).at log.toNat = if c.bitsRead.toNat ≤ 64 then some (i, (⟨c.value.toNat, c.cursor.toBitVec.toNat, c.bitsRead.toNat⟩ : Zstd.Dec.Bits).at) else none)
+func began(b, c bitReader, log uint8, dt []decSymbol, st decSymbol) bool { return true }
+
+// begun says the same of a sequenceDec, whose table stays.
+//
+//lean:def (∃ dt, dt.data.toList = (s.fse.getD default).dt.data.toList.take (2 ^ (s.fse.getD default).actualTableLog.toNat) ∧ began b c (s.fse.getD default).actualTableLog dt t.state.state) ∧ t = { s with state := t.state }
+func begun(s, t sequenceDec, b, c bitReader) bool { return true }
+
+// holds says that the table has the words that its log says.
+//
+//lean:def d.dt.data.size = 512 ∧ d.actualTableLog.toNat ≤ 9
+func holds(d fseDecoder) bool { return true }
+
+// goodLL says that the table is one for literal lengths.
+//
+//lean:def Zstd.Dec.Usable .ll (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat d.maxBits.toNat
+func goodLL(d fseDecoder) bool { return true }
+
+// goodOF says that the table is one for offsets.
+//
+//lean:def Zstd.Dec.Usable .off (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat d.maxBits.toNat
+func goodOF(d fseDecoder) bool { return true }
+
+// goodML says that the table is one for match lengths.
+//
+//lean:def Zstd.Dec.Usable .ml (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat d.maxBits.toNat
+func goodML(d fseDecoder) bool { return true }
+
+// offsets says that none of the repeated offsets is 0.
+//
+//lean:def p.data.size = 3 ∧ 1 ≤ (p.data[0]!).toInt ∧ 1 ≤ (p.data[1]!).toInt ∧ 1 ≤ (p.data[2]!).toInt
+func offsets(p [3]int) bool { return true }
+
+// far says that value has 8 bytes of the stream, or its first ones.
+//
+//lean:def b.cursor.toBitVec.toNat = 0 ∨ b.cursor.toBitVec.toNat + 8 ≤ b.«in».data.size
+func far(b bitReader) bool { return true }
+
+// started says that t has the first states that the stream of b says, and that the rest of it is s with what initialize gets.
+//
+//lean:def (⟨(t.br.getD default).«in».data.toList.map (·.toNat), (t.br.getD default).value.toNat, (t.br.getD default).cursor.toBitVec.toNat, (t.br.getD default).bitsRead.toNat, fun | .ll => (t.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (t.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (t.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (t.litLengths.fse.getD default).actualTableLog.toNat | .ml => (t.matchLengths.fse.getD default).actualTableLog.toNat | .off => (t.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (t.litLengths.fse.getD default).maxBits.toNat | .ml => (t.matchLengths.fse.getD default).maxBits.toNat | .off => (t.offsets.fse.getD default).maxBits.toNat, fun | .ll => t.litLengths.state.state.toNat | .ml => t.matchLengths.state.state.toNat | .off => t.offsets.state.state.toNat, ⟨(t.prevOffset.data[0]!).toBitVec.toNat, (t.prevOffset.data[1]!).toBitVec.toNat, (t.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In).Begun (⟨b.value.toNat, b.cursor.toBitVec.toNat, b.bitsRead.toNat⟩ : Zstd.Dec.Bits).at ∧ (t.br.getD default).«in» = b.«in» ∧ t = { s with litLengths := { s.litLengths with state := t.litLengths.state }, offsets := { s.offsets with state := t.offsets.state }, matchLengths := { s.matchLengths with state := t.matchLengths.state }, br := t.br, prevOffset := prev, maxBits := t.maxBits, windowSize := w, out := out, outCap := outCap }
+func started(b bitReader, s, t sequenceDecs, prev [3]int, w int, out []byte, outCap int) bool {
+	return true
+}
+
+// is says that c is b.
+//
+//lean:def c = b
+func is(b, c bitReader) bool { return true }
+
+// clone is a copy of b.
+//
+//lean:requires b != nil
+//lean:ensures result != nil && is(*b, *result)
+func clone(b *bitReader) *bitReader {
+	return &bitReader{in: slices.Clone(b.in), value: b.value, cursor: b.cursor, bitsRead: b.bitsRead}
+}
+
+// firsts says that dt is the first n words of the table.
+//
+//lean:def dt.data.toList = d.dt.data.toList.take n.toInt.toNat
+func firsts(d fseDecoder, n int, dt []decSymbol) bool { return true }
+
+// table is d.dt[:n], in new memory.
+//
+//lean:requires d != nil && 0 <= n && n <= 512 && holds(*d)
+//lean:ensures len(result) == n && firsts(*d, n, result)
+func table(d *fseDecoder, n int) []decSymbol { return slices.Clone(d.dt[:n]) }

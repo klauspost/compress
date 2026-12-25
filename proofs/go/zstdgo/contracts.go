@@ -1,6 +1,7 @@
 // Package zstdgo is zstd's readNCount and buildDtable, with the contract of the assembly that they call.
 //
 //lean:import Bridge.Spec
+//lean:import Bridge.StartSpec
 package zstdgo
 
 // asmOk is what the assembly asks for: Vars.Ok of the assembly proofs.
@@ -17,6 +18,31 @@ func asmBuilt(d, e fseDecoder, ext symbolExt) bool { return true }
 //
 //lean:def ∀ u, u < 2 ^ d.actualTableLog.toNat → (d.dt.data.toList.map (·.toNat)).getD u 0 = Zstd.Fse.cellWord ((ext.data.toList.map (·.toNat)).getD (Zstd.Fse.cell d.actualTableLog.toNat (⟨d.dt.data.toList.map (·.toNat), d.symbolLen.toNat, d.actualTableLog.toNat, d.maxBits.toNat, d.stateTable.data.toList.map (·.toNat), d.norm.data.toList.map (·.toInt), d.preDefined.toNat⟩ : Zstd.Fse.Vars).probs u).sym 0) (Zstd.Fse.cell d.actualTableLog.toNat (⟨d.dt.data.toList.map (·.toNat), d.symbolLen.toNat, d.actualTableLog.toNat, d.maxBits.toNat, d.stateTable.data.toList.map (·.toNat), d.norm.data.toList.map (·.toInt), d.preDefined.toNat⟩ : Zstd.Fse.Vars).probs u)
 func table(d fseDecoder, ext symbolExt) bool { return true }
+
+// most says that maxBits is the number of extra bits of the last symbol.
+//
+//lean:def 0 < d.symbolLen.toNat → d.maxBits.toNat = (ext.data.toList.map (·.toNat)).getD (d.symbolLen.toNat - 1) 0 / 256 % 256
+func most(d fseDecoder, ext symbolExt) bool { return true }
+
+// rows says that ext has the meaning of each code of the table t.
+//
+//lean:def Zstd.Dec.Rows (Zstd.Dec.part t.toNat) (ext.data.toList.map (·.toNat))
+func rows(t tableIndex, ext symbolExt) bool { return true }
+
+// good says that d is a table that the decoders can use: the one of RFC 8878 for its probabilities, with the meaning of each code.
+//
+//lean:def Zstd.Dec.Made (Zstd.Dec.part t.toNat) (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) ∧ Zstd.Dec.Usable (Zstd.Dec.part t.toNat) (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat d.maxBits.toNat
+func good(t tableIndex, d fseDecoder) bool { return true }
+
+// kept says that e has the probabilities of d.
+//
+//lean:def e.symbolLen = d.symbolLen ∧ e.actualTableLog = d.actualTableLog ∧ e.norm.data.toList.map (·.toInt) = d.norm.data.toList.map (·.toInt)
+func kept(d, e fseDecoder) bool { return true }
+
+// known says that the first n symbols are codes of the table t.
+//
+//lean:def n.toNat ≤ Zstd.Dec.codes (Zstd.Dec.part t.toNat)
+func known(t tableIndex, n uint16) bool { return true }
 
 // full says that ext has an entry for each symbol. Go2lean takes len of a pointer to an array as a constant.
 //
@@ -38,8 +64,8 @@ func (s *fseDecoder) fillDtable(ext *symbolExt) error {
 //
 //lean:requires s != nil && len(s.norm) == 256 && len(s.dt) == 512 && ext != nil && full(*ext)
 //lean:requires b != nil && 0 <= b.off && b.off <= len(b.b) && len(b.b) < 1<<62
-//lean:requires t <= 2
-//lean:ensures result == nil ==> table(*s, *ext)
+//lean:requires t <= 2 && rows(t, *ext)
+//lean:ensures result == nil ==> s != nil && good(t, *s)
 func (s *fseDecoder) readAndBuild(b *byteReader, t tableIndex, ext *symbolExt) error {
 	if err := s.readNCount(b, t); err != nil {
 		return err
@@ -77,3 +103,93 @@ func run(charnum, n uint16, count uint, bits uint32, buf []byte, off int) bool {
 //
 //lean:def to_.toInt = from_.toInt + n.toNat
 func moved(from_, to_ int, n uint) bool { return to_ == from_+int(n) }
+
+// packed says that r has the four parts.
+//
+//lean:def r.toNat = n.toNat + 256 * a.toNat + 65536 * s.toNat + 4294967296 * b.toNat
+func packed(r decSymbol, n, a uint8, s uint16, b uint32) bool { return true }
+
+// meant says that r is the word of symbol c, without a next state.
+//
+//lean:def r.toNat = 256 * (t.data[c.toNat]!).addBits.toNat + 4294967296 * (t.data[c.toNat]!).baseLine.toNat
+func meant(t []baseOffset, c uint8, r decSymbol) bool { return true }
+
+// only says that r is the only state of d.
+//
+//lean:def d.actualTableLog = 0 ∧ d.dt.data.size = 512 ∧ d.dt.data[0]! = r ∧ d.maxBits.toNat = r.toNat / 256 % 256
+func only(d fseDecoder, r decSymbol) bool { return true }
+
+// next says that base is what the numbers of the first n codes, from b on, leave.
+//
+//lean:def base.toNat = b.toNat + ((bits.data.toList.take n.toInt.toNat).map fun x => 2 ^ x.toNat).sum
+func next(b uint32, bits []uint8, n int, base uint32) bool { return true }
+
+// in31 says that the numbers of all codes fit in 31 bits.
+//
+//lean:def b.toNat + (bits.data.toList.map fun x => 2 ^ x.toNat).sum ≤ 2 ^ 31 ∧ ∀ x ∈ bits.data.toList, x.toNat ≤ 30
+func in31(b uint32, bits []uint8) bool { return true }
+
+// based says that the first n rows begin where the one before ends.
+//
+//lean:def ∀ j : Nat, j < n.toInt.toNat → (dst.data[j]!).addBits = bits.data[j]! ∧ (dst.data[j]!).baseLine.toNat = b.toNat + ((bits.data.toList.take j).map fun x => 2 ^ x.toNat).sum
+func based(b uint32, bits []uint8, dst []baseOffset, n int) bool { return true }
+
+// each says it of all rows.
+//
+//lean:def based b bits dst bits.len
+func each(b uint32, bits []uint8, dst []baseOffset) bool { return true }
+
+// plain says that the first n rows have no extra bits.
+//
+//lean:def ∀ j : Nat, j < n.toInt.toNat → (t.data[j]!).addBits = 0 ∧ (t.data[j]!).baseLine.toNat = j + from_.toNat
+func plain(t []baseOffset, n int, from_ uint32) bool { return true }
+
+// means says that t has the meaning of each code of the table i.
+//
+//lean:def t.data.size = Zstd.Dec.codes (Zstd.Dec.part i.toNat) ∧ ∀ c r, Zstd.Dec.row (Zstd.Dec.part i.toNat) c = some r → Zstd.Dec.cell (Zstd.Dec.part i.toNat) (256 * (t.data[c]!).addBits.toNat + 4294967296 * (t.data[c]!).baseLine.toNat) = ⟨0, 0, r.2, r.1⟩
+func means(i tableIndex, t []baseOffset) bool { return true }
+
+// upto says that ext has the meaning of the first n codes.
+//
+//lean:def ∀ c r, c < n.toInt.toNat → Zstd.Dec.row (Zstd.Dec.part i.toNat) c = some r → Zstd.Dec.cell (Zstd.Dec.part i.toNat) ((ext.data.toList.map (·.toNat)).getD c 0) = ⟨0, 0, r.2, r.1⟩
+func upto(i tableIndex, ext symbolExt, n int) bool { return true }
+
+// standard says that d has the probabilities that RFC 8878 gives for the predefined table i.
+//
+//lean:def d.actualTableLog.toNat = (Zstd.Dec.default' (Zstd.Dec.part i.toNat)).1 ∧ (d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat = (Zstd.Dec.default' (Zstd.Dec.part i.toNat)).2
+func standard(i tableIndex, d fseDecoder) bool { return true }
+
+// single says that d has one state, for the code v of the table i, as RLE_Mode has it.
+//
+//lean:def d.actualTableLog.toNat = 0 ∧ (∃ r, Zstd.Dec.row (Zstd.Dec.part i.toNat) v.toNat = some r ∧ Zstd.Dec.cell (Zstd.Dec.part i.toNat) ((d.dt.data.toList.map (·.toNat)).getD 0 0) = ⟨0, 0, r.2, r.1⟩) ∧ Zstd.Dec.Usable (Zstd.Dec.part i.toNat) (d.dt.data.toList.map (·.toNat)) d.actualTableLog.toNat d.maxBits.toNat
+func single(i tableIndex, v uint8, d fseDecoder) bool { return true }
+
+// meanings is how initPredefined makes symbolExtX[i], from symbolTableX[i].
+//
+//lean:requires i <= 2
+//lean:ensures means(i, result0) && full(result1) && rows(i, result1)
+func meanings(i tableIndex) ([]baseOffset, symbolExt) {
+	var t []baseOffset
+	switch i {
+	case tableLiteralLengths:
+		t = literalLengthRows()
+	case tableOffsets:
+		t = offsetRows()
+	default:
+		t = matchLengthRows()
+	}
+	return t, extRows(i, t)
+}
+
+// rle is what prepareSequences does for RLE_Mode, with symbolTableX[i] for t.
+//
+//lean:requires i <= 2 && means(i, t) && s != nil && len(s.dt) == 512
+//lean:ensures result == nil ==> s != nil && single(i, v, *s)
+func (s *fseDecoder) rle(i tableIndex, v uint8, t []baseOffset) error {
+	symb, err := decSymbolValue(v, t)
+	if err != nil {
+		return err
+	}
+	s.setRLE(symb)
+	return nil
+}

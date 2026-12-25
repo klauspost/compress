@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute,sync}.go and encgo/{encode,ctable}.go: the Go code of zstd and huff0
+"""Writes zstdgo/{fse,bytereader,tables}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute,sync,start}.go and encgo/{encode,ctable}.go: the Go code of zstd and huff0
 that is proved, with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
@@ -23,6 +23,9 @@ class Package:
         return m[0]
     def const(p,n): return '\t'+p.find(r'^(?:const|\t)\s*('+n+r'\s+(?:tableIndex\s+)?= .*)$','the constant '+n).group(1)
     def line(p,x): return p.find('^'+x+'.*$',x).group(0)
+    def fields(p,t,names):
+        """These fields of a struct."""
+        return '\n'.join(re.search(rf'^\t{n}\s.*$',p.find(rf'^type {t} struct \{{\n(?:.*\n)*?\}}',t).group(0),re.M).group(0) for n in names)
     def cut(p,t):
         for a,b,_ in p.cuts:
             if a in t: t=t.replace(a,b); p.used.add(a)
@@ -56,6 +59,13 @@ class Package:
 CUTS=[
 ('	return s.buildDtable(&symbolExtX[t])\n','	return nil\n',"go2lean has no address of an element of a package's variable: readAndBuild makes this call, and gets the address as a parameter"),
 ]
+PRE='go2lean has no sync.Once and no variables of a package that change: each table that initPredefined makes is the result of a function'
+FIRST='go2lean has no range over a part of a slice that the loop writes to: the loop counts to the length of the part'
+CUTS+=[
+('		for i := range tmp[:16] {\n','		for i := range 16 {\n',FIRST),('		for i := range tmp[:32] {\n','		for i := range 32 {\n',FIRST),
+('		tmp = make([]baseOffset, 53)\n','		tmp := make([]baseOffset, 53)\n',PRE),('		tmp = make([]baseOffset, maxOffsetBits+1)\n','		tmp := make([]baseOffset, maxOffsetBits+1)\n',PRE),
+('				symbolExtX[i][j] = ','				ext[j] = ',PRE),
+]
 R='b != nil && b.off >= 0 && len(b.b)-b.off >= 4 && len(b.b) < 1<<62'
 LOOPS=[
 ('	for remaining > 1 && charnum <= maxSymbol {',f'''invariant s != nil && {R}
@@ -86,10 +96,12 @@ requires t <= 2
 decreases 4-(len(b.b)-b.off)
 ensures result == nil ==> b != nil && 0 <= b.off
 ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)
-ensures result == nil ==> s.symbolLen <= 53
+ensures result == nil ==> s.symbolLen <= 53 && known(t, s.symbolLen)
 ensures result == nil ==> s != nil && len(s.dt) == 512''',
 'func (s *fseDecoder) buildDtable(':'''requires s != nil && ext != nil && full(*ext) && len(s.dt) == 512 && valid(s.norm, s.symbolLen, s.actualTableLog)
-ensures result == nil ==> table(*s, *ext)''',
+ensures result == nil ==> table(*s, *ext) && most(*s, *ext)
+ensures old(s).symbolLen <= 53 ==> result == nil
+ensures result == nil ==> s != nil && kept(*old(s), *s) && len(s.dt) == 512''',
 'func (b *byteReader) advance(':'''requires b != nil && 0 <= b.off && b.off <= len(b.b) && n <= 1<<20 && len(b.b) < 1<<62
 ensures b != nil && moved(old(b.off), b.off, n) && len(b.b) == len(old(b).b)''',
 'func (b byteReader) Uint32() ':'requires 0 <= b.off && b.off <= len(b.b)',
@@ -97,12 +109,38 @@ ensures b != nil && moved(old(b.off), b.off, n) && len(b.b) == len(old(b).b)''',
 'func (b byteReader) remain() ':'''requires 0 <= b.off && b.off <= len(b.b)
 ensures result == len(b.b)-b.off''',
 }
+LOOPS+=[
+('	for i, bit := range bits {','invariant len(dst) == len(bits) && based(old(base), bits, dst, i) && next(old(base), bits, i, base)'),
+('		for i := range 16 {','invariant len(tmp) == 36 && plain(tmp, i, 0)'),
+('		for i := range 32 {','invariant len(tmp) == 53 && plain(tmp, i, 3)'),
+('			for j, lu := range t {','invariant full(ext) && upto(i, ext, j)'),
+]
+TCONTRACTS={
+'func newDecSymbol(':'ensures packed(result, nbits, addBits, newState, baseline)',
+'func decSymbolValue(':'''requires len(t) <= 256
+ensures result1 == nil ==> int(symb) < len(t) && meant(t, symb, result0)
+ensures result1 != nil ==> len(t) <= int(symb)''',
+'func (s *fseDecoder) setRLE(':'''requires s != nil && len(s.dt) == 512
+ensures s != nil && only(*s, symbol)''',
+'func fillBase(':'''requires len(bits) == len(dst) && in31(base, bits)
+ensures len(dst) == len(old(dst)) && each(base, bits, dst)''',
+}
+CONTRACTS|=TCONTRACTS
 Z=Package('zstdgo','zstd',None,CUTS,LOOPS,CONTRACTS)
 consts=['tablelogAbsoluteMax','maxMemoryUsage','maxTableLog','maxTablesize','minTablelog','maxSymbolValue','debug','debugAsserts','tableLiteralLengths','tableOffsets','tableMatchLengths',
  'maxLiteralLengthSymbol','maxOffsetLengthSymbol','maxMatchLengthSymbol']
 Z.write('fse.go','import (\n\t"errors"\n\t"fmt"\n)\n',Z.line('type tableIndex')+'\n','const (\n'+'\n'.join(map(Z.const,consts))+'\n)\n\nvar '+Z.find(r'^\t(maxTableSymbol = .*)$','maxTableSymbol').group(1)+'\n',
  Z.decl('type fseDecoder struct'),Z.line('type decSymbol')+'\n',Z.fn('func (d decSymbol) addBits('),Z.line('type symbolExt')+'\n',Z.fn('func (s *fseDecoder) readNCount('),Z.fn('func (s *fseDecoder) buildDtable('))
 Z.write('bytereader.go',Z.decl('type byteReader struct'),*(Z.fn(x) for x in CONTRACTS if 'byteReader)' in x))
+def made(name,ens,n,var):
+    """A part of initPredefined that makes a table, as a function."""
+    return lean(ens)+f'func {name}() []baseOffset {{\n'+Z.piece(n,f'		symbolTableX[{var}] = tmp')+'	return tmp\n}\n'
+Z.write('tables.go','import (\n\t"fmt"\n\t"math"\n)\n','const (\n'+Z.const('maxOffsetBits')+'\n)\n',Z.decl('type baseOffset struct'),*map(Z.fn,TCONTRACTS),
+ made('literalLengthRows','ensures means(0, result)','		tmp := make([]baseOffset, 36)\n','tableLiteralLengths'),made('matchLengthRows','ensures means(2, result)','		tmp = make([]baseOffset, 53)\n','tableMatchLengths'),
+ made('offsetRows','ensures means(1, result)','		tmp = make([]baseOffset, maxOffsetBits+1)\n','tableOffsets'),
+ lean('requires i <= 2 && means(i, t)\nensures full(result) && rows(i, result)')+'func extRows(i tableIndex, t []baseOffset) symbolExt {\n	var ext symbolExt\n'+Z.piece('			for j, lu := range t {\n','		}\n\n		// Fill predefined')+'	return ext\n}\n',
+ lean('requires i <= 2 && ext != nil && full(*ext) && rows(i, *ext)\nensures result1 == nil && result0 != nil && good(i, *result0) && standard(i, *result0)')+'func predefined(i tableIndex, ext *symbolExt) (*fseDecoder, error) {\n	f := new(fseDecoder)\n'+
+ Z.piece('			switch tableIndex(i) {\n','			if err := f.buildDtable(')+'	err := f.buildDtable(ext)\n	return f, err\n}\n')
 Z.done()
 
 # huff0's Decompress1X, for amd64 and arm64, and its bit reader.
@@ -340,12 +378,53 @@ ensures result0 && result1 == nil ==> written(*old(s), hist, *s)
 ensures result1 != nil ==> rejected(*old(s), hist)''',
 }
 DCONTRACTS|=SCONTRACTS
-D=Package('decgo','zstd',['seqdec_asm.go','seqdec.go','bitreader.go','fse_decoder.go','blockdec.go','zstd.go'],DCUTS,[],{k:v for k,v in DCONTRACTS.items() if v})
+COPY='go2lean has no two names for the same memory: the reader and the decoders get copies of what nobody writes to'
+MSG='the text of an error that initialize wraps is left out'
+DCUTS+=[
+('le.Load32(','load32(','the loads of internal/le have their contracts in contracts.go'),('le.Load64(','load64(','the loads of internal/le have their contracts in contracts.go'),
+('	b.in = in\n','	b.in = slices.Clone(in)\n',COPY),('	s.dt = dt\n','	s.dt = slices.Clone(dt)\n',COPY),
+('	s.state = dt[br.getBits(tableLog)]\n','	i := br.getBits(tableLog)\n	s.state = dt[i]\n','go2lean wants a call that writes in a statement of its own'),
+('s.fse.dt[:1<<s.fse.actualTableLog]','table(s.fse, 1<<s.fse.actualTableLog)',COPY),
+(', out []byte) error {\n',', out []byte, outCap int) error {\n',CAPS),
+('	s.br = br\n','	s.br = clone(br)\n',COPY),('	s.windowSize = hist.windowSize\n	s.out = out\n','	s.windowSize = hist.windowSize\n	s.out, s.outCap = slices.Clone(out), outCap\n',CAPS),
+('"litLengths:" + err.Error()','"litLengths:"',MSG),('"offsets:" + err.Error()','"offsets:"',MSG),('"matchLengths:" + err.Error()','"matchLengths:"',MSG),
+]
+BR='func (b *bitReader) '
+ICONTRACTS={
+'func highBits(':'''requires val != 0 && val < 256
+ensures log2(val, n)''',
+BR+'get32BitsFast(':'''requires b != nil && 1 <= n && n <= 32
+ensures b != nil && shifted(*old(b), *b, n, result)''',
+BR+'getBits(':'''requires b != nil && n <= 32 && reads(*b)
+ensures b != nil && got(*old(b), *b, n, result)''',
+BR+'fillFastStart(':'''requires b != nil && 8 <= b.cursor && b.cursor <= len(b.in)
+ensures b != nil && first64(*old(b), *b)''',
+BR+'fill(':'''requires b != nil && reads(*b) && 0 <= b.cursor && b.cursor <= len(b.in)
+ensures b != nil && 0 <= b.cursor && b.cursor <= len(b.in) && filled(*old(b), *b)''',
+BR+'init(':'''requires b != nil && len(in) < 1<<48
+ensures result == nil ==> b != nil && begins(*b, in)
+ensures result != nil ==> empty(in)''',
+'func (s *fseState) init(':'''requires s != nil && br != nil && reads(*br) && br.bitsRead <= 100 && words(dt, tableLog)
+ensures s != nil && br != nil && began(*old(br), *br, tableLog, dt, s.state)''',
+'func (s *sequenceDec) init(':'''requires s != nil && br != nil && reads(*br) && br.bitsRead <= 100 && (s.fse != nil ==> holds(*s.fse))
+ensures result == nil ==> s != nil && br != nil && s.fse != nil && begun(*old(s), *s, *old(br), *br)
+ensures result != nil ==> old(s).fse == nil''',
+'func (s *sequenceDecs) initialize(':'''requires s != nil && br != nil && hist != nil && reads(*br) && br.bitsRead <= 64 && far(*br) && offsets(hist.recentOffsets)
+requires (s.litLengths.fse != nil ==> goodLL(*s.litLengths.fse)) && (s.offsets.fse != nil ==> goodOF(*s.offsets.fse)) && (s.matchLengths.fse != nil ==> goodML(*s.matchLengths.fse))
+ensures result == nil ==> s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s)
+ensures result == nil ==> hist != nil && started(*old(br), *old(s), *s, hist.recentOffsets, hist.windowSize, out, outCap)
+ensures result != nil ==> old(s).litLengths.fse == nil || old(s).offsets.fse == nil || old(s).matchLengths.fse == nil''',
+}
+DLOOPS=[('	for b.cursor > 0 {','''invariant b != nil && 0 <= b.cursor && b.cursor <= len(b.in) && filling(*old(b), *b)
+decreases b.cursor''')]
+DCONTRACTS|=ICONTRACTS
+D=Package('decgo','zstd',['seqdec_asm.go','seqdec.go','bitreader.go','fse_decoder.go','blockdec.go','zstd.go','history.go'],DCUTS,DLOOPS,{k:v for k,v in DCONTRACTS.items() if v})
 D.write('decode.go','import (\n\t"fmt"\n\t"io"\n)\n','const (\n'+'\n'.join(map(D.const,['tablelogAbsoluteMax','maxMemoryUsage','maxTableLog','maxTablesize','maxSymbolValue','maxCompressedBlockSize',
  'errorMatchLenOfsMismatch','errorMatchLenTooBig','errorNotEnoughLiterals','errorOverread']))+'\n)\n',
- D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE and x not in SCONTRACTS))
+ D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE and x not in SCONTRACTS and x not in ICONTRACTS))
 D.write('execute.go','import "fmt"\n','const (\n'+D.const('compressedBlockOverAlloc')+'\n)\n',D.fn(EXE))
 D.write('sync.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(D.const,['noError','errorMatchOffTooBig','errorNotEnoughSpace']))+'\n)\n\nvar '+D.find(r'^\t(ErrDecoderSizeExceeded = .*)$','ErrDecoderSizeExceeded').group(1)+'\n',*map(D.fn,SCONTRACTS))
+D.write('start.go','import (\n\t"errors"\n\t"math/bits"\n\t"slices"\n)\n','// history has the fields of zstd\'s that initialize reads.\ntype history struct {\n'+D.fields('history',['recentOffsets','windowSize'])+'\n}\n',*map(D.fn,ICONTRACTS))
 D.done()
 
 # The loop of encode that writes the sequences, for amd64 and arm64, and buildCTable.

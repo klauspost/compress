@@ -164,6 +164,12 @@ theorem maxSymbol_le (t : UInt8) (h : (t.toNat : Int) ≤ 2) : (conv maxTableSym
     simpa [← UInt8.toNat_inj] using this
   rcases this with h | h | h <;> subst h <;> decide
 
+theorem known_of {t : UInt8} {n : UInt16} (h : (t.toNat : Int) ≤ 2) (hn : n.toNat ≤ (conv maxTableSymbol.data[(t.toNat : Int).toNat]! : UInt16).toNat + 1) : known t n := by
+  have : t = 0 ∨ t = 1 ∨ t = 2 := by
+    have : t.toNat = 0 ∨ t.toNat = 1 ∨ t.toNat = 2 := by omega
+    simpa [← UInt8.toNat_inj] using this
+  rcases this with h | h | h <;> subst h <;> exact hn
+
 /-! One count: `p` is what is left after `count--`. -/
 theorem count_step {r tot p : Int32} (h1 : 1 < r.toInt) (h2 : 0 ≤ tot.toInt) (h3 : tot.toInt + r.toInt ≤ 513) (h4 : -1 ≤ p.toInt) (h5 : p.toInt < r.toInt) :
     (r + p).toInt = r.toInt + p.toInt ∧ (r - p).toInt = r.toInt - p.toInt ∧ (tot - p).toInt = tot.toInt - p.toInt ∧

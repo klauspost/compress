@@ -2,6 +2,7 @@
 # check.py makes these from zstd and huff0.
 /zstdgo/fse.go
 /zstdgo/bytereader.go
+/zstdgo/tables.go
 /zstdgo/zstdgo_gen.lean
 /huffgo/bitreader.go
 /huffgo/decompress.go
@@ -10,6 +11,7 @@
 /decgo/decode.go
 /decgo/execute.go
 /decgo/sync.go
+/decgo/start.go
 /decgo/decgo_gen.lean
 /decgo/decgo_proofs.lean
 /encgo/encode.go

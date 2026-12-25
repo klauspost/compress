@@ -13,15 +13,16 @@ PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='2702a9c12a9b02d0d87a4461f4a1ebfd318a18d8'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
 PACKAGES=list(TRUSTED)
-def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.startswith('load')]
+def of(p,*xs): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if any(x in t for x in xs)]
 AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes','decodeSync_amd64','decodeSync_arm64')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
- 'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4'),
+ 'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','load','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','load','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
- 'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2]}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
+ 'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
+ 'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -122,6 +123,17 @@ MISTAKES={
  'encode goes back past the first sequence':('encgo/encode.go','max(seq-n, -1)','seq - n','encgo.main',r'^-1 ≤ \(seq_\d+ - '),
  'encode skips a sequence between two calls':('encgo/encode.go','		seq = stop\n','		seq = max(stop-1, -1)\n','encgo.main',r'^wrote seqs '),
  'encode mixes up two states':('encgo/encode.go','w, ofState, mlState, llState = encodeSeqsChunk','w, mlState, ofState, llState = encodeSeqsChunk','encgo.main',r'^wrote seqs '),
+ 'the lengths of matches begin at 34 where they are 35':('zstdgo/tables.go','fillBase(tmp[32:], 35,','fillBase(tmp[32:], 34,','zstdgo.tables',r'^means '),
+ 'a code for literal lengths has one extra bit too few':('zstdgo/tables.go','3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)\n	return tmp\n}\n\n//lean:ensures means(2','3, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)\n	return tmp\n}\n\n//lean:ensures means(2','zstdgo.tables',r'^means '),
+ 'a predefined table has two probabilities the wrong way round':('zstdgo/tables.go','			1, 4, 3, 2,','			1, 3, 4, 2,','zstdgo.tables',r'^standard '),
+ 'setRLE keeps the old table log':('zstdgo/tables.go','	s.actualTableLog = 0\n','','zstdgo.tables',r'^only '),
+ 'setRLE keeps the old maxBits':('zstdgo/tables.go','	s.maxBits = symbol.addBits()\n','','zstdgo.tables',r'^only '),
+ 'the reader of the sequences starts one bit too high':('decgo/start.go','8 - uint8(highBits','7 - uint8(highBits','decgo.start',r'^begins '),
+ 'fill leaves less than 32 bits':('decgo/start.go','b.bitsRead < 32','b.bitsRead < 40','decgo.start',r'^filled '),
+ 'fill loads 4 bytes where 3 are left':('decgo/start.go','b.cursor >= 4','b.cursor >= 3','decgo.start',r'^0 ≤ \(b.*cursor - 4\)\.toInt$'),
+ 'initialize does not fill the reader for each state':('decgo/start.go','	s.dt = slices.Clone(dt)\n	br.fill()\n','	s.dt = slices.Clone(dt)\n','decgo.start',r'^began '),
+ 'initialize reads the state for matches before that for offsets':('decgo/start.go','	if err := s.offsets.init(br); err != nil {\n		return errors.New("offsets:")\n	}\n	if err := s.matchLengths.init(br); err != nil {\n		return errors.New("matchLengths:")\n	}\n','	if err := s.matchLengths.init(br); err != nil {\n		return errors.New("matchLengths:")\n	}\n	if err := s.offsets.init(br); err != nil {\n		return errors.New("offsets:")\n	}\n','decgo.start',r'^started '),
+ 'initialize forgets the extra bits of the offsets':('decgo/start.go',' + s.offsets.fse.maxBits','','decgo.start',r'^good '),
  'buildCTable spreads the symbols with another step':('encgo/ctable.go','(tableSize >> 3) + 3','(tableSize >> 3) + 5','encgo.ctable',r'^steps '),
  'buildCTable puts all symbols of low probability in the last cell':('encgo/ctable.go','				s.ct.tableSymbol[highThreshold] = u\n				highThreshold--\n','				s.ct.tableSymbol[highThreshold] = u\n','encgo.ctable',r'^lows '),
  'buildCTable puts symbols in the cells of those of low probability':('encgo/ctable.go','for position > highThreshold {','for position > highThreshold+1 {','encgo.ctable',r'^(going|free|gone) '),

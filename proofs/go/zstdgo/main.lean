@@ -40,6 +40,7 @@ macro "z_close" : tactic => `(tactic| (
     | with_reducible assumption
     | (refine run_refl ?_ ?_ ?_ ?_ ?_ <;> z_atom)
     | (with_reducible apply Or.inr; (repeat' with_reducible apply And.intro) <;> z_atom)
+    | (with_reducible refine known_of ?_ ?_ <;> omega)
     | (with_reducible apply Or.inl; omega)
     | z_atom
     | (intro h; cases h; done)

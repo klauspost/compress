@@ -1,10 +1,12 @@
 import zstdgo.main
 import zstdgo.join
 import Bridge.Fill
+import zstdgo.tables
 import huffgo.dec
 import Bridge.Huff1
 import huffgo.dec4
 import Bridge.Huff4
+import decgo.start
 import decgo.decode
 import Bridge.Dec
 import decgo.execute
@@ -24,6 +26,9 @@ end zstdgo
 #print axioms zstdgo.fillDtable_possible
 #print axioms zstdgo.fillDtable_amd64
 #print axioms zstdgo.fillDtable_arm64
+#print axioms zstdgo.meanings.correct
+#print axioms zstdgo.fseDecoder.rle.correct
+#print axioms zstdgo.predefined.correct
 #print axioms huffgo.Decoder.Decompress1X.correct
 #print axioms huffgo.loop_possible
 #print axioms huffgo.loop_amd64
@@ -32,6 +37,8 @@ end zstdgo
 #print axioms huffgo.loop4_possible
 #print axioms huffgo.loop4_amd64
 #print axioms huffgo.loop4_arm64
+#print axioms decgo.sequenceDecs.initialize.correct
+#print axioms decgo.bitReader.init.correct
 #print axioms decgo.sequenceDecs.decode.correct
 #print axioms decgo.decode_amd64
 #print axioms decgo.decode_arm64
