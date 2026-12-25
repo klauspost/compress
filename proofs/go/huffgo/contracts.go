@@ -192,22 +192,30 @@ func asked4(br []bitReaderShifted, dst []byte, ev, limit int, src []byte) bool {
 // looped4 is what it promises.
 //
 //lean:def c.data.size = 4 ∧ (∀ j : Nat, j < 4 → (c.data[j]!).«in» = (b.data[j]!).«in») ∧ ∃ n : Nat, k.toInt = 4 * n ∧ Zstd.Huff.Looped4 ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => ⟨(b.data[i]!).off.toNat, (b.data[i]!).bitsRead.toNat, (b.data[i]!).value.toNat⟩) (fun i => ⟨(c.data[i]!).off.toNat, (c.data[i]!).bitsRead.toNat, (c.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) (dst2.data.toList.map (·.toNat)) ev.toInt.toNat limit.toInt.toNat (Zstd.Huff.from4 (src.data.toList.map (·.toNat))) n
-func looped4(d Decoder, b, c []bitReaderShifted, dst, dst2 []byte, ev, limit int, src []byte, k int) bool { return true }
+func looped4(d Decoder, b, c []bitReaderShifted, dst, dst2 []byte, ev, limit int, src []byte, k int) bool {
+	return true
+}
 
 // mid4 says that restoreFromAsm is done for the first i of the readers.
 //
 //lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ 0 ≤ base.toInt ∧ decoded.toInt = 4 * base.toInt ∧ Zstd.Huff.Mid ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat
-func mid4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, decoded, i int) bool { return true }
+func mid4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, decoded, i int) bool {
+	return true
+}
 
 // outer4 says that the first i of the streams are decoded, and that the others are where the assembly stopped.
 //
 //lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt ≤ 4 ∧ 0 ≤ base.toInt ∧ remain.toInt = ev.toInt - base.toInt ∧ decoded.toInt = (min (Zstd.Huff.every dst.data.size * i.toInt.toNat) dst.data.size + base.toInt.toNat * (4 - i.toInt.toNat) : Nat) ∧ Zstd.Huff.Outer ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat
-func outer4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, remain, decoded, i int) bool { return true }
+func outer4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, remain, decoded, i int) bool {
+	return true
+}
 
 // inner4 says that stream i is decoded up to offset.
 //
 //lean:def br.data.size = 4 ∧ ev.toInt = Zstd.Huff.every dst.data.size ∧ 0 ≤ i.toInt ∧ i.toInt < 4 ∧ 0 ≤ base.toInt ∧ ∃ m : Nat, offset.toInt + base.toInt = (Zstd.Huff.every dst.data.size * i.toInt.toNat + m : Nat) ∧ Zstd.Huff.Inner ⟨d.actualTableLog.toNat, fun x => (d.dt.single.data.toList.map (·.entry.toNat)).getD x 0⟩ (src.data.toList.map (·.toNat)) (fun i => (br.data[i]!).«in».data.toList.map (·.toNat)) (fun i => ⟨(br.data[i]!).off.toNat, (br.data[i]!).bitsRead.toNat, (br.data[i]!).value.toNat⟩) (dst.data.toList.map (·.toNat)) base.toInt.toNat i.toInt.toNat m left.toNat
-func inner4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, i, offset int, left uint) bool { return true }
+func inner4(d Decoder, src []byte, br []bitReaderShifted, dst []byte, ev, base, i, offset int, left uint) bool {
+	return true
+}
 
 // decodes4 says that out is what the four streams in src decode to.
 //
