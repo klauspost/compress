@@ -36,18 +36,18 @@ theorem Decoder.Decompress1X.correct : Decoder.Decompress1X.spec := by
     | with_reducible exact short_in (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
     | with_reducible exact (out_size (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).1
     | with_reducible exact (out_size (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).2
-    | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).1
-    | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.1
-    | exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.2
+    | with_reducible exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).1
+    | with_reducible exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.1
+    | with_reducible exact (ready (by with_reducible assumption) (by with_reducible assumption) (by simp_all)).2.2
     | with_reducible exact log_le.1 (by with_reducible assumption)
     | with_reducible exact log_le.2 (by with_reducible assumption)
-    | exact log_11 (by with_reducible assumption)
-    | exact Int.le_refl 0
+    | with_reducible exact log_11 (by with_reducible assumption)
+    | with_reducible exact Int.le_refl 0
     | with_reducible exact (looped_len (by with_reducible assumption)).1
     | with_reducible exact (looped_len (by with_reducible assumption)).2
     | with_reducible exact (mask_lt (by with_reducible assumption)).1
     | with_reducible exact (mask_lt (by with_reducible assumption)).2
-    | exact going_fill (by with_reducible assumption)
+    | with_reducible exact going_fill (by with_reducible assumption)
     | with_reducible exact (push_ok (by with_reducible assumption) (by with_reducible assumption)).1
     | with_reducible exact (less (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).1
     | with_reducible exact going_filled (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
@@ -56,7 +56,7 @@ theorem Decoder.Decompress1X.correct : Decoder.Decompress1X.spec := by
     | with_reducible exact (going_done (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)).2.1
     | with_reducible exact ret_err (by with_reducible assumption) (by with_reducible assumption)
     | with_reducible exact close_ok (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
-    | exact slice_all
+    | with_reducible exact slice_all
     | exact going_step (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (push_ok (by with_reducible assumption) (by with_reducible assumption)).2 (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
     | exact going_loop (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption)
     | exact going_start (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (by with_reducible assumption) (slice_empty (by with_reducible assumption))

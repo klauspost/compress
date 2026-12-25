@@ -93,10 +93,10 @@ theorem sequenceDecs.decodeSyncSimple.correct : sequenceDecs.decodeSyncSimple.sp
     all_goals first
       | with_reducible exact Int.le_refl _
       | with_reducible exact B.short a! a!
-      | exact win_ok f.window B
+      | with_reducible exact win_ok f.window B
       | (have := R.1; have := lits32.2; omega)
       | (have := R.2.1; omega)
-      | exact spare_lit ((by with_reducible assumption : ¬ _ = true → spare s) a!)
+      | with_reducible exact spare_lit ((by with_reducible assumption : ¬ _ = true → spare s) a!)
       | skip
     all_goals try have E := ends f a! a! a! a! B a! a! (zero_of a! a!) C a! a!
     all_goals first
