@@ -10,7 +10,7 @@ import os,re,shutil,subprocess,sys,time
 sys.dont_write_bytecode=True
 HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
 PROOFS=os.path.join(HERE,'..')
-REPO='https://github.com/lizthegrey/go2lean'; COMMIT='7541a399f9e514d231512139892bb941705d7429'
+REPO='https://github.com/lizthegrey/go2lean'; COMMIT='3ff66754a0cfd81a19db4a2881b04a244d14807b'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
 TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64']+[f'Decoder.decompress1x_{b}main_loop_asm' for b in ('4b_','8b_','')]}
