@@ -3,6 +3,7 @@ package huff0
 import (
 	"bytes"
 	"errors"
+	"math"
 	"math/rand"
 	"testing"
 )
@@ -339,6 +340,149 @@ func TestAppendTablePreservesCompressionOutput(t *testing.T) {
 			}
 			if err != nil || !bytes.Equal(decoded, input) {
 				t.Fatalf("round trip failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildCTableLargeHistogram(t *testing.T) {
+	var nearMaxUint32 [256]uint32
+	nearMaxUint32[0] = math.MaxUint32
+	nearMaxUint32[1] = 100000
+	nearMaxUint32[2] = 50000
+
+	var all256 [256]uint32
+	for i := range all256 {
+		all256[i] = 2047
+	}
+
+	var ceilBoundary [256]uint32
+	ceilBoundary[0] = 2*BlockSizeMax - 1
+	ceilBoundary[1] = 1
+
+	var overInt32 [256]uint32
+	overInt32[0] = 1 << 31
+	overInt32[1] = 1 << 31
+	overInt32[2] = 1000
+	overInt32[3] = 1000
+
+	var twoHalfUint32 [256]uint32
+	twoHalfUint32[0] = 1 << 31
+	twoHalfUint32[1] = 1 << 31
+
+	for _, tc := range []struct {
+		name     string
+		count    [256]uint32
+		checkBit func(t *testing.T, bits [256]uint8)
+	}{
+		{
+			name:  "max-uint32-dominant",
+			count: nearMaxUint32,
+			checkBit: func(t *testing.T, bits [256]uint8) {
+				if bits[0] != 1 {
+					t.Fatalf("dominant symbol 0 got %d bits, want 1 (bits[1]=%d, bits[2]=%d)", bits[0], bits[1], bits[2])
+				}
+			},
+		},
+		{
+			name:  "all-256-ceil-round",
+			count: all256,
+		},
+		{
+			name:  "two-symbol-ceil-boundary",
+			count: ceilBoundary,
+			checkBit: func(t *testing.T, bits [256]uint8) {
+				if bits[0] != 1 || bits[1] != 1 {
+					t.Fatalf("got bits[0]=%d bits[1]=%d, want 1, 1", bits[0], bits[1])
+				}
+			},
+		},
+		{
+			name:  "over-int32-total",
+			count: overInt32,
+			checkBit: func(t *testing.T, bits [256]uint8) {
+				if bits[0] >= bits[2] || bits[1] >= bits[2] {
+					t.Fatalf("dominant symbols got %d/%d bits, rare symbol got %d", bits[0], bits[1], bits[2])
+				}
+			},
+		},
+		{
+			name:  "two-half-uint32",
+			count: twoHalfUint32,
+			checkBit: func(t *testing.T, bits [256]uint8) {
+				if bits[0] != 1 || bits[1] != 1 {
+					t.Fatalf("got bits[0]=%d bits[1]=%d, want 1, 1", bits[0], bits[1])
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s Scratch
+			if err := s.BuildCTable(&tc.count); err != nil {
+				t.Fatalf("BuildCTable: %v", err)
+			}
+			if s.srcLen > BlockSizeMax {
+				t.Fatalf("scaled srcLen %d exceeds BlockSizeMax %d", s.srcLen, BlockSizeMax)
+			}
+			var bits [256]uint8
+			if !s.TableBits(&bits) {
+				t.Fatal("TableBits returned false")
+			}
+			for i, v := range tc.count {
+				if v != 0 && bits[i] == 0 {
+					t.Fatalf("symbol %d missing from built table", i)
+				}
+			}
+			if tc.checkBit != nil {
+				tc.checkBit(t, bits)
+			}
+		})
+	}
+}
+
+func TestEstimateSizeLargeHistogram(t *testing.T) {
+	var base [256]uint32
+	base['a'] = 60
+	base['b'] = 30
+	base['c'] = 10
+	var s Scratch
+	if err := s.BuildCTable(&base); err != nil {
+		t.Fatalf("BuildCTable: %v", err)
+	}
+	var bits [256]uint8
+	if !s.TableBits(&bits) {
+		t.Fatal("TableBits returned false")
+	}
+
+	var single [256]uint32
+	single['b'] = 1 << 31
+
+	var multi [256]uint32
+	multi['a'] = 1 << 31
+	multi['b'] = 1 << 31
+	multi['c'] = 1 << 30
+
+	var overInt32 [256]uint32
+	overInt32['a'] = math.MaxUint32
+	overInt32['b'] = math.MaxUint32
+	overInt32['c'] = math.MaxUint32
+
+	for _, tc := range []struct {
+		name string
+		hist [256]uint32
+	}{
+		{"exact-uint32-wrap", single},
+		{"multi-symbol-over-uint32", multi},
+		{"over-int32-bytes", overInt32},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var wantBits uint64 = 7
+			for i, v := range tc.hist {
+				wantBits += uint64(bits[i]) * uint64(v)
+			}
+			want := int(min(wantBits>>3, uint64(math.MaxInt)))
+			if got := s.EstimateSize(&tc.hist); got != want {
+				t.Fatalf("EstimateSize = %d, want %d", got, want)
 			}
 		})
 	}
