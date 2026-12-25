@@ -184,3 +184,60 @@ func TestDecompressor(t *testing.T) {
 		}
 	}
 }
+
+// A dictionary passed to Reset must be ignored when the new stream does
+// not set FDICT, matching NewReaderDict. The deflate payload below
+// contains back-references into the dictionary, so it only decodes when
+// the dictionary is (incorrectly) seeded into the decompressor.
+func TestReaderResetDictionary(t *testing.T) {
+	dict := []byte("Hello World\n")
+	// The "dictionary" golden stream: FDICT set, dictionary checksum present.
+	withDict := []byte{
+		0x78, 0xbb, 0x1c, 0x32, 0x04, 0x27, 0xf3, 0x00,
+		0xb1, 0x75, 0x20, 0x1c, 0x45, 0x2e, 0x00, 0x24,
+		0x12, 0x04, 0x74,
+	}
+	// The same payload under a header without FDICT and no dictionary
+	// checksum.
+	withoutDict := []byte{
+		0x78, 0x9c, 0xf3, 0x00, 0xb1, 0x75, 0x20, 0x1c,
+		0x45, 0x2e, 0x00, 0x24, 0x12, 0x04, 0x74,
+	}
+	goodbye := []byte{
+		0x78, 0x9c, 0x4b, 0xcf, 0xcf, 0x4f, 0x49, 0xaa,
+		0x4c, 0xd5, 0x51, 0x28, 0xcf, 0x2f, 0xca, 0x49,
+		0x01, 0x00, 0x28, 0xa5, 0x05, 0x5e,
+	}
+
+	for _, tt := range []struct {
+		desc       string
+		compressed []byte
+		want       string
+		wantErr    bool
+	}{
+		{"reset onto FDICT stream uses dictionary", withDict, "Hello, World!\n", false},
+		{"reset onto stream without FDICT ignores dictionary", withoutDict, "", true},
+	} {
+		zr, err := NewReader(bytes.NewReader(goodbye))
+		if err != nil {
+			t.Fatalf("%s: NewReader: %v", tt.desc, err)
+		}
+		if _, err := io.ReadAll(zr); err != nil {
+			t.Fatalf("%s: reading first stream: %v", tt.desc, err)
+		}
+		if err := zr.(Resetter).Reset(bytes.NewReader(tt.compressed), dict); err != nil {
+			t.Fatalf("%s: Reset: %v", tt.desc, err)
+		}
+		out, err := io.ReadAll(zr)
+		if tt.wantErr {
+			if err == nil {
+				t.Errorf("%s: decoded %q, want error", tt.desc, out)
+			}
+		} else if err != nil || string(out) != tt.want {
+			t.Errorf("%s: got %q, %v; want %q, nil", tt.desc, out, err, tt.want)
+		}
+		if err := zr.Close(); err != nil && !tt.wantErr {
+			t.Errorf("%s: Close: %v", tt.desc, err)
+		}
+	}
+}
