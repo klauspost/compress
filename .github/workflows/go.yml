@@ -236,9 +236,8 @@ jobs:
           key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/*/contracts.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go', 'zstd/bitreader.go', 'zstd/seqdec.go', 'zstd/seqdec_asm.go', 'zstd/blockdec.go', 'zstd/blockenc.go', 'zstd/seqenc.go', 'zstd/bitwriter.go', 'zstd/zstd.go', 'zstd/history.go', 'huff0/bitreader.go', 'huff0/huff0.go', 'huff0/decompress*.go') }}
           restore-keys: proofs-
 
-      - name: Install Lean and binutils for arm64
+      - name: Install Lean
         run: |
-          sudo apt-get update && sudo apt-get install -y binutils-aarch64-linux-gnu
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 

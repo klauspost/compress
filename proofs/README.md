@@ -45,8 +45,9 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   [pyca/verified-garbage](https://github.com/pyca/verified-garbage), which `check.py` fetches at the commit that it names. The
   instructions that they lack are ours, in each `Vg.lean`: prefetches, and reads of a Go variable (xxhash's `primes`). So are the rules for jumps, at the
   top of `Zstd/Link.lean`.
-- That the proved listings are the assembly: `check/`, which compares them with the machine code that Go links for Linux. Other
-  systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
+- That the proved listings are the assembly: `check/`, which compares them byte for byte with the machine code that Go links for Linux,
+  in Verified Garbage's encoding of each instruction. Go's assembler spells two x86-64 instructions in another way, which `spellings` in
+  `check/match.py` has. Other systems build the same files, and `check.py` refuses conditions in them. The code that Go puts in front of `writeBlocks`, to grow the stack, is compared with
   what it should be, but no proof covers it.
 
 Not covered: the Go code that calls the assembly (but [go/](go/README.md) covers most of it for `buildDtable_asm`, huff0's loops and the sequence functions), the 32-bit arm decoder, the time
@@ -56,7 +57,7 @@ that anything takes, Go's assembler for other versions of Go than the one that `
 
     proofs/check/check.py
 
-needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`), Go, and GNU binutils for x86-64 and aarch64. It
+needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`) and Go. It
 fetches Verified Garbage's models (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
 allowing only its three standard axioms, and compares the listings with the linked functions. The second time is `leanchecker`, which
 catches a proof that a compiler option let through. [go/check.py](go/README.md) fetches go2lean and does the same

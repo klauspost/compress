@@ -7,10 +7,10 @@
   2. The proofs cover every assembly function that zstd uses, for any system or build tag, but for those in OTHERS.
   3. Lean accepts every proof, and so does leanchecker, which gives each one to Lean's kernel again. The proofs use only
      Lean's three standard axioms, and for the Go code those that its trusted functions keep their contracts.
-  4. The proved listings are, instruction by instruction, the machine code that Go links.
+  4. The proved listings are, byte for byte, the machine code that Go links.
 go/check.py does the parts for the Go code.
 
-Needs git, lake, go, and GNU binutils for x86-64 and for aarch64-linux-gnu. Adapted from pierrec/lz4's proofs/check."""
+Needs git, lake and go. Adapted from pierrec/lz4's proofs/check."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
 sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(os.path.dirname(D)); sys.path.insert(0,D)
@@ -81,7 +81,7 @@ THEOREMS=[f'Zstd.{a}.{F["theorem"]}' for F in gen.FUNCS.values() for a in('AMD64
 for p,_,fs in os.walk('Zstd'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
-r=subprocess.run(['lake','build','Zstd','VerifiedGarbage.TCB.X86_64.Print','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
+r=subprocess.run(['lake','build','Zstd','VerifiedGarbage.TCB.X86_64.Encode','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
 if r.returncode:
     # A signal, as when memory runs out, leaves no error to print.
     print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
@@ -98,23 +98,18 @@ with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)))) 
 print(f'proofs: Lean accepts all {len(THEOREMS)} theorems, and leanchecker all {len(mods)} modules')
 go('proofs')
 
+r=subprocess.run(['lake','env','lean','check/Dump.lean'],capture_output=True,text=True)
+if r.returncode: die('Dump.lean',r.stdout[-2000:]+r.stderr[-2000:])
+listings={n:match.listing(b) for n,_,b in(p.partition('\n') for p in re.split(r'^== ',r.stdout,flags=re.M)[1:])}
 with tempfile.TemporaryDirectory() as T:
-    L={}
-    for d in('Amd64','Arm64'):
-        r=subprocess.run(['lake','env','lean',f'check/Dump{d}.lean'],capture_output=True,text=True)
-        if r.returncode: die(f'Dump{d}.lean',r.stdout[-2000:]+r.stderr[-2000:])
-        for part in re.split(r'^== ',r.stdout,flags=re.M)[1:]: n,_,b=part.partition('\n'); L[d.lower(),n]=match.listing(b)
-    for arch,pkg in sorted({(a,p) for a,p,_,_ in FUNCS}):
-        bin=f'{T}/{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./'+pkg],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
-        nm=subprocess.run(['go','tool','nm',bin],capture_output=True,text=True,check=True).stdout
-        # The variables of the package, and what makes the stack grow.
-        syms={m[2]:int(m[1],16) for m in re.finditer(rf'^ *([0-9a-f]+) \w (?:{re.escape(MODULE+pkg)}\.(\w+))$',nm,re.M)}|{m[2]:int(m[1],16) for m in re.finditer(r'^ *([0-9a-f]+) \w (runtime\.morestack_noctxt)(?:\.abi0)?$',nm,re.M)}
-        A=dict(amd64=match.Amd64,arm64=match.Arm64)[arch]
-        for a,p,fn,frame in FUNCS:
-            if (a,p)!=(arch,pkg): continue
-            code=subprocess.run([A.objdump,'-d',f'--disassemble={MODULE}{pkg}.{fn}.abi0',bin],capture_output=True,text=True,check=True).stdout
-            try: l,n=match.match(A,L[arch,f'{os.path.basename(pkg)}.{fn}'],code,frame,syms)
-            except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
-            print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
+    for arch,A in dict(amd64=match.Amd64,arm64=match.Arm64).items():
+        for pkg in sorted({p for a,p,_,_ in FUNCS if a==arch}):
+            bin=f'{T}/{arch}.test'; subprocess.run(['go','test','-c','-o',bin,'./'+pkg],cwd='..',env=dict(os.environ,GOARCH=arch,GOOS='linux',CGO_ENABLED='0'),check=True)
+            symbols=match.linked(bin)
+            for a,p,fn,frame in FUNCS:
+                if (a,p)!=(arch,pkg): continue
+                try: l,n=match.match(A,listings[f'{arch} {os.path.basename(pkg)}.{fn}'],symbols,MODULE+pkg,fn,frame)
+                except match.Mismatch as e: die(arch,fn,'is not the proved listing:',*e.args)
+                print(f'machine code: {arch} {fn}, {l} labels and {n} instructions, with padding, agree')
 go('report')
 print('ok')
