@@ -13,15 +13,15 @@ PROOFS=os.path.join(HERE,'..')
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='566da797bcf8e6b5a30911a38b7ae25a9010022e'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm'],'encgo':['encodeSeqsChunk']}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')],'decgo':['sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
 PACKAGES=list(TRUSTED)
 def of(p,x): return STD+[f'{p}.{t}.trusted' for t in TRUSTED[p] if x in t or t.startswith('load')]
-AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
+AXIOMS={**{'zstdgo.'+n:STD for n in ('fillDtable_possible','fillDtable_amd64','fillDtable_arm64')},**{'huffgo.'+n:STD for n in ('loop_amd64','loop_arm64','loop4_possible','loop4_amd64','loop4_arm64')},**{'decgo.'+n:STD for n in ('decode_amd64','decode_arm64','execute_amd64','execute_arm64','executes','decodeSync_amd64','decodeSync_arm64')},**{'encgo.'+n:STD for n in ('encode_amd64','encode_arm64')},'huffgo.loop_possible':STD[:2],
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
- 'encgo.encodeSeqs.correct':of('encgo','encode')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','EncSpec','EncFacts','Enc')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute')]+['encgo.'+m for m in ('encgo_gen','lemmas','main')]+['All']
+ 'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode')}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync')]+['encgo.'+m for m in ('encgo_gen','lemmas','main')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -102,6 +102,19 @@ MISTAKES={
  'executeSimple forgets the slack that the literals need':('decgo/execute.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.execute',r'\+ 32 ≤ s\.litCap\.toInt$'),
  'executeSimple puts the last literals where the output began':('decgo/execute.go','	t = outPosition\n','','decgo.execute',r'^whole '),
  'executeSimple copies all literals at the end':('decgo/execute.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.execute',r'^whole '),
+ 'decodeSync forgets the slack that the output needs':('decgo/sync.go','< maxBlockSize+compressedBlockOverAlloc','< maxBlockSize','decgo.sync',r'^¬.* - s\.out\.len < min s\.windowSize 131072 \+ 32$'),
+ 'decodeSync forgets the slack for the last block of a frame':('decgo/sync.go','outCap-len(s.out)-compressedBlockOverAlloc < min','outCap-len(s.out) < min','decgo.sync',r'^¬.* - s\.out\.len - 32 < min '),
+ 'decodeSync forgets the slack that the literals need':('decgo/sync.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.sync',r'^¬s\.litCap < s\.literals\.len \+ 32$'),
+ 'decodeSync does not add the dictionary to the window':('decgo/sync.go','		windowSize += len(s.dict)\n','','decgo.sync',r'^(written|rejected) '),
+ 'decodeSync does not give the dictionary to the assembly':('decgo/sync.go','		hist = slices.Clone(s.dict)\n','','decgo.sync',r'^(written|rejected) '),
+ 'decodeSync takes a dictionary when there is history':('decgo/sync.go','len(hist) == 0 && len(s.out)','len(s.out)','decgo.sync',r'^hist\.len = 0$'),
+ 'decodeSync takes the slack away when it caps the output':('decgo/sync.go','			maxOut += compressedBlockOverAlloc\n','			maxOut += 0 * compressedBlockOverAlloc\n','decgo.sync',r'^(written|rejected) '),
+ 'decodeSync does not start the size at 0':('decgo/sync.go','	s.seqSize = 0\n','','decgo.sync',r'^s\.seqSize\.toInt = 0$'),
+ 'decodeSync takes a function that fills the reader once when a sequence can need 57 bits':('decgo/sync.go','actualTableLog <= 56','actualTableLog <= 57','decgo.sync',r'^few '),
+ 'decodeSync does not look whether all bits are used':('decgo/sync.go','	err := s.br.close()\n','	_ = s.br.close()\n	var err error\n','decgo.sync',r'bitsRead\.toNat = 64$|^written '),
+ 'decodeSync forgets the limit of the output':('decgo/sync.go','	if s.limitToCap && s.seqSize > s.outputLimit {\n','	if false && s.limitToCap && s.seqSize > s.outputLimit {\n','decgo.sync',r'^written '),
+ 'decodeSync adds all literals at the end':('decgo/sync.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.sync',r'^written '),
+ 'decodeSync goes on where the assembly has no room for a block':('decgo/sync.go','if s.maxSyncLen == 0 && s.outCap-len(s.out) < maxBlockSize {','if s.maxSyncLen == 0 && s.outCap-len(s.out) < maxBlockSize-1 {','decgo.sync',r'^rejected '),
  'encode counts 11 bytes for a sequence':('encgo/encode.go','const seqMaxBytes = 12','const seqMaxBytes = 11','encgo.main',r'\* 11 \+ 16\)'),
  'encode forgets the 16 bytes that the assembly may write behind a sequence':('encgo/encode.go','(len(buf) - w.pos - 16) / seqMaxBytes','(len(buf) - w.pos) / seqMaxBytes','encgo.main',r'\(buf\.len - w_\d+\.pos\) / 12'),
  'encode makes room for one sequence too few':('encgo/encode.go','(seq+1)*seqMaxBytes+16)','seq*seqMaxBytes+16)','encgo.main',r'12 \* \(seq_\d+\.toInt \+ 1\) \+ 16 ≤ .*data\.size$'),

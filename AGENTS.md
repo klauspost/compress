@@ -14,7 +14,7 @@ README describes the packages themselves.
 - `go test ./...` with and without `-tags=noasm` (and `nounsafe` if you
   touched `unsafe` code), on every architecture whose assembly changed.
 - zstd or huff0 assembly changes, and changes to zstd's `readNCount`,
-  `buildDtable`, `byteReader`, `decode`, `executeSimple`
+  `buildDtable`, `byteReader`, `decode`, `executeSimple`, `decodeSyncSimple`
   or the loop in `encode` that writes the sequences, or huff0's
   `Decompress1X`, `Decompress4X` or `bitReaderShifted`: also
   `proofs/check/check.py`, which fails if a proof no longer holds or a new

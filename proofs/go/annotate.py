@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute}.go and encgo/encode.go: the Go code of zstd and huff0
+"""Writes zstdgo/{fse,bytereader}.go, huffgo/{bitreader,decompress}.go, decgo/{decode,execute,sync}.go and encgo/encode.go: the Go code of zstd and huff0
 that is proved, with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
@@ -280,7 +280,35 @@ DCUTS=[
 ('	t = ctx.outPosition\n','	t = outPosition\n',CTX),
 ('	if debugDecoder {\n		t += len(s.literals)\n		if t != len(out) {\n			panic(fmt.Errorf("length mismatch, want %d, got %d, ss: %d", len(out), t, s.seqSize))\n		}\n	}\n','',DBG),
 ]
-SEQ='func (s *sequenceDecs) decode('; EXE='func (s *sequenceDecs) executeSimple('
+DCUTS+=[
+('return min(cap(s.out),','return min(s.outCap,',CAPS),('return cap(s.out)','return s.outCap',CAPS),('cap(s.out)-len(s.out) <','s.outCap-len(s.out) <',CAPS),
+('''	ctx := decodeSyncAsmContext{
+		llTable:     s.litLengths.fse.dt[:maxTablesize],
+		mlTable:     s.matchLengths.fse.dt[:maxTablesize],
+		ofTable:     s.offsets.fse.dt[:maxTablesize],
+		llState:     uint64(s.litLengths.state.state),
+		mlState:     uint64(s.matchLengths.state.state),
+		ofState:     uint64(s.offsets.state.state),
+		iteration:   s.nSeqs - 1,
+		litRemain:   len(s.literals),
+		out:         s.out[:len(s.out):outCap],
+		outPosition: len(s.out),
+		literals:    s.literals,
+		windowSize:  windowSize,
+		history:     hist,
+	}
+
+''','',CTX),
+('	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)\n','	out := make([]byte, outCap)\n	errCode, outPosition, litPosition, litRemain, ll, ml, mo := s.decodeSyncAsm(hist, out, windowSize, useSafe, lte56bits)\n',CTX),
+('ctx.ll','ll',CTX),('ctx.ml','ml',CTX),('ctx.mo','mo',CTX),('ctx.outPosition','outPosition',CTX),
+('		if debugDecoder {\n			println("msl:", s.maxSyncLen, "cap", cap(s.out), "bef:", startSize, "sz:", size-startSize, "mbs:", maxBlockSize, "outsz:", cap(s.out)-startSize)\n		}\n','',DBG),
+('	err := br.close()\n	if err != nil {\n		printf("Closing sequences: %v, %+v\\n", err, *br)\n','	err := s.br.close()\n	if err != nil {\n',DBG),
+('	s.out = s.out[:t]\n','	s.out = slices.Clone(out[:t])\n','go2lean has no capacity: the assembly gets new memory for the output with all of its room, where zstd reslices s.out'),
+('		hist = s.dict\n','		hist = slices.Clone(s.dict)\n','go2lean has no two names for the same memory: hist is a copy of the dictionary, which nobody writes to'),
+('	case noError:\n		break\n','	case noError:\n','go2lean has no break in a switch: the case without an error is empty'),
+('	if debugDecoder {\n		t += len(s.literals)\n		if t != len(s.out) {\n			panic(fmt.Errorf("length mismatch, want %d, got %d", len(s.out), t))\n		}\n	}\n','',DBG),
+]
+SEQ='func (s *sequenceDecs) decode('; EXE='func (s *sequenceDecs) executeSimple('; SYNC='func (s *sequenceDecs) decodeSyncSimple('
 DCONTRACTS={
 'func (b *bitReader) finished(':None,'func (b *bitReader) remain(':None,
 'func (b *bitReader) close(':'''requires b != nil
@@ -297,11 +325,29 @@ ensures s != nil
 ensures result == nil ==> whole(seqs, old(s).out, hist, old(s).literals, s.out, s.literals, windowSize)
 ensures result != nil ==> nothing(seqs, old(s).out, hist, old(s).literals, windowSize)''',
 }
-D=Package('decgo','zstd',['seqdec_asm.go','seqdec.go','bitreader.go','fse_decoder.go','blockdec.go'],DCUTS,[],{k:v for k,v in DCONTRACTS.items() if v})
+CAPOK='s != nil && len(s.out) <= s.outCap && s.outCap < 1<<61 && len(s.literals) <= s.litCap && s.litCap < 1<<61 && 0 <= s.outputLimit && s.outputLimit < 1<<61'
+SCONTRACTS={
+'func (s *sequenceDecs) canUseDictAsHist(':'''requires s != nil && 0 <= s.windowSize && 0 <= blockBound
+ensures result ==> len(hist) == 0 && len(s.dict) <= math.MaxInt-s.windowSize''',
+'func (s *sequenceDecs) syncOutCap(':f'''requires {CAPOK}
+ensures room(*s, result)''',
+'func (s *sequenceDecs) useSafeDecodeSync(':f'''requires {CAPOK} && 0 <= s.windowSize && s.maxSyncLen < 1<<63
+ensures !result ==> spare(*s)''',
+SYNC:f'''requires {CAPOK} && 0 <= s.windowSize && s.maxSyncLen < 1<<63
+requires s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s)
+requires 1 <= s.nSeqs && s.nSeqs < 1<<40 && len(s.literals) < 1<<40
+ensures s != nil
+ensures !result0 ==> result1 == nil && same(*old(s), *s)
+ensures result0 && result1 == nil ==> written(*old(s), hist, *s)
+ensures result1 != nil ==> rejected(*old(s), hist)''',
+}
+DCONTRACTS|=SCONTRACTS
+D=Package('decgo','zstd',['seqdec_asm.go','seqdec.go','bitreader.go','fse_decoder.go','blockdec.go','zstd.go'],DCUTS,[],{k:v for k,v in DCONTRACTS.items() if v})
 D.write('decode.go','import (\n\t"fmt"\n\t"io"\n)\n','const (\n'+'\n'.join(map(D.const,['tablelogAbsoluteMax','maxMemoryUsage','maxTableLog','maxTablesize','maxSymbolValue','maxCompressedBlockSize',
  'errorMatchLenOfsMismatch','errorMatchLenTooBig','errorNotEnoughLiterals','errorOverread']))+'\n)\n',
- D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE))
+ D.line('type decSymbol')+'\n',*(D.decl(f'type {t} struct') for t in ('fseState','fseDecoder','sequenceDec','seqVals','bitReader','sequenceDecs')),*(D.fn(x) for x in DCONTRACTS if x!=EXE and x not in SCONTRACTS))
 D.write('execute.go','import "fmt"\n','const (\n'+D.const('compressedBlockOverAlloc')+'\n)\n',D.fn(EXE))
+D.write('sync.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(D.const,['noError','errorMatchOffTooBig','errorNotEnoughSpace']))+'\n)\n\nvar '+D.find(r'^\t(ErrDecoderSizeExceeded = .*)$','ErrDecoderSizeExceeded').group(1)+'\n',*map(D.fn,SCONTRACTS))
 D.done()
 
 # The loop of encode that writes the sequences, for amd64 and arm64.

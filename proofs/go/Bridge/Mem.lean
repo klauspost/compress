@@ -23,6 +23,15 @@ theorem read_same {m m' : Mem} {a : Addr} {w : Nat} (h : ∀ i, i < w → m' (a 
     rw [h j hj]; simp only [flat, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   rw [e m' h, e m fun _ _ => rfl]
 
+/-- What a function may only read is as it was, if it changes at most the regions `l`, and these are parts of `wr`. -/
+theorem keep_of {rd wr l : List Region} {m m' : Mem} (p : Places rd wr) (same : ∀ a, ¬ InRegions l a 1 → m' a = m a) (sub : ∀ r' ∈ l, ∃ r ∈ wr, ∀ a, r'.Contains a 1 → r.Contains a 1) :
+    ∀ r ∈ rd, ∀ a, r.Contains a 1 → m' a = m a := by
+  intro r hr a ha
+  refine same a ?_
+  rintro ⟨r', hr', c⟩
+  obtain ⟨w, hw, s⟩ := sub r' hr'
+  exact p.apart.2 w hw r hr a (s a c) ha
+
 /-- `n` bytes from `a`, as numbers. -/
 def bn (m : Mem) (a : Addr) (n : Nat) : List Nat := (List.range n).map fun i => (m (a + BitVec.ofNat 64 i)).toNat
 theorem bn_len {m a n} : (bn m a n).length = n := by simp [bn]

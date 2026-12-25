@@ -1,4 +1,4 @@
-import Bridge.Mem
+import Bridge.Bytes
 import Zstd.AMD64.Exe
 import Zstd.ARM64.Exe
 import Zstd.Exe.Test
@@ -44,8 +44,6 @@ theorem all_eq (h : HoldsX w m q out hist lits) : (givenX w q hist lits t c).all
     simp only [Exe.Given.all, sq, List.getElem?_map, List.getElem?_range (L ▸ hi), Option.map_some, E]
     simp [hi]
   · rw [List.getElem?_eq_none (by simp [Exe.Given.all, givenX]; omega), List.getElem?_eq_none (by simp; omega)]
-theorem bytes_take {a : Addr} {n k : Nat} (h : k ≤ n) : bytes m a k = (bytes m a n).take k := by
-  simp [bytes, ← List.map_take, List.take_range, Nat.min_eq_left h]
 theorem result_eq (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out hist lits) (ht : t.toInt ≤ out.data.size) :
     (givenX w q hist lits t c).result m = exec win.toInt.toNat (sq q) (by8 (nb lits)) (by8 (nb hist) ++ by8 ((nb out).take t.toInt.toNat)) := by
   unfold Exe.Given.result
@@ -75,40 +73,17 @@ theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out 
       (ok = false → fails q out hist lits t win ∧ 0 ≤ seqIndex.toInt ∧ seqIndex.toInt < q.data.size) := by
   have i : t.toInt + (size (sq q) : Int) ≤ out.data.size := i
   have dr := result_eq e h (by omega)
-  -- What it may only read is as it was.
-  have keep : ∀ r ∈ (givenX w q hist lits t c).rd z P, ∀ a, r.Contains a 1 → m' a = m a := by
-    intro r hr a ha
-    refine p.same a ?_
-    have low := e.places.low; have ap := e.places.apart.2
-    simp only [Exe.Given.wr, List.cons_append, List.nil_append, List.forall_mem_cons, List.forall_mem_append] at low ap
+  have us := out.size_lt
+  have keep := keep_of e.places p.same (by
+    have low := e.places.low
+    simp only [Exe.Given.wr, givenX, List.cons_append, List.nil_append, List.forall_mem_cons, List.forall_mem_append] at low ⊢
     obtain ⟨-, l1, l2, -⟩ := low
-    obtain ⟨a1, a2, a3, a4⟩ := ap
-    have b1 := a1 r hr a; have b2 := a2 r hr a
-    simp only [Region.Contains] at b1 b2 ha
-    rintro ⟨r', hr', c'⟩
-    simp only [List.mem_cons] at hr'
-    rcases hr' with rfl | rfl | rfl | hr'
-    · simp only [Region.Contains] at c'; exact b1 (by bv_omega) ha
-    · simp only [Region.Contains] at c'; exact b1 (by bv_omega) ha
-    · simp only [Region.Contains] at c'; exact b2 (by bv_omega) ha
-    · rcases List.mem_append.1 hr' with hr' | hr'
-      · exact a3 r' hr' r hr a c' ha
-      · rw [List.mem_singleton.1 hr'] at c'; exact a4.1 r hr a c' ha
-  have kb : ∀ (b : Addr) (n k : Nat), (⟨b, n⟩ : Region) ∈ (givenX w q hist lits t c).rd z P → k ≤ n → bytes m' b k = bytes m b k := fun b n k hr hk => by
-    have := e.places.low _ (List.mem_append_left _ hr)
-    refine List.map_congr_left fun j hj => keep _ hr _ ?_
-    have := List.mem_range.1 hj
-    simp only [Region.Contains] at this ⊢; bv_omega
-  let out' : Slice UInt8 := ⟨((List.range out.data.size).map fun i => (⟨m' (w.out + BitVec.ofNat 64 i)⟩ : UInt8)).toArray, by simpa using out.size_lt⟩
-  have os : out'.data.size = out.data.size := by simp [out']
-  have ob : bytes m' w.out out.data.size = by8 (nb out') := by
-    simp only [bytes, by8, nb, out', List.map_map]
-    exact List.map_congr_left fun j _ => BitVec.eq_of_toNat_eq (by simp)
-  let W : Addr → Int64 := fun a => ⟨⟨m'.readW a 64⟩⟩
-  have iv : ∀ (a : Addr) (k : Nat), num m' a k < 2 ^ 63 → (W (a + BitVec.ofNat 64 k)).toInt = num m' a k := fun a k l => by
-    rw [show (W (a + BitVec.ofNat 64 k)).toInt = (m'.readW (a + BitVec.ofNat 64 k) 64).toInt from rfl, BitVec.toInt_eq_toNat_cond, ite_eq_left (by unfold num at l; omega)]; rfl
-  have H : HoldsX w m' q out' hist lits := by
-    refine ⟨fun j hj => ?_, by rw [os]; exact ob, (kb _ _ _ (by simp [Exe.Given.rd, givenX]) (Nat.le_refl _)).trans h.his, (kb w.lit (lits.data.size + z.n) _ (by simp [Exe.Given.rd, givenX]) (by omega)).trans h.lit⟩
+    refine ⟨⟨_, .head _, fun a => ?_⟩, ⟨_, .head _, fun a => ?_⟩, ⟨_, .tail _ (.head _), fun a => ?_⟩, fun r hr => ⟨r, by simp [hr], fun a => id⟩, ⟨⟨P + 8, 1⟩, by simp, fun a => id⟩, fun r hr => absurd hr List.not_mem_nil⟩
+    all_goals simp only [Region.Contains]; bv_omega)
+  have os : (slice m' w.out out.data.size us).data.size = out.data.size := slice_size
+  have H : HoldsX w m' q (slice m' w.out out.data.size us) hist lits := by
+    refine ⟨fun j hj => ?_, by rw [os, slice_nb], (bytes_keep e.places keep (b := w.his) (n := hist.data.size) (by simp [Exe.Given.rd, givenX]) (Nat.le_refl _)).trans h.his,
+      (bytes_keep e.places keep (b := w.lit) (n := lits.data.size + z.n) (by simp [Exe.Given.rd, givenX]) (Nat.le_add_right _ _)).trans h.lit⟩
     have mem : (⟨w.seqs, 24 * q.data.size⟩ : Region) ∈ (givenX w q hist lits t c).rd z P := by simp [Exe.Given.rd, givenX]
     have low := e.places.low _ (List.mem_append_left _ mem)
     have R : ∀ d, d + 8 ≤ 24 → m'.readW (w.seqs + BitVec.ofNat 64 (24 * j + d)) 64 = m.readW (w.seqs + BitVec.ofNat 64 (24 * j + d)) 64 := fun d hd => by
@@ -123,37 +98,37 @@ theorem gives_ofX (e : AtX v z P m w q hist lits t win c) (h : HoldsX w m q out 
     obtain ⟨l, o⟩ := y
     rintro ⟨r0, r1, r2, r3, r4⟩
     have r4 : num m' w.ctx 112 ≤ lits.data.size := r4
-    have ls := lits.size_lt; have us := out.size_lt
+    have ls := lits.size_lt
     have hl : (bytes m w.his hist.data.size).length = hist.data.size := by simp [bytes]
     have len := (exec_length x).1
     have pe : num m' w.ctx 104 = t.toInt.toNat + size (sq q) := by
       have a := congrArg List.length r2
       simp only [givenX, bytes, by8, List.length_append, List.length_map, List.length_range, List.length_take, Array.length_toList] at a len
       omega
-    have i1 := iv w.ctx 104 (by omega); have i2 := iv w.ctx 112 (by omega)
-    refine ⟨true, W (w.ctx + 24), W (w.ctx + 104), W (w.ctx + 112), out', H, r0, rfl, rfl, rfl, os, fun _ => ⟨?_, ?_, l, o, x, ?_, ?_, ?_, ?_⟩, fun h => by cases h⟩
-    · show 0 ≤ (W (w.ctx + BitVec.ofNat 64 104)).toInt; omega
-    · show 0 ≤ (W (w.ctx + BitVec.ofNat 64 112)).toInt; omega
-    · show o = by8 (nb hist) ++ by8 ((nb out').take (W (w.ctx + BitVec.ofNat 64 104)).toInt.toNat)
+    have i1 := int_num (m := m') (a := w.ctx) (k := 104) rfl (by omega); have i2 := int_num (m := m') (a := w.ctx) (k := 112) rfl (by omega)
+    refine ⟨true, int m' (w.ctx + 24), int m' (w.ctx + 104), int m' (w.ctx + 112), slice m' w.out out.data.size us, H, r0, rfl, rfl, rfl, os, fun _ => ⟨?_, ?_, l, o, x, ?_, ?_, ?_, ?_⟩, fun h => by cases h⟩
+    · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 104)).toInt; omega
+    · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 112)).toInt; omega
+    · show o = by8 (nb hist) ++ by8 ((nb (slice m' w.out out.data.size us)).take (int m' (w.ctx + BitVec.ofNat 64 104)).toInt.toNat)
       rw [i1, Int.toNat_natCast, ← h.his]
       refine r2.trans (congrArg _ ?_)
       show bytes m' w.out (num m' w.ctx 104) = _
-      rw [bytes_take (n := out.data.size) (by omega), ob]; simp [by8, List.map_take]
-    · show l = by8 ((nb lits).drop (W (w.ctx + BitVec.ofNat 64 112)).toInt.toNat)
+      rw [bytes_take (n := out.data.size) (by omega), ← slice_nb (h := us)]; simp [by8, List.map_take]
+    · show l = by8 ((nb lits).drop (int m' (w.ctx + BitVec.ofNat 64 112)).toInt.toNat)
       rw [i2, Int.toNat_natCast]
       refine r3.trans ?_
       rw [show bytes m (givenX w q hist lits t c).lit (givenX w q hist lits t c).llen = _ from h.lit]; simp [by8, List.map_drop]; rfl
-    · show (W (w.ctx + BitVec.ofNat 64 104)).toInt.toNat ≤ (nb out').length
+    · show (int m' (w.ctx + BitVec.ofNat 64 104)).toInt.toNat ≤ (nb (slice m' w.out out.data.size us)).length
       rw [i1, nb_len, os]; omega
-    · show (W (w.ctx + BitVec.ofNat 64 112)).toInt.toNat ≤ (nb lits).length
+    · show (int m' (w.ctx + BitVec.ofNat 64 112)).toInt.toNat ≤ (nb lits).length
       rw [i2, nb_len]; omega
   | none =>
     rintro ⟨r0, r1⟩
     have r1 : num m' w.ctx 24 < q.data.size := r1
-    have i1 := iv w.ctx 24 (by omega)
-    refine ⟨false, W (w.ctx + 24), W (w.ctx + 104), W (w.ctx + 112), out', H, r0, rfl, rfl, rfl, os, (fun h => by cases h), fun _ => ⟨x, ?_, ?_⟩⟩
-    · show 0 ≤ (W (w.ctx + BitVec.ofNat 64 24)).toInt; omega
-    · show (W (w.ctx + BitVec.ofNat 64 24)).toInt < _; omega
+    have i1 := int_num (m := m') (a := w.ctx) (k := 24) rfl (by omega)
+    refine ⟨false, int m' (w.ctx + 24), int m' (w.ctx + 104), int m' (w.ctx + 112), slice m' w.out out.data.size us, H, r0, rfl, rfl, rfl, os, (fun h => by cases h), fun _ => ⟨x, ?_, ?_⟩⟩
+    · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 24)).toInt; omega
+    · show (int m' (w.ctx + BitVec.ofNat 64 24)).toInt < _; omega
 
 /-- amd64: the function that copies up to 32 bytes too many, and the one that does not. -/
 theorem execute_amd64 (z : Slack) {v : VG.X86_64.State} (e : AtX .amd64 z P v.mem w q hist lits t win c) (h : HoldsX w v.mem q out hist lits) (a : able q lits) (h0 : 0 ≤ t.toInt) (i : inside q t out)

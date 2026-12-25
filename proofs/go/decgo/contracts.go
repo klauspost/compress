@@ -1,7 +1,8 @@
-// Package decgo is zstd's decode and executeSimple, with the contracts of the assembly that they call.
+// Package decgo is zstd's decode, executeSimple and decodeSyncSimple, with the contracts of the assembly that they call.
 //
 //lean:import Bridge.DecFacts
 //lean:import Bridge.ExeSpec
+//lean:import Bridge.SyncSpec
 package decgo
 
 // good says that the tables, the states, the reader and the repeated offsets are what initialize makes.
@@ -107,5 +108,51 @@ func extend(b []byte, n, c int) []byte {
 //lean:ensures !ok ==> fails(seqs, old(out), hist, literals, t, windowSize) && 0 <= seqIndex && seqIndex < len(seqs)
 func executeSimpleAsm(seqs []seqVals, out, hist, literals []byte, t, windowSize, outCap, litCap int, useSafe bool) (ok bool, seqIndex, outPosition, litPosition int) {
 	out[0] = hist[0]
+	return
+}
+
+// room says that n is how long the output of a block may get.
+//
+//lean:def n.toInt = (if s.limitToCap then min s.outCap.toInt (s.out.data.size + s.outputLimit.toInt) else s.outCap.toInt)
+func room(s sequenceDecs, n int) bool { return true }
+
+// spare says that a block of the largest size leaves 32 bytes of that, or one that is as long as the rest of the frame, and that there are as many behind the literals.
+//
+//lean:def s.literals.data.size + 32 ≤ s.litCap.toInt ∧ s.out.data.size + (if s.maxSyncLen = 0 then min s.windowSize.toInt.toNat 131072 else min s.maxSyncLen.toNat (min s.windowSize.toInt.toNat 131072) : Nat) + 32 ≤ (if s.limitToCap then min s.outCap.toInt (s.out.data.size + s.outputLimit.toInt) else s.outCap.toInt)
+func spare(s sequenceDecs) bool { return true }
+
+// syncs is what the assembly promises.
+//
+//lean:def (⟨(hist.data.toList.map (·.toNat)), (s.out.data.toList.map (·.toNat)), (s.literals.data.toList.map (·.toNat)), s.nSeqs.toInt.toNat, windowSize.toInt.toNat⟩ : Zstd.Sync.Block).Gives (⟨(s.br.getD default).«in».data.toList.map (·.toNat), (s.br.getD default).value.toNat, (s.br.getD default).cursor.toBitVec.toNat, (s.br.getD default).bitsRead.toNat, fun | .ll => (s.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (s.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (s.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (s.litLengths.fse.getD default).actualTableLog.toNat | .ml => (s.matchLengths.fse.getD default).actualTableLog.toNat | .off => (s.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (s.litLengths.fse.getD default).maxBits.toNat | .ml => (s.matchLengths.fse.getD default).maxBits.toNat | .off => (s.offsets.fse.getD default).maxBits.toNat, fun | .ll => s.litLengths.state.state.toNat | .ml => s.matchLengths.state.state.toNat | .off => s.offsets.state.state.toNat, ⟨(s.prevOffset.data[0]!).toBitVec.toNat, (s.prevOffset.data[1]!).toBitVec.toNat, (s.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In) out.data.size (if useSafe then 0 else 32) ⟨errCode.toInt, (t.br.getD default).value.toNat, (t.br.getD default).cursor.toBitVec.toNat, (t.br.getD default).bitsRead.toNat, ⟨(t.prevOffset.data[0]!).toBitVec.toNat, (t.prevOffset.data[1]!).toBitVec.toNat, (t.prevOffset.data[2]!).toBitVec.toNat⟩, (out.data.toList.map (·.toNat)), outPosition.toInt, litPosition.toInt, litRemain.toInt, t.seqSize.toInt⟩ ∧ t = { s with br := t.br, prevOffset := t.prevOffset, seqSize := t.seqSize }
+func syncs(s, t sequenceDecs, hist, out []byte, windowSize int, useSafe bool, errCode, outPosition, litPosition, litRemain int) bool {
+	return true
+}
+
+// same says that t is s.
+//
+//lean:def s = t
+func same(s, t sequenceDecs) bool { return true }
+
+// written says that t has the output of s, what the sequences make, and the literals that they leave, which are the literals of t. A dictionary stands before the output, and adds to the
+// window. The block is not larger than allowed, and all bits are used.
+//
+//lean:def (⟨if s.dict.data.size = 0 then (hist.data.toList.map (·.toNat)) else (s.dict.data.toList.map (·.toNat)), (s.out.data.toList.map (·.toNat)), (s.literals.data.toList.map (·.toNat)), s.nSeqs.toInt.toNat, s.windowSize.toInt.toNat + s.dict.data.size⟩ : Zstd.Sync.Block).Done (⟨(s.br.getD default).«in».data.toList.map (·.toNat), (s.br.getD default).value.toNat, (s.br.getD default).cursor.toBitVec.toNat, (s.br.getD default).bitsRead.toNat, fun | .ll => (s.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (s.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (s.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (s.litLengths.fse.getD default).actualTableLog.toNat | .ml => (s.matchLengths.fse.getD default).actualTableLog.toNat | .off => (s.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (s.litLengths.fse.getD default).maxBits.toNat | .ml => (s.matchLengths.fse.getD default).maxBits.toNat | .off => (s.offsets.fse.getD default).maxBits.toNat, fun | .ll => s.litLengths.state.state.toNat | .ml => s.matchLengths.state.state.toNat | .off => s.offsets.state.state.toNat, ⟨(s.prevOffset.data[0]!).toBitVec.toNat, (s.prevOffset.data[1]!).toBitVec.toNat, (s.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In) (if s.limitToCap then min (min s.windowSize.toInt.toNat 131072) s.outputLimit.toInt.toNat else min s.windowSize.toInt.toNat 131072) (t.out.data.toList.map (·.toNat)) (t.literals.data.toList.map (·.toNat)) ⟨(t.prevOffset.data[0]!).toBitVec.toNat, (t.prevOffset.data[1]!).toBitVec.toNat, (t.prevOffset.data[2]!).toBitVec.toNat⟩ t.seqSize.toInt
+func written(s sequenceDecs, hist []byte, t sequenceDecs) bool { return true }
+
+// rejected says that the format has no such block that is not larger than allowed. If the rest of the frame has a known size, that and the room there is count too.
+//
+//lean:def (⟨if s.dict.data.size = 0 then (hist.data.toList.map (·.toNat)) else (s.dict.data.toList.map (·.toNat)), (s.out.data.toList.map (·.toNat)), (s.literals.data.toList.map (·.toNat)), s.nSeqs.toInt.toNat, s.windowSize.toInt.toNat + s.dict.data.size⟩ : Zstd.Sync.Block).Refused (⟨(s.br.getD default).«in».data.toList.map (·.toNat), (s.br.getD default).value.toNat, (s.br.getD default).cursor.toBitVec.toNat, (s.br.getD default).bitsRead.toNat, fun | .ll => (s.litLengths.fse.getD default).dt.data.toList.map (·.toNat) | .ml => (s.matchLengths.fse.getD default).dt.data.toList.map (·.toNat) | .off => (s.offsets.fse.getD default).dt.data.toList.map (·.toNat), fun | .ll => (s.litLengths.fse.getD default).actualTableLog.toNat | .ml => (s.matchLengths.fse.getD default).actualTableLog.toNat | .off => (s.offsets.fse.getD default).actualTableLog.toNat, fun | .ll => (s.litLengths.fse.getD default).maxBits.toNat | .ml => (s.matchLengths.fse.getD default).maxBits.toNat | .off => (s.offsets.fse.getD default).maxBits.toNat, fun | .ll => s.litLengths.state.state.toNat | .ml => s.matchLengths.state.state.toNat | .off => s.offsets.state.state.toNat, ⟨(s.prevOffset.data[0]!).toBitVec.toNat, (s.prevOffset.data[1]!).toBitVec.toNat, (s.prevOffset.data[2]!).toBitVec.toNat⟩⟩ : Zstd.Dec.In) (if s.maxSyncLen = 0 then (if s.limitToCap then min (min s.windowSize.toInt.toNat 131072) s.outputLimit.toInt.toNat else min s.windowSize.toInt.toNat 131072) else min (if s.limitToCap then min (min s.windowSize.toInt.toNat 131072) s.outputLimit.toInt.toNat else min s.windowSize.toInt.toNat 131072) (min s.maxSyncLen.toNat (s.outCap.toInt - s.out.data.size).toNat))
+func rejected(s sequenceDecs, hist []byte) bool { return true }
+
+// decodeSyncAsm stands for the call of the assembly. out is the output with all of its room. Its first bytes are those of s.out, in zstd and behind the call.
+//
+//lean:trusted
+//lean:requires s != nil && s.br != nil && s.litLengths.fse != nil && s.matchLengths.fse != nil && s.offsets.fse != nil && good(*s) && s.seqSize == 0
+//lean:requires 1 <= s.nSeqs && s.nSeqs < 1<<40 && len(s.literals) < 1<<40 && 0 <= windowSize && (lte56bits ==> few(*s))
+//lean:requires len(s.out) <= len(out) && len(out) <= s.outCap && (!useSafe ==> len(s.literals)+32 <= s.litCap)
+//lean:ensures s != nil && s.br != nil && len(out) == len(old(out)) && syncs(*old(s), *s, hist, out, windowSize, useSafe, errCode, outPosition, litPosition, litRemain)
+func (s *sequenceDecs) decodeSyncAsm(hist, out []byte, windowSize int, useSafe, lte56bits bool) (errCode, outPosition, litPosition, litRemain, ll, ml, mo int) {
+	s.seqSize = 1
+	out[0] = 0
 	return
 }

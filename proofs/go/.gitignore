@@ -9,6 +9,7 @@
 /huffgo/huffgo_proofs.lean
 /decgo/decode.go
 /decgo/execute.go
+/decgo/sync.go
 /decgo/decgo_gen.lean
 /decgo/decgo_proofs.lean
 /encgo/encode.go

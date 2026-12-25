@@ -9,6 +9,8 @@ import decgo.decode
 import Bridge.Dec
 import decgo.execute
 import Bridge.Exe
+import decgo.sync
+import Bridge.Sync
 import encgo.main
 import Bridge.Enc
 /-! Everything together. `readAndBuild` is the end of zstd's `readNCount`: if it returns no error, the table is the one of RFC 8878. It trusts
@@ -35,6 +37,9 @@ end zstdgo
 #print axioms decgo.executes
 #print axioms decgo.execute_amd64
 #print axioms decgo.execute_arm64
+#print axioms decgo.sequenceDecs.decodeSyncSimple.correct
+#print axioms decgo.decodeSync_amd64
+#print axioms decgo.decodeSync_arm64
 #print axioms encgo.encodeSeqs.correct
 #print axioms encgo.encode_amd64
 #print axioms encgo.encode_arm64

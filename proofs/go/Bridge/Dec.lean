@@ -1,4 +1,4 @@
-import Bridge.Mem
+import Bridge.Bytes
 import Zstd.AMD64.Dec
 import Zstd.ARM64.Dec
 import Zstd.Dec.Test
@@ -9,16 +9,19 @@ open Go2Lean Bridge Zstd Zstd.Asm Zstd.Seq
 open VG (Mem Addr Region InRegions)
 namespace decgo
 
-/-- Where the assembly finds what Go gives it. -/
-structure Where where
-  (s br ctx inn seqs : Addr)
+/-- Where the assembly of `decode` and `decodeSync` finds what it reads from. -/
+structure Source where
+  (s br ctx inn : Addr)
   dt : Part → Addr
+/-- Where it finds what Go gives it. -/
+structure Where extends Source where
+  seqs : Addr
 /-- The word of a table that a part's `fse.dt` has. -/
 def word (s : sequenceDecs) (p : Part) (i : Nat) : Nat := ((inp s).tab p).getD i 0
 /-- A number of a sequence, of 64 bits. -/
 def vals (q : seqVals) : BitVec 64 × BitVec 64 × BitVec 64 := (q.ll.toBitVec, q.ml.toBitVec, q.mo.toBitVec)
-/-- The decoder `s`, with its reader and tables, and the sequences `q` are in memory. -/
-structure Holds (w : Where) (m : Mem) (s : sequenceDecs) (q : Slice seqVals) : Prop where
+/-- The decoder `s`, with its reader and tables, is in memory. -/
+structure Reads (w : Source) (m : Mem) (s : sequenceDecs) : Prop where
   inn : bn m w.inn (s.br.getD default).«in».data.size = (inp s).inn
   value : m.readW (w.br + 24) 64 = (s.br.getD default).value.toBitVec
   cursor : m.readW (w.br + 32) 64 = (s.br.getD default).cursor.toBitVec
@@ -26,108 +29,115 @@ structure Holds (w : Where) (m : Mem) (s : sequenceDecs) (q : Slice seqVals) : P
   tab : ∀ p i, i < 512 → num m (w.dt p) (8 * i) = word s p i
   prev : m.readW (w.s + 144) 64 = (s.prevOffset.data[0]!).toBitVec ∧ m.readW (w.s + 152) 64 = (s.prevOffset.data[1]!).toBitVec ∧ m.readW (w.s + 160) 64 = (s.prevOffset.data[2]!).toBitVec
   seqSize : m.readW (w.s + 256) 64 = s.seqSize.toBitVec
+/-- So are the sequences `q`. -/
+structure Holds (w : Where) (m : Mem) (s : sequenceDecs) (q : Slice seqVals) : Prop extends Reads w.toSource m s where
   seqs : ∀ i, i < q.data.size → (m.readW (w.seqs + BitVec.ofNat 64 (24 * i)) 64, m.readW (w.seqs + BitVec.ofNat 64 (24 * i + 8)) 64, m.readW (w.seqs + BitVec.ofNat 64 (24 * i + 16)) 64) = vals q.data[i]!
 
-/-- What the assembly's contract calls these. -/
-def given (w : Where) (s : sequenceDecs) (q : Slice seqVals) : Dec.Given :=
-  ⟨⟨w.s, w.br, w.ctx, w.inn, (s.br.getD default).«in».data.size, q.data.size, w.dt, fun p => 2 ^ (inp s).log p⟩, w.seqs⟩
-/-- What `decode` puts in the context for the assembly, whose arguments are at `P`, and that Go's objects are apart. -/
-structure At (v : Huff.V) (P : Addr) (m : Mem) (w : Where) (s : sequenceDecs) (q : Slice seqVals) : Prop where
-  args : m.readW P 64 = w.s ∧ m.readW (P + 8) 64 = w.br ∧ m.readW (P + 16) 64 = w.ctx
+/-- What the assembly's contracts call these. There are `n` sequences. -/
+def src (w : Source) (s : sequenceDecs) (n : Nat) : Dec.Src := ⟨w.s, w.br, w.ctx, w.inn, (s.br.getD default).«in».data.size, n, w.dt, fun p => 2 ^ (inp s).log p⟩
+def given (w : Where) (s : sequenceDecs) (q : Slice seqVals) : Dec.Given := ⟨src w.toSource s q.data.size, w.seqs⟩
+/-- What `decode` and `decodeSync` put at the start of their contexts. -/
+structure Starts (m : Mem) (w : Source) (s : sequenceDecs) (n : Nat) : Prop where
   inn : m.readW w.br 64 = w.inn
   tabs : ∀ p : Part, m.readW (w.ctx + BitVec.ofNat 64 (24 * p.n)) 64 = w.dt p
   states : ∀ p : Part, num m w.ctx (72 + 8 * p.n) = (inp s).state p
-  iteration : num m w.ctx 96 + 1 = q.data.size
+  iteration : num m w.ctx 96 + 1 = n
+/-- What `decode` puts in the context for the assembly, whose arguments are at `P`, and that Go's objects are apart. -/
+structure At (v : Huff.V) (P : Addr) (m : Mem) (w : Where) (s : sequenceDecs) (q : Slice seqVals) : Prop extends Starts m w.toSource s q.data.size where
+  args : m.readW P 64 = w.s ∧ m.readW (P + 8) 64 = w.br ∧ m.readW (P + 16) 64 = w.ctx
   seqs : m.readW (w.ctx + 104) 64 = w.seqs
   litRemain : num m w.ctx 128 = s.literals.data.size
   places : Places ((given w s q).rd P) ((given w s q).wr v P)
 
-variable {v : Huff.V} {P : Addr} {m m' : Mem} {w : Where} {s : sequenceDecs} {q : Slice seqVals} {z : Dec.Fills}
-theorem small_int {b : BitVec 64} (h : b.toNat < 2 ^ 63) : (⟨⟨b⟩⟩ : Int64).toInt = b.toNat := by
-  rw [show (⟨⟨b⟩⟩ : Int64).toInt = b.toInt from rfl, BitVec.toInt_eq_toNat_cond, ite_eq_left (by omega)]
-theorem value_eq (h : Holds w m s q) : (given w s q).value m = (inp s).value := congrArg BitVec.toNat h.value
-theorem cursor_eq (h : Holds w m s q) : (given w s q).cursor m = (inp s).cursor := congrArg BitVec.toNat h.cursor
-theorem used_eq (h : Holds w m s q) : (given w s q).bitsRead m = (inp s).used := congrArg BitVec.toNat h.bitsRead
-theorem stream_eq (h : Holds w m s q) : (given w s q).stream m = Huff.stream (inp s).inn := by rw [← h.inn, stream_bn]; rfl
-theorem table_eq (h : Holds w m s q) (p : Part) (i : Nat) (hi : i < 512) : (given w s q).table m p i = (inp s).table p i := congrArg (Dec.cell p) (h.tab p i hi)
+section
+variable {m m' : Mem} {w : Source} {s : sequenceDecs} {n : Nat} {z : Dec.Fills}
+theorem value_eq (h : Reads w m s) : (src w s n).value m = (inp s).value := congrArg BitVec.toNat h.value
+theorem cursor_eq (h : Reads w m s) : (src w s n).cursor m = (inp s).cursor := congrArg BitVec.toNat h.cursor
+theorem used_eq (h : Reads w m s) : (src w s n).bitsRead m = (inp s).used := congrArg BitVec.toNat h.bitsRead
+theorem stream_eq (h : Reads w m s) : (src w s n).stream m = Huff.stream (inp s).inn := by rw [← h.inn, stream_bn]; rfl
+theorem table_eq (h : Reads w m s) (p : Part) (i : Nat) (hi : i < 512) : (src w s n).table m p i = (inp s).table p i := congrArg (Dec.cell p) (h.tab p i hi)
 theorem log_lt (g : good s) (p : Part) : 2 ^ (inp s).log p ≤ 512 := Nat.pow_le_pow_right (by decide) (g.1.size p).2
-theorem has_eq (e : At v P m w s q) (h : Holds w m s q) (g : good s) {p c} (a : (given w s q).has m p c) : (inp s).has p c := by
+theorem has_eq (e : Starts m w s n) (h : Reads w m s) (g : good s) {p c} (a : (src w s n).has m p c) : (inp s).has p c := by
   rcases a with rfl | ⟨i, hi, rfl⟩
   · exact .inl (congrArg (Dec.cell p) (e.states p))
   · exact .inr ⟨i, hi, table_eq h p i (Nat.lt_of_lt_of_le hi (log_lt g p))⟩
-theorem start_eq (e : At v P m w s q) (h : Holds w m s q) (g : good s) : (given w s q).start m s.literals.data.size = (inp s).start s.literals.data.size := by
+theorem prev_eq (h : Reads w m s) : num m w.s 144 = (inp s).prev.r1 ∧ num m w.s 152 = (inp s).prev.r2 ∧ num m w.s 160 = (inp s).prev.r3 :=
+  ⟨congrArg BitVec.toNat h.prev.1, congrArg BitVec.toNat h.prev.2.1, congrArg BitVec.toNat h.prev.2.2⟩
+theorem start_eq (e : Starts m w s n) (h : Reads w m s) (l : Nat) : (src w s n).start m l = (inp s).start l := by
   unfold Dec.Src.start Dec.In.start
   rw [cursor_eq h, used_eq h]
-  have hs : (fun p : Part => Dec.cell p (num m (given w s q).ctx (72 + 8 * p.n))) = fun p => Dec.cell p ((inp s).state p) := funext fun p => congrArg (Dec.cell p) (e.states p)
-  have h1 : num m (given w s q).s 144 = (inp s).prev.r1 := congrArg BitVec.toNat h.prev.1
-  have h2 : num m (given w s q).s 152 = (inp s).prev.r2 := congrArg BitVec.toNat h.prev.2.1
-  have h3 : num m (given w s q).s 160 = (inp s).prev.r3 := congrArg BitVec.toNat h.prev.2.2
-  rw [hs, h1, h2, h3]
-theorem decoded_eq (e : At v P m w s q) (h : Holds w m s q) (g : good s) : (given w s q).result m = (inp s).decoded q.data.size s.literals.data.size := by
-  unfold Dec.Given.result Dec.Src.decoded Dec.In.decoded
-  rw [show num m (given w s q).ctx 128 = s.literals.data.size from e.litRemain, used_eq h, start_eq e h g, stream_eq h]
+  have hs : (fun p : Part => Dec.cell p (num m (src w s n).ctx (72 + 8 * p.n))) = fun p => Dec.cell p ((inp s).state p) := funext fun p => congrArg (Dec.cell p) (e.states p)
+  obtain ⟨h1, h2, h3⟩ := prev_eq h
+  rw [hs, show num m (src w s n).s 144 = _ from h1, show num m (src w s n).s 152 = _ from h2, show num m (src w s n).s 160 = _ from h3]
+theorem decoded_eq (e : Starts m w s n) (h : Reads w m s) (g : good s) (l : Nat) : (src w s n).decoded m l = (inp s).decoded n l := by
+  unfold Dec.Src.decoded Dec.In.decoded
+  rw [used_eq h, start_eq e h, stream_eq h]
   congr 1
   exact Dec.all_congr g.1 (fun p i hi => table_eq h p i (Nat.lt_of_lt_of_le hi (log_lt g p))) _ g.1.start
-
-theorem pre_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (hz : z = .one → few s) (hl : (s.literals.data.size : Int) < 1099511627776) : Dec.Pre (given w s q) v z P m := by
+theorem good_eq (e : Starts m w s n) (h : Reads w m s) (g : good s) (hz : z = .one → few s) : (src w s n).Good z m := by
   obtain ⟨⟨a, a'⟩, ⟨b, b'⟩, c, c'⟩ := g.1.prev
-  refine ⟨e.args, ⟨e.iteration, e.inn, e.tabs, ?_, log_lt g, fun p c hc => (g.1.cells p c (has_eq e h g hc)).1, fun hz' => ?_, fun d hd => ?_⟩, e.seqs, ?_, e.places⟩
+  obtain ⟨h1, h2, h3⟩ := prev_eq h
+  refine ⟨e.iteration, e.inn, e.tabs, ?_, log_lt g, fun p c hc => (g.1.cells p c (has_eq e h g hc)).1, fun hz' => ?_, fun d hd => ?_⟩
   · rw [value_eq h, cursor_eq h, used_eq h, stream_eq h]
     have := g.1.reader; simp only [List.length_map, Array.length_toList] at this; exact this
   · obtain ⟨most, x, y⟩ := hz hz'
     exact ⟨most, fun p c hc => x p c (has_eq e h g hc), y⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl | rfl
-    · rw [show num m (given w s q).s 144 = (inp s).prev.r1 from congrArg BitVec.toNat h.prev.1]; exact ⟨a, a'⟩
-    · rw [show num m (given w s q).s 152 = (inp s).prev.r2 from congrArg BitVec.toNat h.prev.2.1]; exact ⟨b, b'⟩
-    · rw [show num m (given w s q).s 160 = (inp s).prev.r3 from congrArg BitVec.toNat h.prev.2.2]; exact ⟨c, c'⟩
-  · rw [show num m (given w s q).ctx 128 = _ from e.litRemain]; omega
+    · rw [show num m (src w s n).s 144 = _ from h1]; exact ⟨a, a'⟩
+    · rw [show num m (src w s n).s 152 = _ from h2]; exact ⟨b, b'⟩
+    · rw [show num m (src w s n).s 160 = _ from h3]; exact ⟨c, c'⟩
+
+/-- The decoder that an assembly function leaves in memory: another reader, other repeated offsets and another size. -/
+def behind (w : Source) (m : Mem) (s : sequenceDecs) : sequenceDecs := { s with
+  br := some { (s.br.getD default) with value := ⟨m.readW (w.br + 24) 64⟩, cursor := int m (w.br + 32), bitsRead := ⟨m (w.br + 40)⟩ }
+  prevOffset := ⟨#[int m (w.s + 144), int m (w.s + 152), int m (w.s + 160)], by simp⟩, seqSize := int m (w.s + 256) }
+theorem reads_behind (h : Reads w m s) {rd wr : List Region} (pl : Places rd wr) (keep : ∀ r ∈ rd, ∀ a, r.Contains a 1 → m' a = m a)
+    (hi : ⟨w.inn, (s.br.getD default).«in».data.size⟩ ∈ rd) (ht : ∀ p, ⟨w.dt p, 4096⟩ ∈ rd) : Reads w m' (behind w m' s) := by
+  refine ⟨?_, rfl, rfl, rfl, fun p i hi => ?_, ⟨rfl, rfl, rfl⟩, rfl⟩
+  · refine Eq.trans ?_ h.inn
+    have := pl.low _ (List.mem_append_left _ hi)
+    refine bn_same fun i hj => keep _ hi _ ?_
+    have hj : i < (s.br.getD default).«in».data.size := hj
+    simp only [Region.Contains] at this ⊢; bv_omega
+  · refine Eq.trans ?_ (h.tab p i hi)
+    have := pl.low _ (List.mem_append_left _ (ht p))
+    have := read_same (m := m) (m' := m') (a := w.dt p + BitVec.ofNat 64 (8 * i)) (w := 8) fun j hj => keep _ (ht p) _ (by simp only [Region.Contains] at this ⊢; bv_omega)
+    simpa only [num, Mem.readW, BitVec.setWidth_eq] using this
+/-- The reader and the repeated offsets of that decoder are those behind the sequences. -/
+theorem left_eq (h : Reads w m s) {x : State} (l : (src w s n).Left m m' x) :
+    (inp (behind w m' s)).value = Huff.stream (inp s).inn / 2 ^ (8 * (inp (behind w m' s)).cursor) % 2 ^ 64 ∧ (inp (behind w m' s)).prev = x.r := by
+  obtain ⟨p1, p2, p3⟩ := l.prev
+  exact ⟨l.value.trans (by rw [stream_eq h]; rfl), congr (congr (congrArg Prev.mk p1) p2) p3⟩
+/-- The size of the sequences that are decoded, which `seqSize` grows by from 0. -/
+theorem size_eq (h : Reads w m s) (h0 : s.seqSize = 0) {k : Nat} (hk : k < 2 ^ 63) (e : num m' w.s 256 = (num m w.s 256 + k) % 2 ^ 64) : (behind w m' s).seqSize.toInt = k := by
+  rw [show num m w.s 256 = _ from congrArg BitVec.toNat h.seqSize, h0] at e
+  exact int_num (e.trans (by show (0 + k) % 2 ^ 64 = k; omega)) hk
+end
+
+variable {v : Huff.V} {P : Addr} {m m' : Mem} {w : Where} {s : sequenceDecs} {q : Slice seqVals} {z : Dec.Fills}
+theorem pre_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (hz : z = .one → few s) (hl : (s.literals.data.size : Int) < 1099511627776) : Dec.Pre (given w s q) v z P m :=
+  ⟨e.args, good_eq e.toStarts h.toReads g hz, e.seqs, by rw [show num m (given w s q).ctx 128 = _ from e.litRemain]; omega, e.places⟩
 
 /-- What a decoder leaves in memory are values of the model. -/
 theorem gives_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (h0 : s.seqSize = 0) (hn : (q.data.size : Int) < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776)
     (p : Dec.Post (given w s q) v P m m') : ∃ (t : sequenceDecs) (q' : Slice seqVals) (ret iteration litRemain : Int64), Holds w m' t q' ∧ q'.data.size = q.data.size ∧ t.br.isSome ∧
       m'.readW (P + 24) 64 = ret.toBitVec ∧ m'.readW (w.ctx + 96) 64 = iteration.toBitVec ∧ m'.readW (w.ctx + 128) 64 = litRemain.toBitVec ∧ gives s t q' ret iteration litRemain := by
-  have dr := decoded_eq e h g
-  -- What it may only read is as it was.
-  have keep : ∀ r ∈ (given w s q).rd P, ∀ a, r.Contains a 1 → m' a = m a := by
-    intro r hr a ha
-    refine p.same a ?_
-    have low := e.places.low; have ap := e.places.apart.2
-    simp only [Dec.Given.wr, given, List.cons_append, List.nil_append, List.forall_mem_cons, List.forall_mem_append] at low ap
-    obtain ⟨-, l1, l2, l3, l4, -⟩ := low
-    obtain ⟨a1, a2, a3, a4, a5, a6⟩ := ap
-    have b1 := a1 r hr a; have b2 := a2 r hr a; have b3 := a3 r hr a; have b4 := a4 r hr a
-    simp only [Region.Contains] at b1 b2 b3 b4 ha
-    rintro ⟨r', hr', c⟩
-    simp only [given, List.mem_cons] at hr'
-    rcases hr' with rfl | rfl | rfl | rfl | rfl | rfl | hr'
-    · simp only [Region.Contains] at c; exact b1 (by bv_omega) ha
-    · simp only [Region.Contains] at c; exact b1 (by bv_omega) ha
-    · simp only [Region.Contains] at c; exact b2 (by bv_omega) ha
-    · simp only [Region.Contains] at c; exact b3 (by bv_omega) ha
-    · simp only [Region.Contains] at c; exact b3 (by bv_omega) ha
-    · exact a4 r hr a c ha
-    · rcases List.mem_append.1 hr' with hr' | hr'
-      · exact a5 r' hr' r hr a c ha
-      · rw [List.mem_singleton.1 hr'] at c; exact a6.1 r hr a c ha
-  let br' : bitReader := { (s.br.getD default) with value := ⟨m'.readW (w.br + 24) 64⟩, cursor := ⟨⟨m'.readW (w.br + 32) 64⟩⟩, bitsRead := ⟨m' (w.br + 40)⟩ }
-  let W : Addr → Int64 := fun a => ⟨⟨m'.readW a 64⟩⟩
-  let t : sequenceDecs := { s with br := some br', prevOffset := ⟨#[W (w.s + 144), W (w.s + 152), W (w.s + 160)], by simp⟩, seqSize := W (w.s + 256) }
-  let q' : Slice seqVals := ⟨((List.range q.data.size).map fun i => { ll := W (w.seqs + BitVec.ofNat 64 (24 * i)), ml := W (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := W (w.seqs + BitVec.ofNat 64 (24 * i + 16)) }).toArray, by simpa using q.size_lt⟩
+  have dr : (given w s q).result m = (inp s).decoded q.data.size s.literals.data.size := by
+    unfold Dec.Given.result; rw [show num m (given w s q).ctx 128 = s.literals.data.size from e.litRemain]; exact decoded_eq e.toStarts h.toReads g _
+  have keep := keep_of e.places p.same (by
+    have low := e.places.low
+    simp only [Dec.Given.wr, given, src, List.cons_append, List.nil_append, List.forall_mem_cons, List.forall_mem_append] at low ⊢
+    obtain ⟨-, l1, l2, l3, -⟩ := low
+    refine ⟨⟨_, .head _, fun a => ?_⟩, ⟨_, .head _, fun a => ?_⟩, ⟨_, .tail _ (.head _), fun a => ?_⟩, ⟨_, .tail _ (.tail _ (.head _)), fun a => ?_⟩, ⟨_, .tail _ (.tail _ (.head _)), fun a => ?_⟩,
+      ⟨_, .tail _ (.tail _ (.tail _ (.head _))), fun a => id⟩, fun r hr => ⟨r, by simp [hr], fun a => id⟩, ⟨⟨P + 24, 8⟩, by simp, fun a => id⟩, fun r hr => absurd hr List.not_mem_nil⟩
+    all_goals simp only [Region.Contains]; bv_omega)
+  let q' : Slice seqVals := ⟨((List.range q.data.size).map fun i => { ll := int m' (w.seqs + BitVec.ofNat 64 (24 * i)), ml := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 16)) }).toArray, by simpa using q.size_lt⟩
   have qs : q'.data.size = q.data.size := by simp [q']
-  refine ⟨t, q', W (P + 24), W (w.ctx + 96), W (w.ctx + 128), ⟨?_, rfl, rfl, rfl, fun p i hi => ?_, ⟨rfl, rfl, rfl⟩, rfl, fun i hi => ?_⟩, qs, rfl, rfl, rfl, rfl, ?_, rfl⟩
-  · refine Eq.trans ?_ h.inn
-    have := e.places.low ⟨w.inn, (s.br.getD default).«in».data.size⟩ (by simp [Dec.Given.rd, given])
-    refine bn_same fun i hi => keep ⟨w.inn, (s.br.getD default).«in».data.size⟩ (by simp [Dec.Given.rd, given]) _ ?_
-    have hi : i < (s.br.getD default).«in».data.size := hi
-    simp only [Region.Contains] at this ⊢; bv_omega
-  · refine Eq.trans ?_ (h.tab p i hi)
-    have mem : (⟨w.dt p, 4096⟩ : Region) ∈ (given w s q).rd P := by cases p <;> simp [Dec.Given.rd, given]
-    have := e.places.low _ (List.mem_append_left _ mem)
-    have := read_same (m := m) (m' := m') (a := w.dt p + BitVec.ofNat 64 (8 * i)) (w := 8) fun j hj => keep _ mem _ (by simp only [Region.Contains] at this ⊢; bv_omega)
-    simpa only [num, Mem.readW, BitVec.setWidth_eq] using this
+  refine ⟨behind w.toSource m' s, q', int m' (P + 24), int m' (w.ctx + 96), int m' (w.ctx + 128),
+    ⟨reads_behind h.toReads e.places keep (by simp [Dec.Given.rd, given, src]) (fun p => by cases p <;> simp [Dec.Given.rd, given, src]), fun i hi => ?_⟩, qs, rfl, rfl, rfl, rfl, ?_, rfl⟩
   · have hi : i < q.data.size := by omega
-    have e : q'.data[i]! = { ll := W (w.seqs + BitVec.ofNat 64 (24 * i)), ml := W (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := W (w.seqs + BitVec.ofNat 64 (24 * i + 16)) } := by simp [q', hi]
+    have e : q'.data[i]! = { ll := int m' (w.seqs + BitVec.ofNat 64 (24 * i)), ml := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 16)) } := by simp [q', hi]
     rw [e]; rfl
   · rw [qs]
     have r := p.result; rw [dr] at r
@@ -139,38 +149,23 @@ theorem gives_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (h0 : s.s
       obtain ⟨l, x⟩ := a
       rintro ⟨r0, d⟩
       have sz := g.1.size_le c
-      have d0 : num m (given w s q).s 256 = 0 := by rw [show num m (given w s q).s 256 = _ from congrArg BitVec.toNat h.seqSize, h0]; rfl
-      have ds := d.size; rw [d0] at ds
-      have ds : num m' w.s 256 = Dec.made l := ds.trans (by unfold Dec.made at sz ⊢; omega)
-      obtain ⟨p1, p2, p3⟩ := d.left.prev
-      have dl : num m' w.ctx 128 = x.lits := d.lits
-      have iv : ∀ (a : Addr) (k n : Nat), num m' a k = n → n < 2 ^ 63 → (W (a + BitVec.ofNat 64 k)).toInt = n := fun a k n e l => by
-        rw [← e]; exact small_int (by rw [show (m'.readW (a + BitVec.ofNat 64 k) 64).toNat = n from e]; exact l)
-      refine ⟨?_, ?_, ⟨d.left.bit.1, d.left.bit.2⟩, ?_, ?_, ?_, ?_⟩
-      · exact iv P 24 0 r0 (by decide)
-      · refine Eq.trans ?_ d.seqs.symm
-        have ql : q'.data.toList = (List.range q.data.size).map fun i => ({ ll := W (w.seqs + BitVec.ofNat 64 (24 * i)), ml := W (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := W (w.seqs + BitVec.ofNat 64 (24 * i + 16)) } : seqVals) := by simp [q']
-        dsimp only; rw [ql, List.map_map]
-        refine List.map_congr_left fun i hi => ?_
-        rfl
-      · exact d.left.value.trans (by rw [stream_eq h]; rfl)
-      · exact congr (congr (congrArg Prev.mk p1) p2) p3
-      · exact iv w.ctx 128 _ dl (by omega)
-      · exact iv w.s 256 _ ds (by omega)
+      have ⟨dv, dp⟩ := left_eq h.toReads d.left
+      refine ⟨int_num r0 (by decide), ?_, ⟨d.left.bit.1, d.left.bit.2⟩, dv, dp, int_num d.lits (by omega), size_eq h.toReads h0 (by omega) d.size⟩
+      refine Eq.trans ?_ d.seqs.symm
+      have ql : q'.data.toList = (List.range q.data.size).map fun i => ({ ll := int m' (w.seqs + BitVec.ofNat 64 (24 * i)), ml := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 16)) } : seqVals) := by simp [q']
+      dsimp only; rw [ql, List.map_map]
+      exact List.map_congr_left fun i hi => rfl
     | none =>
-      intro r
-      have iv : ∀ (a : Addr) (k : Nat), num m' a k < 2 ^ 63 → (W (a + BitVec.ofNat 64 k)).toInt = num m' a k := fun a k l => small_int l
-      rcases r with ⟨r, i⟩ | ⟨r, c0, u⟩
+      rintro (⟨r, i⟩ | ⟨r, c0, u⟩)
       · have i : num m' w.ctx 96 < q.data.size := i
-        have e1 := iv P 24 (by omega); have e2 := iv w.ctx 96 (by omega)
+        have e1 := int_num (m := m') (a := P) (k := 24) rfl (by omega); have e2 := int_num (m := m') (a := w.ctx) (k := 96) rfl (by omega)
         left
         refine ⟨?_, ?_, ?_⟩
-        · show (W (P + BitVec.ofNat 64 24)).toInt = 1 ∨ (W (P + BitVec.ofNat 64 24)).toInt = 4 ∨ (W (P + BitVec.ofNat 64 24)).toInt = 6
+        · show (int m' (P + BitVec.ofNat 64 24)).toInt = 1 ∨ (int m' (P + BitVec.ofNat 64 24)).toInt = 4 ∨ (int m' (P + BitVec.ofNat 64 24)).toInt = 6
           rw [e1]; omega
-        · show 0 ≤ (W (w.ctx + BitVec.ofNat 64 96)).toInt; omega
-        · show (W (w.ctx + BitVec.ofNat 64 96)).toInt < _; omega
-      · have e1 := iv P 24 (by omega)
-        exact .inr ⟨e1.trans (by rw [r]; rfl), c0, u⟩
+        · show 0 ≤ (int m' (w.ctx + BitVec.ofNat 64 96)).toInt; omega
+        · show (int m' (w.ctx + BitVec.ofNat 64 96)).toInt < _; omega
+      · exact .inr ⟨int_num r (by decide), c0, u⟩
 
 /-- amd64, with BMI2 and without; and the functions that fill the reader once or twice for a sequence. -/
 theorem decode_amd64 (bmi2 : Bool) (z : Dec.Fills) {v : VG.X86_64.State} (e : At (AMD64.kind bmi2) P v.mem w s q) (h : Holds w v.mem s q) (g : good s) (h0 : s.seqSize = 0)
@@ -191,7 +186,7 @@ end decgo
 /-! `At`, `Holds`, `good` and `few` can all be true, with the memory of `proofs/Zstd/Dec/Test.lean`: one sequence, tables of one cell, and 5 literals. -/
 section
 open decgo
-def exWhere : Where := ⟨0x10000, 0x2000, 0x3000, 0x5000, 0x4000, fun | .ll => 0x20000 | .ml => 0x21000 | .off => 0x22000⟩
+def exWhere : Where := ⟨⟨0x10000, 0x2000, 0x3000, 0x5000, fun | .ll => 0x20000 | .ml => 0x21000 | .off => 0x22000⟩, 0x4000⟩
 /-- A table of `n + 1` cells. -/
 def exTable (w : decSymbol) (n : Nat) : Array decSymbol := (w :: List.replicate n 0).toArray
 theorem ex_size {w n} : (exTable w n).size = n + 1 := by simp [exTable]

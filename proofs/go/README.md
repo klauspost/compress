@@ -1,12 +1,12 @@
 # From Go to the assembly
 
 `proofs/` shows that zstd's assembly does what its contracts say, if the Go code around it
-keeps its side. This directory shows that the Go code does, for six of the callers:
+keeps its side. This directory shows that the Go code does, for seven of the callers:
 
 - zstd's `buildDtable`, which builds a decoding table from the description in a block
 - huff0's `Decompress1X` and `Decompress4X`, which decode one Huffman stream and four
-- zstd's `decode`, which decodes the sequences of a block, and `executeSimple`, which makes the
-  block's output from them
+- zstd's `decode`, which decodes the sequences of a block, `executeSimple`, which makes the
+  block's output from them, and `decodeSyncSimple`, which does both at once
 - the loop in zstd's `encode` that writes the sequences of a block
 
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
@@ -39,6 +39,11 @@ negative:
 - If `executeSimple` returns no error, the output is the old output, what the sequences make, and the
   literals left over. If it returns an error, an offset reaches back further than the format allows.
   It needs of the sequences what `decode` ensures, which `executes` in `decgo/lemmasx.lean` proves.
+- If `decodeSyncSimple` returns true and no error, all of this holds of its output and repeated
+  offsets, and the output is not above its limit either. If it returns an error, the format has no
+  such block that fits: in the maximum size, in the limit, and, if the frame gives its size, in the
+  rest of that and in the output. If it returns false, it has changed nothing, and zstd uses
+  `decode` and `executeSimple`.
 
 **Writing sequences.** Given tables that have a code for each sequence, fewer than 2^40 sequences and
 an output below 2^50 bytes, the loop in `encode` writes all sequences, from the last to the first,
@@ -51,9 +56,9 @@ None of these functions reads or writes outside its slices and arrays, and all o
 
 | Step | Table building | Huffman decoding | Reading sequences | Writing sequences |
 |---|---|---|---|---|
-| The Go code before the call does its part | `zstdgo/main.lean` | `huffgo/main.lean` and `main4.lean`, the bit reader | `decgo/decode.lean`, `execute.lean` | `encgo/main.lean` |
-| That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` | the same two | the same |
-| The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` | `Bridge/Dec.lean`, `Exe.lean` | `Bridge/Enc.lean` |
+| The Go code before the call does its part | `zstdgo/main.lean` | `huffgo/main.lean` and `main4.lean`, the bit reader | `decgo/decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
+| That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` | the same three | the same |
+| The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` | `Bridge/Dec.lean`, `Exe.lean`, `Sync.lean` | `Bridge/Enc.lean` |
 
 The Go code is the library's own. `annotate.py` copies it from `zstd/` and `huff0/` each time,
 and adds contracts and loop invariants as comments.
@@ -65,14 +70,14 @@ and adds contracts and loop invariants as comments.
 - The calls of the assembly. The first two steps see only a contract for each. The third shows
   that the assembly does what the contract says if Go passes it the right pointers and sizes,
   and if the objects they point to do not overlap in memory. Nothing here proves those two
-  things. `At` in `Bridge/Call.lean`, `Huff1.lean`, `Dec.lean` and `Enc.lean`, `At4` in `Huff4.lean` and `AtX`
-  in `Exe.lean` state them.
-- That `decodeAsm` and `executeSimpleAsm`, which choose the function for the processor, take the
+  things. `At` in `Bridge/Call.lean`, `Huff1.lean`, `Dec.lean` and `Enc.lean`, `At4` in `Huff4.lean`, `AtX`
+  in `Exe.lean` and `AtS` in `Sync.lean` state them.
+- That `decodeAsm`, `executeSimpleAsm` and `decodeSyncAsm`, which choose the function for the processor, take the
   one that their last arguments ask for. `encodeSeqsChunk` has no such argument.
 - That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
   index is inside the slice is proved.
 - The words of the contracts: `contracts.go` in `zstdgo/`, `huffgo/`, `decgo/` and `encgo/`;
-  `Spec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean` and `EncSpec.lean` in
+  `Spec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean` and `EncSpec.lean` in
   `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
   `Enc.lean` in `proofs/Zstd/Spec/`.
 
@@ -102,13 +107,14 @@ In `Decompress4X`:
 - The rest of the output after the assembly is `dst` from an offset on, where huff0 has a second slice.
 - The code that fills in the context is taken out here too.
 
-In `decode` and `executeSimple`:
+In `decode`, `executeSimple` and `decodeSyncSimple`:
 
 - The assembly gets what the context has as parameters, and returns what it leaves there. The code
   that fills in the context is taken out, and so is the choice to prefetch, which changes no result.
 - The fields `outCap` and `litCap` stand for the capacities of `out` and `literals`. After `append`,
   `outCap` is the least that Go guarantees.
-- `executeSimple` puts the longer output in new memory, where zstd reslices the old.
+- `executeSimple` puts the longer output in new memory, where zstd reslices the old. So does
+  `decodeSyncSimple`, and its history is a copy of the dictionary when it takes that.
 - The debug output is left out.
 
 Of `encode`, only the loop that calls the assembly is here, as a function `encodeSeqs`: its parameters
@@ -122,13 +128,13 @@ guarantees, in new memory.
   with the same code are equal.
 - That `initialize` leaves what `decode` needs, or that its tables are for the right symbols.
 - That `buildCTable` makes tables with a code for each sequence, and the rest of `encode`.
-- The Go code around `decodeSync` and the xxhash functions.
+- The Go code around the xxhash functions.
 
 ## Mistakes
 
 CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or its contracts:
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
-`Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple` and seven in the
+`Decompress4X` and `restoreFromAsm`, eleven in `decode` and `executeSimple`, thirteen in `decodeSyncSimple`, and seven in the
 loop of `encode`. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 `--all-mistakes` adds four in `readNCount`, which take much longer.
