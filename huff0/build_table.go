@@ -1,6 +1,9 @@
 package huff0
 
-import "errors"
+import (
+	"errors"
+	"math"
+)
 
 // BuildCTable builds a Huffman compression table from a precomputed symbol
 // histogram and installs it as the previous (reuse) table on s.
@@ -18,6 +21,7 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	if s == nil {
 		return errors.New("huff0: BuildCTable on nil Scratch")
 	}
+	s.canRestore = false
 	if count == nil {
 		return errors.New("huff0: nil count passed to BuildCTable")
 	}
@@ -26,22 +30,20 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	if err != nil {
 		return err
 	}
-	s.count = *count
-	var total, maxCount int
+	var total, nonZero uint64
 	var symLen uint16
-	for i, v := range s.count {
-		total += int(v)
-		if int(v) > maxCount {
-			maxCount = int(v)
+	for i, v := range count {
+		if v == 0 {
+			continue
 		}
-		if v != 0 {
-			symLen = uint16(i) + 1
-		}
+		total += uint64(v)
+		symLen = uint16(i) + 1
+		nonZero++
 	}
 	if total == 0 {
 		return errors.New("huff0: empty histogram")
 	}
-	if symLen < 2 || maxCount == total {
+	if nonZero < 2 {
 		return ErrUseRLE
 	}
 	// huff0's internal rank table assumes total ≤ BlockSizeMax (it uses
@@ -51,34 +53,30 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	// rare symbols stay representable.
 	if total > BlockSizeMax {
 		shift := uint(0)
-		for total>>shift > BlockSizeMax {
+		// Each non-zero symbol can gain up to 1 from ceiling rounding.
+		for (total>>shift)+nonZero > BlockSizeMax {
 			shift++
 		}
-		round := uint32(1<<shift) - 1
-		var newTotal, newMax int
-		for i, v := range s.count {
+		round := (uint64(1) << shift) - 1
+		var newTotal uint64
+		for i, v := range count {
 			if v == 0 {
+				s.count[i] = 0
 				continue
 			}
-			scaled := (v + round) >> shift
-			if scaled == 0 {
-				scaled = 1
-			}
+			scaled := uint32((uint64(v) + round) >> shift)
 			s.count[i] = scaled
-			newTotal += int(scaled)
-			if int(scaled) > newMax {
-				newMax = int(scaled)
-			}
+			newTotal += uint64(scaled)
 		}
 		total = newTotal
-		maxCount = newMax
-		if maxCount == total {
-			return ErrUseRLE
-		}
+	} else {
+		s.count = *count
 	}
+	// Force the next Compress* to recount from real input even if buildCTable fails.
+	s.clearCount = true
+	s.maxCount = 0
 	s.symbolLen = symLen
-	s.maxCount = maxCount
-	s.srcLen = total
+	s.srcLen = int(total)
 	if err := s.buildCTable(); err != nil {
 		return err
 	}
@@ -88,9 +86,6 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	s.prevTable = s.prevTable[:len(s.cTable)]
 	copy(s.prevTable, s.cTable)
 	s.prevTableLog = s.actualTableLog
-	// Force the next Compress* to recount from real input.
-	s.clearCount = true
-	s.maxCount = 0
 	return nil
 }
 
@@ -103,7 +98,7 @@ func (s *Scratch) EstimateSize(hist *[256]uint32) int {
 		return -1
 	}
 	pt := s.prevTable
-	nbBits := uint32(7)
+	nbBits := uint64(7)
 	for i, v := range hist {
 		if v == 0 {
 			continue
@@ -111,9 +106,9 @@ func (s *Scratch) EstimateSize(hist *[256]uint32) int {
 		if i >= len(pt) || pt[i].nBits == 0 {
 			return -1
 		}
-		nbBits += uint32(pt[i].nBits) * v
+		nbBits += uint64(pt[i].nBits) * uint64(v)
 	}
-	return int(nbBits >> 3)
+	return int(min(nbBits>>3, uint64(math.MaxInt)))
 }
 
 // CanUseTable reports whether the table in prevTable can encode every
