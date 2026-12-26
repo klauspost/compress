@@ -233,7 +233,7 @@ jobs:
           path: |
             proofs/.lake
             proofs/go/.lake
-          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/*/contracts.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go', 'zstd/bitreader.go', 'zstd/seqdec.go', 'zstd/seqdec_asm.go', 'zstd/blockdec.go', 'zstd/blockenc.go', 'zstd/seqenc.go', 'zstd/bitwriter.go', 'zstd/zstd.go', 'zstd/history.go', 'fse/bitreader.go', 'fse/bytereader.go', 'fse/decompress.go', 'fse/fse.go', 'fse/compress.go', 'fse/bitwriter.go', 'huff0/compress.go', 'huff0/huff0.go', 'huff0/bitreader.go', 'huff0/huff0.go', 'huff0/decompress*.go') }}
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/*/contracts.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go', 'zstd/bitreader.go', 'zstd/seqdec.go', 'zstd/seqdec_asm.go', 'zstd/blockdec.go', 'zstd/blockenc.go', 'zstd/seqenc.go', 'zstd/bitwriter.go', 'zstd/zstd.go', 'zstd/history.go', 'fse/bitreader.go', 'fse/bytereader.go', 'fse/decompress.go', 'fse/fse.go', 'fse/compress.go', 'fse/bitwriter.go', 'huff0/compress.go', 'huff0/huff0.go', 'huff0/bitreader.go', 'huff0/bitwriter.go', 'huff0/decompress*.go', 'internal/le/unsafe_*.go') }}
           restore-keys: proofs-
 
       - name: Install Lean

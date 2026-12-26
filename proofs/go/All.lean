@@ -20,6 +20,7 @@ import encgo.ctable
 import fencgo.main
 import fencgo.header
 import treego.tree
+import streamgo.four
 import Bridge.WrittenFacts
 import Bridge.FitFacts
 import Bridge.Enc
@@ -70,6 +71,8 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms fencgo.huffTable.appendHeader'.correct
 #print axioms Zstd.Written.readBack
 #print axioms treego.Scratch.buildCTableLog.correct
+#print axioms streamgo.Scratch.compress1xDo.correct
+#print axioms streamgo.Scratch.compress4X.correct
 #print axioms zstdgo.fseDecoder.fillDtable.contract
 #print axioms huffgo.Decoder.decompress1x_4b_main_loop_asm.contract
 #print axioms huffgo.Decoder.decompress1x_8b_main_loop_asm.contract

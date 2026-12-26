@@ -1,4 +1,5 @@
 import huffgo.main
+import Bridge.Part
 open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
@@ -150,15 +151,6 @@ theorem split_next (h : split4 src br i start) (h3 : i < 3) (hl : (src.data.size
   have l1 := (src.data[(i * 2).toInt.toNat]!).toNat_lt; have l2 := (src.data[(i * 2 + 1).toInt.toNat]!).toNat_lt
   rw [add_int (by omega) (by omega) (by omega) (by omega), j, b3, from4, nb_get (by omega), nb_get (by omega), t1, t2,
     show (2 * i.toInt).toNat = 2 * i.toInt.toNat by omega, show (2 * i.toInt + 1).toNat = 2 * i.toInt.toNat + 1 by omega]; omega
-/-- The piece of the input is the stream. -/
-theorem nb_part {s e : Nat} (hs : (a.data.size : Int) = (e : Int) - s) (he : e ≤ src.data.size) (hx : ∀ k : Nat, k < a.data.size → a.data[k]! = src.data[s + k]!) : nb a = ((nb src).drop s).take (e - s) := by
-  apply List.ext_getElem
-  · rw [nb_len, List.length_take, List.length_drop, nb_len]; omega
-  · intro k h1 h2
-    rw [nb_len] at h1
-    have := hx k h1
-    rw [getElem!_pos a.data k h1, getElem!_pos src.data (s + k) (by omega)] at this
-    simp [this]
 theorem split_len (h : split4 src br i start) : (br.data.size : Int) = 4 ∧ 0 ≤ start.toInt ∧ start.toInt ≤ src.data.size := by
   obtain ⟨a, -, -, b, c, -⟩ := h; omega
 /-- What was wrong with a stream, in the terms of `Decodes4`. -/

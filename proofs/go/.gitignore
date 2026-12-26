@@ -32,3 +32,6 @@
 /treego/tree.go
 /treego/treego_gen.lean
 /treego/treego_proofs.lean
+/streamgo/stream.go
+/streamgo/streamgo_gen.lean
+/streamgo/streamgo_proofs.lean

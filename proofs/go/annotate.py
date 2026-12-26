@@ -76,8 +76,8 @@ TRUSTED={
  'fse/bytereader.go':{'func (b *byteReader) init(':'db408caf995f04a3','func (b byteReader) unread(':'826707e66cd8d195'},
  'fse/decompress.go':{'func (s *Scratch) allocDtable(':'9c83e58d74b89f4b'},
  'huff0/huff0.go':{'func (s *Scratch) prepare(':'1682476c735f6b41'},
- 'internal/le/unsafe_enabled.go':{'func Load32[':'f983e059d082ec75','func Load64[':'351d7993697fec86'},
- 'internal/le/unsafe_disabled.go':{'func Load32[':'e509ef218815b4c3','func Load64[':'3bc704f2b0b6eb44'},
+ 'internal/le/unsafe_enabled.go':{'func Load32[':'f983e059d082ec75','func Load64[':'351d7993697fec86','func Store64[':'a596f7e007e5f7a6'},
+ 'internal/le/unsafe_disabled.go':{'func Load32[':'e509ef218815b4c3','func Load64[':'3bc704f2b0b6eb44','func Store64[':'4cf0cb2a7d7fa88a'},
 }
 for f,xs in TRUSTED.items():
     s=open(os.path.join(ROOT,f)).read(); tag=''.join(re.findall(r'^//go:build.*\n',s,re.M))
@@ -105,7 +105,9 @@ SHARED={
  'huff0/huff0.go':{'func (c cTable) appendHeader(':('dst|op|hist|huffWeight|b|fse','1d0651c6fad5f00e')},
  'huff0/compress.go':{'func (s *Scratch) buildCTableLog(':('count|nodes|cTable|t','7520027361212c10'),
   'func (s *Scratch) huffSort(':('count|nodes','10e500c3c78e7533'),
-  'func (s *Scratch) setMaxHeight(':('count|nodes','b363781bb4259643')},
+  'func (s *Scratch) setMaxHeight(':('count|nodes','b363781bb4259643'),
+  'func (s *Scratch) compress1xDo(':('s|dst|cTable','5b8d617d372b0494'),
+  'func (s *Scratch) compress4X(':('src|toDo','0271689d17b87576')},
  'fse/bitreader.go':{'func (b *bitReader) init(':('in','8fc074a8582f4b57')},
  'fse/decompress.go':{'func Decompress(':('b|br|Out','fb3add00c7e01738'),
   'func (s *Scratch) decompress(':('br|bits|in|tableSymbol','47437ebef9feeee6')},
@@ -1197,3 +1199,112 @@ T.write('tree.go','import (\n\t"fmt"\n\t"math/bits"\n\t"slices"\n)\n','const (\n
  '// nearest is the loop of setMaxHeight that looks for the rank to give up bits.\n//\n'+lean('requires 1 <= nBitsToDecrease && nBitsToDecrease <= 12 && ranked(nodes, rankLast)\nensures picked(rankLast, nBitsToDecrease, result)')+'func nearest(nodes []nodeElt, rankLast [tableLogMax + 2]uint32, nBitsToDecrease uint8) uint8 {\n'
  +lean('invariant 1 <= nBitsToDecrease && nBitsToDecrease <= old(nBitsToDecrease)\ndecreases nBitsToDecrease','\t')+near+'	return nBitsToDecrease\n}\n')
 T.done()
+
+# huff0's compress1xDo and compress4X, which write the streams.
+BUF='go2lean has no capacity: buf is new memory that begins with the output, and grow makes it longer'
+# The output, buf and bw.out are the same memory, and so are src and toDo. The model has copies, where a write to one of them would not be seen in the other: these two
+# pieces are as long as both names are in use, so annotate.py stops at anything new there.
+TAIL='''	n -= 4
+
+	// flush leaves at most 7 bits, so four symbols (at most 4*tableLogMax
+	// bits) always fit. Each chunk checks room for bytesPer4 per four
+	// symbols plus the 8-byte store.
+	const bytesPer4 = (7 + 4*tableLogMax) / 8
+	w := bitState{c: bw.bitContainer, nb: uint(bw.nBits), pos: len(bw.out)}
+	buf := bw.out[:cap(bw.out)]
+	for n >= 0 {
+		k := (len(buf) - w.pos - 8) / bytesPer4
+		if k <= 0 {
+			buf = slices.Grow(buf[:w.pos], (n/4+1)*bytesPer4+8)
+			buf = buf[:cap(buf)]
+			continue
+		}
+		for stop := max(n-4*k, -4); n > stop; n -= 4 {
+			w = w.flush(buf)
+			tmp := src[n : n+4]
+			w = w.add(fourSymbols(cTable[tmp[3]], cTable[tmp[2]], cTable[tmp[1]], cTable[tmp[0]]))
+		}
+	}
+	bw.bitContainer, bw.nBits, bw.out = w.c, uint8(w.nb), buf[:w.pos]
+	bw.close()
+	return bw.out
+'''
+BODY='''		toDo := src
+		if len(toDo) > segmentSize {
+			toDo = toDo[:segmentSize]
+		}
+		src = src[len(toDo):]
+
+		idx := len(s.Out)
+		s.Out = s.compress1xDo(s.Out, toDo)
+		if len(s.Out)-idx > math.MaxUint16 {
+			// We cannot store the size in the jump table
+			return nil, ErrIncompressible
+		}
+		// Write compressed length as little endian before block.
+		if i < 3 {
+			// Last length is not written.
+			length := len(s.Out) - idx
+			s.Out[i*2+offsetIdx] = byte(length)
+			s.Out[i*2+offsetIdx+1] = byte(length >> 8)
+		}
+	}
+
+'''
+def changed(t,*prs):
+    for a,b in prs:
+        if t.count(a)!=1: die('annotate.py: no place for',b)
+        t=t.replace(a,b)
+    return t
+STREAMCUTS=[
+('regmask.Shift64ByUint','63','the constant of internal/regmask for all processors but the 386'),
+('	le.Store64(buf, s.pos, s.c)\n','	store64(buf, s.pos, s.c)\n','the store of internal/le has its contract in contracts.go'),
+('	var bw = bitWriter{out: dst}\n','	bw := &bitWriter{out: slices.Clone(dst)}\n',BUF),
+('	cTable := s.cTable[:256]\n','	cTable := full(s.cTable)\n','go2lean has no capacity: full makes the table 256 long, and nothing is known of what is new'),
+('	for i := range nbBytes {\n','	for i := uint8(0); i < nbBytes; i++ {\n','go2lean has no range over a uint8'),
+(TAIL,changed(TAIL,('bw.out[:cap(bw.out)]','grow(bw.out, len(bw.out), 0)'),('			buf = slices.Grow(buf[:w.pos], (n/4+1)*bytesPer4+8)\n			buf = buf[:cap(buf)]\n','			buf = grow(buf, w.pos, (n/4+1)*bytesPer4+8)\n'),
+ ('w = w.add(fourSymbols(cTable[tmp[3]], cTable[tmp[2]], cTable[tmp[1]], cTable[tmp[0]]))','v, bits := fourSymbols(cTable[tmp[3]], cTable[tmp[2]], cTable[tmp[1]], cTable[tmp[0]])\n			w = w.add(v, bits)'),
+ ('uint8(w.nb), buf[:w.pos]\n','uint8(w.nb), slices.Clone(buf[:w.pos])\n')),BUF+'; and no call with the results of another'),
+('''	if false {
+		if enc.nBits == 0 {
+			panic("nbits 0")
+		}
+	}
+''','','what Go never runs is left out'),
+(BODY,changed(BODY,('toDo = toDo[:segmentSize]','toDo = slices.Clone(toDo[:segmentSize])'),('src = src[len(toDo):]','src = slices.Clone(src[len(toDo):])')),'go2lean has no parts of a slice in a function that writes to one: these are copies'),
+('	s.Out = append(s.Out, sixZeros[:]...)\n','	s.Out = append(s.Out, 0, 0, 0, 0, 0, 0)\n','go2lean does not append an array'),
+]
+STREAMLOOPS=[
+('	for i := uint8(0); i < nbBytes; i++ {','invariant b != nil && b.bitContainer == old(b).bitContainer && aligning(*old(b), b.out, i) && i <= nbBytes\ndecreases int(nbBytes) - int(i)'),
+('	for i := len(src) & 3; i > 0; i-- {','invariant bw != nil && clean(*bw) && 0 <= i && i <= 3 && i <= len(src)%4 && int(bw.nBits) <= 11*(3-i) && eq(bw.out, dst) && ending(*s, dst, *bw, src, n, i)\ndecreases i'),
+('	for n >= 0 {','invariant -4 <= n && n%4 == 0 && n+4 <= len(src) && w.nb <= 51 && w.pos <= len(dst)+2*(len(src)-n) && w.pos <= len(buf) && len(buf) < 1<<50\ninvariant writing(*s, dst, buf, w, src, n)\ndecreases 4*(n+4) + 14/(len(buf)-w.pos+1)'),
+('		for stop := max(n-4*k, -4); n > stop; n -= 4 {','invariant -4 <= stop && stop <= n && stop%4 == 0 && n%4 == 0 && n+4 <= len(src) && w.nb <= 51 && w.pos <= len(dst)+2*(len(src)-n) && 6*(n-stop) <= 4*(len(buf)-w.pos-8) && len(buf) < 1<<50\ninvariant writing(*s, dst, buf, w, src, n)\ndecreases n - stop'),
+('	for i := range 4 {','invariant s != nil && sameTable(*old(s), *s) && len(s.Out) <= len(old(s).Out)+6+i*(2*segmentSize+16) && 3 <= segmentSize && segmentSize < 1<<28+1 && quarters(*s, old(s).Out, old(src), src, s.Out, segmentSize, i)'),
+]
+SB='func (b *bitWriter) '
+STREAMCONTRACTS={
+'func (s bitState) flush(':'''requires waits(s) && s.nb <= 63 && 0 <= s.pos && s.pos <= len(buf)-8 && len(buf) < 1<<50
+ensures waits(result) && result.nb <= 7 && len(buf) == len(old(buf)) && flushed(old(buf), buf, s, result)''',
+'func (s bitState) add(':'''requires waits(s) && s.nb <= 7 && n <= 44 && below(v, n)
+ensures waits(result) && joined(s, result, v, n)''',
+'func fourSymbols(':'''requires small(a) && small(b) && small(c) && small(d)
+ensures result1 <= 44 && below(result0, result1) && four(a, b, c, d, result0, result1)''',
+SB+'addBits16Clean(':'''requires b != nil && clean(*b) && bits == 1 && value == 1 && b.nBits <= 63
+ensures b != nil && clean(*b) && added(*old(b), *b, value, bits)''',
+SB+'encSymbol(':'''requires b != nil && clean(*b) && len(ct) == 256 && small(ct[symbol]) && b.nBits <= 22
+ensures b != nil && clean(*b) && added(*old(b), *b, ct[symbol].val, ct[symbol].nBits)''',
+SB+'flushAlign(':'''requires b != nil && clean(*b) && len(b.out) < 1<<40
+ensures b != nil && all(*old(b), b.out)''',
+SB+'close(':'''requires b != nil && clean(*b) && b.nBits <= 63 && len(b.out) < 1<<40
+ensures b != nil && closed(*old(b), b.out)''',
+'func (s *Scratch) compress1xDo(':'''requires s != nil && coded(*s) && s.actualTableLog <= tableLogMax && known(*s, src) && len(src) < 1<<30 && len(dst) < 1<<35
+ensures s != nil && unwritten(*old(s), *s) && eq(old(dst), dst) && eq(old(src), src) && streamed(*s, dst, src, result) && len(result) <= len(dst)+2*len(src)+16''',
+'func (s *Scratch) compress4X(':'''requires s != nil && coded(*s) && s.actualTableLog <= tableLogMax && known(*s, src) && len(src) < 1<<30 && len(s.Out) < 1<<30
+ensures s != nil && sameTable(*old(s), *s) && eq(old(src), src) && (result1 == nil ==> eq(s.Out, result0) && streamed4(*s, old(s).Out, old(src), result0))''',
+}
+S=Package('streamgo','huff0',['compress.go','bitwriter.go','huff0.go'],STREAMCUTS,STREAMLOOPS,STREAMCONTRACTS)
+S.line(r'var sixZeros \[6\]byte')
+S.write('stream.go','import (\n\t"errors"\n\t"math"\n\t"slices"\n)\n','const (\n'+S.const('tableLogMax')+'\n)\n','var '+S.find(r'^\tErrIncompressible = .*$','ErrIncompressible').group(0).strip()+'\n',
+ S.decl('type cTableEntry struct'),S.decl('type cTable '),'// Scratch has the fields of huff0\'s that compress4X uses.\ntype Scratch struct {\n'+S.fields('Scratch',['actualTableLog','cTable','Out'])+'\n}\n',
+ S.decl('type bitState struct'),S.decl('type bitWriter struct'),*map(S.fn,['func (s bitState) flush(','func (s bitState) add(','func fourSymbols(','func (b *bitWriter) addBits16Clean(','func (b *bitWriter) encSymbol(','func (b *bitWriter) flushAlign(','func (b *bitWriter) close(','func (s *Scratch) compress1xDo(','func (s *Scratch) compress4X(']))
+S.done()
