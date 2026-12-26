@@ -189,6 +189,7 @@ SLOW={
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
  'readNCount reads 4 bytes where 3 are left':('zstdgo/fse.go','r-int(bitCount>>3) >= 4 {\n				b.adv','r-int(bitCount>>3) >= 3 {\n				b.adv','zstdgo.main',r'4 ≤ .*b\.data\.size - .*off\.toInt$'),
  'readNCount says that the input goes on one byte too late':('zstdgo/fse.go','	b.advance((bitCount + 7) >> 3)\n','	b.advance((bitCount + 8) >> 3)\n','zstdgo.main',r'^read '),
+ 'readNCount overwrites its input':('zstdgo/fse.go','	b.advance((bitCount + 7) >> 3)\n','	b.advance((bitCount + 7) >> 3)\n	b.b = make([]byte, len(b.b))\n','zstdgo.main',r'^same '),
  'readNCount goes past the end of a short input':('zstdgo/fse.go','		if pb.off > r {\n			return errors.New("corrupt input: table description longer than input")\n		}\n','','zstdgo.main',r'off\.toInt.* ≤ .*size$'),
  'readNCount refuses a table for literal lengths with a log of 9':('zstdgo/fse.go','t == tableOffsets && nbBits > 8','nbBits > 8','zstdgo.main',r'^refused '),
  'readNCount does not check the sum':('zstdgo/fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
