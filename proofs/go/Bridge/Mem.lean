@@ -34,7 +34,6 @@ theorem keep_of {rd wr l : List Region} {m m' : Mem} (p : Places rd wr) (same : 
 
 /-- `n` bytes from `a`, as numbers. -/
 def bn (m : Mem) (a : Addr) (n : Nat) : List Nat := (List.range n).map fun i => (m (a + BitVec.ofNat 64 i)).toNat
-theorem bn_len {m a n} : (bn m a n).length = n := by simp [bn]
 theorem bn_get {m a n i} (h : i < n) : (bn m a n).getD i 0 = (m (a + BitVec.ofNat 64 i)).toNat := by simp [bn, List.getD_eq_getElem?_getD, h]
 theorem bn_same {m m' : Mem} {a n} (h : ∀ i, i < n → m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i)) : bn m' a n = bn m a n :=
   List.map_congr_left fun i hi => by rw [h i (List.mem_range.1 hi)]

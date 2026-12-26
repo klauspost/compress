@@ -120,7 +120,6 @@ theorem check_of (hv : valid d0) (q : same d0 v) (g : sums v a (conv v.symbolLen
   rw [ts_nat hv q, len_i w, conv16i_32 (by omega), c]; exact Int.toNat_natCast _
 
 /-! ### The second loop -/
-theorem begin_of (hv : valid d0) (q : same d0 v) (l : lows v (conv v.symbolLen) h) : going { v with zeroBits := false } 0 0 h 0 := going_start (valid_same hv q) l
 /-- `zeroBits` may be set, and nothing else. -/
 theorem zero_of {s x : Option fseEncoder} {b : Prop} (o : (b ∧ ∃ v, s = some v ∧ x = some { v with zeroBits := true }) ∨ ¬ b ∧ x = s) (n : ¬ s = none) (q : same d0 (s.getD default)) (z : sized (s.getD default))
     (g : going (s.getD default) i 0 h p) (f : free (s.getD default) i 0 p) : ¬ x = none ∧ same d0 (x.getD default) ∧ sized (x.getD default) ∧ going (x.getD default) i 0 h p ∧ free (x.getD default) i 0 p := by

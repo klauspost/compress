@@ -148,8 +148,6 @@ theorem tallies_step {w r : Slice UInt8} {h h' : Slice (Slice UInt32)} {a : Slic
   have v : (nb r)[i.toInt.toNat] = (r.data[i.toInt.toNat]!).toNat := by rw [← nb_get (by omega), List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]; rfl
   rw [v]
   exact h2.add (by rw [List.length_append, List.length_take, nb_len]; omega) (by decide) (and15 _) (or_le ..).2 (or_le ..).1 l1 e1 l2 e2
-theorem idx_size {h : Slice (Slice UInt32)} {p : List Nat} {s : UInt8} (g : Tl p h s) {j : Int64} (h0 : 0 ≤ j.toInt) (hj : j.toInt < 4) : ((h.data[j.toInt.toNat]!).data.size : Int) = 16 ∧ (h.data.size : Int) = 4 := by
-  have := g.2.2 j.toInt.toNat (by omega); have := g.2.1; omega
 theorem get_four {l : List Nat} {a b c d m : Nat} (h : 4 + m < ([a] ++ ([b] ++ ([c] ++ ([d] ++ l)))).length) (h' : m < l.length) : ([a] ++ ([b] ++ ([c] ++ ([d] ++ l))))[4 + m] = l[m] := by
   rw [List.getElem_eq_iff, show 4 + m = m + 1 + 1 + 1 + 1 by omega]
   simp [h']

@@ -69,7 +69,6 @@ theorem next_int {i : Int64} (h0 : 0 ≤ i.toInt) (h : i.toInt < 1000000) : (i +
 theorem pred16 {x : UInt16} (h : 1 ≤ x.toNat) : (x - 1).toNat = x.toNat - 1 := by
   rw [UInt16.toNat_sub_of_le _ _ (by rw [UInt16.le_iff_toNat_le]; exact h)]; rfl
 theorem int16_eq {x y : Int16} : x = y ↔ x.toInt = y.toInt := Int16.toInt_inj.symm
-theorem cells_low {p : Int} (h : p = -1) : cells p = 1 := by subst h; rfl
 theorem cells_other {p : Int} (h : ¬ p = -1) : cells p = p.toNat := by unfold cells; exact ite_eq_right h
 
 /-! ### Where the cells of each symbol begin, and the symbols below 1 -/
@@ -168,7 +167,6 @@ theorem high_free {L : Nat} {c : List Int} {n q pos high : Nat} {tab : List Nat}
   have a := g.high; have t := v.total; have s := v.size
   change _ = 2 ^ L - (Zstd.Fse.lows c).length at a
   omega
-theorem others_le {c : List Int} {i r : Nat} (hi : i < c.length) (hr : r < (c.getD i 0).toNat) : (othersTo c i).length + r < (others c).length := (others_at hi hr).2
 /-- One more cell. -/
 theorem gone_of {d : fseEncoder} {t : Slice UInt8} {i : Int64} {r : Int16} {h p s z : UInt32} {b : UInt8} {x : Int16} (v : valid d) (g : going d i r h p) (f : free d i r p) (hi : i.toInt.toNat < d.symbolLen.toNat)
     (hx : x.toInt = (pr d).getD i.toInt.toNat 0) (hr : r < x) (h0 : 0 ≤ r.toInt) (hb : b.toNat = i.toInt.toNat) (hs : s.toNat = step (2 ^ d.actualTableLog.toNat)) (hz : z.toNat = 2 ^ d.actualTableLog.toNat)
@@ -429,8 +427,6 @@ theorem sized_state {e : fseEncoder} {t : Slice UInt16} (h : sized e) (l : t.dat
 theorem sized_tt {e : fseEncoder} {t : Slice symbolTransform} (h : sized e) (l : t.data.size = e.ct.symbolTT.data.size) : sized { e with ct := { e.ct with symbolTT := t } } := ⟨h.1, h.2.1, l.trans h.2.2⟩
 theorem filed_tt {e : fseEncoder} {t : Slice symbolTransform} (h : filed e) : filed { e with ct := { e.ct with symbolTT := t } } := h
 theorem spread_state {e : fseEncoder} {t : Slice UInt16} (h : spread e) : spread { e with ct := { e.ct with stateTable := t } } := h
-theorem going_zero {e : fseEncoder} {b : Bool} {i : Int64} {r : Int16} {h p : UInt32} (g : going e i r h p) : going { e with zeroBits := b } i r h p := g
-theorem free_zero {e : fseEncoder} {b : Bool} {i : Int64} {r : Int16} {p : UInt32} (g : free e i r p) : free { e with zeroBits := b } i r p := g
 /-- What `head` gives. -/
 theorem head_get {d e : fseEncoder} {a : Slice Int16} {n : UInt16} {i : Nat} (v : valid d) (q : same d e) (h : begins d.norm a) (l : (a.data.size : Int) = n.toNat) (hn : n.toNat ≤ d.symbolLen.toNat) (hi : i < n.toNat) :
     (a.data[i]!).toInt = (pr e).getD i 0 := by

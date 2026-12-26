@@ -19,7 +19,6 @@ macro "s_num" : tactic => `(tactic| simp only [UInt8.lt_iff_toNat_lt, UInt64.lt_
   Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, len_int, Int64.reduceToInt] at *)
 
 theorem len8 : ∀ i : Fin 256, i.val ≠ 0 → (conv ((0 : Int64) + conv (Go2Lean.Bits.len8tab.data[i.val]!) - 1) : UInt32).toNat = Nat.log2 i.val := by decide +kernel
-theorem holds_log {d : fseDecoder} (h : holds d) : d.actualTableLog.toNat ≤ 9 := h.2
 theorem holds_size {d : fseDecoder} (h : holds d) : d.dt.data.size = 512 := h.1
 theorem highBits.correct : highBits.spec := by
   intro v
