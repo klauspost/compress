@@ -553,7 +553,6 @@ DCUTS+=[
 ('ctx.ll','ll',CTX),('ctx.ml','ml',CTX),('ctx.mo','mo',CTX),('ctx.outPosition','outPosition',CTX),
 ('		if debugDecoder {\n			println("msl:", s.maxSyncLen, "cap", cap(s.out), "bef:", startSize, "sz:", size-startSize, "mbs:", maxBlockSize, "outsz:", cap(s.out)-startSize)\n		}\n','',DBG),
 ('	err := br.close()\n	if err != nil {\n		printf("Closing sequences: %v, %+v\\n", err, *br)\n','	err := s.br.close()\n	if err != nil {\n',DBG),
-('		hist = s.dict\n','		hist = slices.Clone(s.dict)\n','go2lean has no two names for the same memory: hist is a copy of the dictionary, which nobody writes to'),
 ('	s.out = s.out[:t]\n','	s.out = slices.Clone(out[:t])\n','go2lean has no capacity: the assembly gets new memory for the output with all of its room, where zstd reslices s.out'),
 ('	if debugDecoder {\n		t += len(s.literals)\n		if t != len(s.out) {\n			panic(fmt.Errorf("length mismatch, want %d, got %d", len(s.out), t))\n		}\n	}\n','',DBG),
 ]

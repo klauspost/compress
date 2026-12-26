@@ -180,9 +180,9 @@ theorem spare_lit (h : spare s) : (s.literals.data.size : Int) + 32 ≤ s.litCap
   unfold spare at h; exact h.1
 theorem mb_nonneg (h : 0 ≤ s.windowSize.toInt) : 0 ≤ (min s.windowSize 131072).toInt := by rw [mb_int h]; exact Int.natCast_nonneg _
 /-! What `vcgen` says where two ways through the code meet. -/
-theorem before_of {T : Type} {w : Int64} (h : (0 < s.dict.len ∧ ∃ a : Bool, (a = true → (hist.data.size : Int) = 0 ∧ (s.dict.data.size : Int) ≤ 9223372036854775807 - s.windowSize.toInt) ∧ ¬ (!a) = true ∧
-    ∃ a, s = a ∧ ∃ (_ : T) (a_2 : sequenceDecs), s = a_2 ∧ h1 = a.dict ∧ w = s.windowSize + a_2.dict.len) ∨ ¬ 0 < s.dict.len ∧ h1 = hist ∧ w = s.windowSize) : Before s hist h1 w := by
-  rcases h with ⟨h, a, c, d, _, rfl, -, _, rfl, rfl, rfl⟩ | ⟨h, rfl, rfl⟩
+theorem before_of {w : Int64} (h : (0 < s.dict.len ∧ ∃ a : Bool, (a = true → (hist.data.size : Int) = 0 ∧ (s.dict.data.size : Int) ≤ 9223372036854775807 - s.windowSize.toInt) ∧ ¬ (!a) = true ∧
+    ∃ a, s = a ∧ ∃ a_2 : sequenceDecs, s = a_2 ∧ h1 = a.dict ∧ w = s.windowSize + a_2.dict.len) ∨ ¬ 0 < s.dict.len ∧ h1 = hist ∧ w = s.windowSize) : Before s hist h1 w := by
+  rcases h with ⟨h, a, c, d, _, rfl, _, rfl, rfl, rfl⟩ | ⟨h, rfl, rfl⟩
   · exact .dict h (c (by simpa using d)).2
   · exact .hist h
 theorem cap_of (h : (0 < s.dict.len ∧ ∃ y : PUnit, ∃ x : Int64, ((!u) = true ∧ x = min s.windowSize 131072 + 32 ∨ ¬ (!u) = true ∧ x = min s.windowSize 131072) ∧
