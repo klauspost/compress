@@ -236,6 +236,7 @@ jobs:
           - { os: ubuntu-latest, tags: '', test: s2/FuzzLZ4Block }
           - { os: ubuntu-24.04-arm, tags: '', test: s2/FuzzLZ4Block }
           # Pure Go: neither tags nor arch change the code under test.
+          - { os: ubuntu-latest, tags: '', test: dict/FuzzBuildDict }
           - { os: ubuntu-latest, tags: '', test: fse/FuzzCompress }
           - { os: ubuntu-latest, tags: '', test: fse/FuzzDecompress }
           - { os: ubuntu-latest, tags: '', test: lzw/FuzzAldus }

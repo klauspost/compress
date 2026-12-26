@@ -6,9 +6,11 @@ import (
 	"io"
 	"math/rand"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/klauspost/compress/s2"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -257,4 +259,51 @@ func TestBuildDictKeepsRepeats(t *testing.T) {
 			}
 		}
 	}
+}
+
+func FuzzBuildDict(f *testing.F) {
+	rng := rand.New(rand.NewSource(1))
+	f.Add(bytes.Join(jsonRecords(rng, 20), nil), uint16(70), uint16(1024), uint8(2))
+	f.Add(bytes.Repeat([]byte("abcdefgh01234567"), 20), uint16(33), uint16(100), uint8(0))
+	f.Add(bytes.Join(generateSimilarByteSlices(1, 4), nil), uint16(1025), uint16(4096), uint8(4))
+	f.Fuzz(func(t *testing.T, data []byte, sampleLen, size uint16, hashBytes uint8) {
+		if sampleLen == 0 || len(data) > 64<<10 {
+			return
+		}
+		samples := slices.Collect(slices.Chunk(data, int(sampleLen)))
+		o := Options{MaxDictSize: int(size), HashBytes: 4 + int(hashBytes%5), ZstdLevel: zstd.SpeedDefault}
+
+		raw, err := BuildRawDict(samples, o)
+		if err != nil {
+			return
+		}
+		if len(raw) < 8 || len(raw) > o.MaxDictSize {
+			t.Fatalf("got %d bytes, want 8 to %d", len(raw), o.MaxDictSize)
+		}
+		if d, err := BuildZstdDict(samples, o); err == nil {
+			enc, err := zstd.NewWriter(nil, zstd.WithEncoderDict(d), zstd.WithEncoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+			dec, err := zstd.NewReader(nil, zstd.WithDecoderDicts(d), zstd.WithDecoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+			for _, b := range samples {
+				if got, err := dec.DecodeAll(enc.EncodeAll(b, nil), nil); err != nil || !bytes.Equal(got, b) {
+					t.Fatalf("zstd: got %q, %v, want %q", got, err, b)
+				}
+			}
+		}
+		if d, err := BuildS2Dict(samples, o); err == nil {
+			d := s2.NewDict(d)
+			for _, b := range samples {
+				if got, err := d.Decode(nil, d.Encode(nil, b)); err != nil || !bytes.Equal(got, b) {
+					t.Fatalf("s2: got %q, %v, want %q", got, err, b)
+				}
+			}
+		}
+	})
 }
