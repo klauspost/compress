@@ -23,9 +23,10 @@ them. After that, only a change to what is proved here takes long.
 **Table building.** If zstd's `readNCount` returns no error, its probabilities and table log are the ones
 that RFC 8878, 4.1.1, writes as the bytes that the reader has moved over. `buildDtable` then
 leaves the decoding table that the RFC defines for them. The table log is at most 9, and at most 8 for offsets.
-If `readNCount` returns an error, the input does not begin with such a table. This is for input of any
-length, **if at least one byte follows the table**. In a valid block one always does. Without
-one, `readNCount` can refuse a table that is right, or read it wrong.
+If `readNCount` returns an error, the input does not begin with such a table that zstd supports: one for
+at most 36 literal length codes, 31 offset codes or 53 match length codes. The RFC allows a decoder
+that limit for offsets. This is for input of any length, **if at least one byte follows the table**. In a
+valid block one always does. Without one, `readNCount` can refuse a table that is right, or read it wrong.
 
 **Huffman decoding.** Given a valid table, and input and an output buffer below 2^45 bytes:
 
@@ -69,7 +70,7 @@ RFC, or for offsets its text, give it:
 
 - those from `readNCount` and `buildDtable`
 - the predefined ones, which have the probabilities of the RFC
-- those of one symbol (`RLE_Mode`), where zstd returns an error for a symbol that is no code
+- those of one symbol (`RLE_Mode`), where zstd returns an error for a symbol that is none of the codes it supports
 
 **Writing sequences.** Given tables that have a code for each sequence, fewer than 2^40 sequences and
 an output below 2^45 bytes, the loop in `encode` writes all sequences, from the last to the first,

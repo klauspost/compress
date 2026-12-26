@@ -140,7 +140,7 @@ func follows(buf []byte, off0 int, s fseDecoder, charnum, n uint16, total, remai
 //lean:def Zstd.Input.Read ((buf.data.toList.map (·.toNat)).drop off0.toInt.toNat) s.actualTableLog.toNat ((s.norm.data.toList.map (·.toInt)).take s.symbolLen.toNat) (off.toInt.toNat - off0.toInt.toNat)
 func read(buf []byte, off0 int, s fseDecoder, off int) bool { return true }
 
-// refused says that no table that the format allows is there, with a byte behind it.
+// refused says that no table that zstd supports is there, with a byte behind it: a table log of at most 9, or 8 for offsets, and no codes above the ones that zstd knows.
 //
 //lean:def Zstd.Input.No ((buf.data.toList.map (·.toNat)).drop off0.toInt.toNat) (if Zstd.Dec.part t.toNat = .off then 8 else 9) (Zstd.Dec.codes (Zstd.Dec.part t.toNat))
 func refused(t tableIndex, buf []byte, off0 int) bool { return true }
