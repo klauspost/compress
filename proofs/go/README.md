@@ -174,6 +174,8 @@ and adds contracts and loop invariants as comments.
   A contract speaks only of the start and the end, so a change that is undone in between would get past it. That is why `annotate.py` also has, for each function that uses
   shared memory where the model has a copy, the names of that memory and a hash of the lines that say them (`SHARED`). It stops when one of these lines changes or a new one
   comes, so that somebody reads them again. That such a change is right is not proved.
+- That the decoders leave their input as it was. The bit readers have a copy of it in the model, and the contracts do not speak of the caller's. It is true of the code today, and
+  `annotate.py` stops when a line of a bit reader's file that says `in` changes, or a new one comes.
 - That the output of fse, and the `dst` of `appendHeader`, share no memory with the arrays in huff0's `Scratch`, and that its `cTable` and `nodes` share none with each other,
   and `nodes` has room for 513, as `prepare` gives it.
 - That `cTable`, `prevTable` and `oldTable` share no memory with each other. `compress` can go back to `prevTable` after `buildCTableLog` has written `cTable`, and the proof of
@@ -306,6 +308,6 @@ four around the call in `buildDtable`, seven in `Decompress1X` and its bit reade
 loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, ten in
 `ReadTable`, seven in compressed weights, twelve in `appendHeader` and fse's `Compress`, six in `buildCTableLog`, six in `compress1xDo` and `compress4X`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants sixteen in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
+It also plants eighteen in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.
 `--all-mistakes` adds nine in `readNCount`, which take much longer.

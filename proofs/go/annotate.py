@@ -88,8 +88,9 @@ for f,xs in TRUSTED.items():
 
 # In these functions Go has more than one name for the same memory, and a cut gives the model a copy for one of them. The model does not see that a write to one changes the other, not
 # even for a moment. So here are the names, and a hash of the lines that use them, without comments. A new line stops here, or a change of one, so that somebody reads them again.
+# '' is the whole file: in a bit reader, in is the memory of the caller, and the contract of close does not say that it stays as it is.
 SHARED={
- 'zstd/bitreader.go':{'func (b *bitReader) init(':('in','90633a08c10648e7')},
+ 'zstd/bitreader.go':{'':('in','091470b28824ed63')},
  'zstd/fse_decoder.go':{'func (s *fseState) init(':('br|dt','148eab155b974ce0')},
  'zstd/seqdec.go':{'func (s *sequenceDec) init(':('br|fse|dt','7fc13b24ac2ad186'),
   'func (s *sequenceDecs) initialize(':('br|hist|out','ac35716e4f582dcc')},
@@ -98,7 +99,7 @@ SHARED={
   'func (s *sequenceDecs) decodeSyncSimple(':('br|in|dt|out|hist|dict|literals','fb4d86775cf8d8b8')},
  'zstd/fse_encoder.go':{'func (s *fseEncoder) buildCTable(':('ct|norm','0699dffb8ca07faf')},
  'zstd/blockenc.go':{'func (b *blockEnc) encodeBlock(':('buf|wr\\.out','17f7a7efb562d8e1')},
- 'huff0/bitreader.go':{'func (b *bitReaderShifted) init(':('in','20b212c389c23d93')},
+ 'huff0/bitreader.go':{'':('in','1167d94d645a64c2')},
  'huff0/decompress_asm.go':{'func (d *Decoder) Decompress1X(':('src|in','b3e66c668f715bc8'),
   'func (d *Decoder) Decompress4X(':('src|in','e565e8081809210a')},
  'huff0/decompress.go':{'func ReadTable(':('in|huffWeight|hw|w|b|fse','7dbeaaaedd995f9d')},
@@ -108,8 +109,9 @@ SHARED={
   'func (s *Scratch) setMaxHeight(':('count|nodes','b363781bb4259643'),
   'func (s *Scratch) compress1xDo(':('s|dst|cTable','5b8d617d372b0494'),
   'func (s *Scratch) compress4X(':('src|toDo','0271689d17b87576')},
- 'fse/bitreader.go':{'func (b *bitReader) init(':('in','8fc074a8582f4b57')},
+ 'fse/bitreader.go':{'':('in','f2aade2d46ff09ea')},
  'fse/decompress.go':{'func Decompress(':('b|br|Out','fb3add00c7e01738'),
+  'func (s *Scratch) buildDtable(':('norm','46a074993b042394'),
   'func (s *Scratch) decompress(':('br|bits|in|tableSymbol','47437ebef9feeee6')},
  'fse/compress.go':{'func Compress(':('br|Out|bw|count','149115847bc95ae0'),
   'func (s *Scratch) compress(':('br|Out','7b02d8622ef2692f'),
@@ -125,10 +127,10 @@ SHARED={
 for f,xs in SHARED.items():
     s=open(os.path.join(ROOT,f)).read()
     for x,(names,h) in xs.items():
-        m=re.findall('^'+re.escape(x)+r'(?:.*\n)*?\}$',s,re.M)
+        m=re.findall('^'+re.escape(x)+r'(?:.*\n)*?\}$',s,re.M) if x else [s]
         if len(m)!=1: die(f,'has',len(m),'of',x)
         t='\n'.join(l for l in (re.sub(r'\s*//.*','',l).strip() for l in m[0].split('\n')) if re.search(rf'\b(?:{names})\b',l))
-        if (got:=hashlib.sha256(t.encode()).hexdigest()[:16])!=h: die(f'{f}: the lines of "{x}" that say {names} have changed. They share memory, which the proofs do not see. Read them with "What is trusted" in README.md. If they are right, the number in annotate.py is now {got}.')
+        if (got:=hashlib.sha256(t.encode()).hexdigest()[:16])!=h: die(f'{f}: the lines of "{x or f}" that say {names} have changed. They share memory, which the proofs do not see. Read them with "What is trusted" in README.md. If they are right, the number in annotate.py is now {got}.')
 
 # zstd's readNCount and buildDtable.
 CUTS=[

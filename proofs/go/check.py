@@ -244,6 +244,8 @@ SOURCE={
  'fse.Compress changes its output through the bit writer':('fse/compress.go','\ts.Out = s.bw.out\n','\ts.Out = s.bw.out\n\ts.bw.out[0]++\n'),
  'fse.Compress changes its input while it writes the stream, and changes it back':('fse/compress.go','\terr = s.compress(in)\n','\tx := s.br.b[0]\n\ts.br.b[0] = s.br.b[1]\n\terr = s.compress(in)\n\ts.br.b[0] = x\n'),
  'executeSimple changes its output through another name':('zstd/seqdec_asm.go','\ts.out = out\n','\tif t > 0 {\n\t\ts.out[0]++\n\t}\n\ts.out = out\n'),
+ 'a bit reader wipes its input when it is done':('huff0/bitreader.go','func (b *bitReaderShifted) close() error {\n','func (b *bitReaderShifted) close() error {\n\tclear(b.in)\n'),
+ 'the buildDtable of fse changes a probability while it reads them':('fse/decompress.go','\t\tfor ss, v := range s.norm[:s.symbolLen] {\n','\t\tfor ss, v := range s.norm[:s.symbolLen] {\n\t\t\tif ss > 0 {\n\t\t\t\ts.norm[ss]--\n\t\t\t}\n\t\t\tif ss+1 < int(s.symbolLen) {\n\t\t\t\ts.norm[ss+1]++\n\t\t\t}\n'),
  'fse.Decompress skips the first byte of its input':('fse/fse.go','\ts.br.init(in)\n','\ts.br.init(in[1:])\n'),
 }
 def planted(f,a,b):
