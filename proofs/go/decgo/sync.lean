@@ -60,7 +60,7 @@ theorem sequenceDecs.decodeSyncSimple.correct : sequenceDecs.decodeSyncSimple.sp
   intro s hist
   vcgen +jp [sequenceDecs.decodeSyncSimple]
   all_goals try (rename_i h a e _ _ _ _ _; subst e; exact mb_nonneg (s := a) h.1.1.2)
-  all_goals z_one
+  z_all
     z_dead
     all_goals go_zeta
     all_goals z_dead

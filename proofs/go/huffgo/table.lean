@@ -14,7 +14,7 @@ theorem highBit32.correct : highBit32.spec := by
   vcgen [highBit32, Go2Lean.Bits.Len32]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_one
+  z_all
     z_ptr
     all_goals simp only [Go2Lean.natCast_eq_cast, big16, big8, s16, s8] at *
     all_goals first
@@ -32,7 +32,7 @@ theorem fill.correct : fill.spec := by
   vcgen [fill]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_one
+  z_all
     z_ptr
     all_goals (try with_reducible assumption)
     all_goals first
@@ -60,7 +60,7 @@ theorem histogram.correct : histogram.spec := by
   vcgen +jp [histogram]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_one
+  z_all
     z_ptr
     all_goals (try with_reducible assumption)
     all_goals (try (have t0 := tallied.sizes a!))

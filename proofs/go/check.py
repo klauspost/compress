@@ -7,7 +7,7 @@
   check.py --all-mistakes   also those in readNCount: about half an hour each
 
 GO2LEAN=dir uses that checkout of go2lean instead of the pinned commit. LEAN_NUM_THREADS and GOMAXPROCS limit the threads."""
-import os,re,shutil,subprocess,sys
+import concurrent.futures,os,re,shutil,subprocess,sys
 sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
 PROOFS=os.path.join(HERE,'..')
@@ -74,7 +74,9 @@ def proofs():
     out=must('All.lean','lake','env','lean','All.lean')
     got={n:[a.strip() for a in x.split(',')] for n,x in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",out)}
     if {n:sorted(x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
-    for m in MODULES: must('leanchecker '+m,'lake','env','leanchecker',m)
+    with concurrent.futures.ThreadPoolExecutor(min(4,os.cpu_count() or 1)) as ex:
+        for m,r in zip(MODULES,ex.map(lambda m:run('lake','env','leanchecker',m),MODULES)):
+            if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker '+m,(r.stdout+r.stderr)[-4000:])
     print(f'proofs: Lean accepts all {len(AXIOMS)} theorems about the Go code, and leanchecker all {len(MODULES)} modules')
 def report():
     for n,x in AXIOMS.items():

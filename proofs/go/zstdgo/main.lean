@@ -5,6 +5,27 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 namespace zstdgo
 
+open Lean in
+/-- Whether `e` says what a variable is. -/
+def says (e : Expr) : Bool := (e.find? fun e => e.isAppOfArity ``Eq 3 && e.appFn!.appArg!.isFVar && !e.appArg!.isAppOf ``Option.none).isSome
+open Lean Meta in
+/-- Take apart what `vcgen` says where two paths meet: each `∃`, each `∧`, and each `∨` that has an `∃`, into a goal for each side. With `vars`,
+each `∨` that says on both sides what a variable is, instead. -/
+partial def joined (vars : Bool) (g : MVarId) : MetaM (List MVarId) := do
+  let h ← g.withContext do
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let ty ← instantiateMVars d.type
+      if ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2 || (ty.isAppOfArity ``Or 2 && (if vars then ty.getAppArgs.all says else (ty.find? (·.isConstOf ``Exists)).isSome)) then return some d.fvarId
+    return none
+  let some h := h | return [g]
+  return (← (← g.cases h).toList.mapM fun s => joined vars s.mvarId).flatten
+open Lean Elab Tactic in
+elab "z_join" : tactic => liftMetaTactic (joined false)
+open Lean Elab Tactic in
+/-- Comes after `z_facts`, which costs the most and so runs once for both sides. -/
+elab "z_vars" : tactic => liftMetaTactic (joined true)
+
 /-- There was no return: open what the loops say in that case. -/
 macro "z_ret" : tactic => `(tactic| (
   z_use ret_none <;> z_use ret_some <;> (try subst_vars) <;>
@@ -24,6 +45,8 @@ macro "z_facts" : tactic => `(tactic| (
   z_init; z_use run_succ; z_ands; z_use use_run; z_ands; z_use use_left; z_ands; z_use use_left; z_ands
   z_use use_nb; z_use use_size; z_use use_gap; (try simp (disch := omega) only [sub_gap])
   z_use use_short; z_use use_low; z_use use_high; z_use use_high'; z_use use_step; z_ands; z_use use_halve; z_ands))
+/-- What the bounds of a count give. `z_vars` brings some of them. -/
+macro "z_count" : tactic => `(tactic| (z_use use_low; z_use use_high; z_use use_high'; z_use use_step; z_ands; z_use use_halve; z_ands))
 macro "z_atom" : tactic => `(tactic| first
   | with_reducible assumption
   | (refine use_filled (by assumption) (by assumption) ?_ ?_ ?_ ?_ ?_ <;> first | with_reducible assumption | (z_noors; omega) | (z_noors; z_num <;> split <;> omega) | (simp; done))
@@ -58,25 +81,33 @@ theorem fseDecoder.readNCount.correct_below (bound : Nat) : fseDecoder.readNCoun
   | succ bound ih =>
     intro s b t below
     rw [fseDecoder.readNCount]
-    vcgen [ih]
-    all_goals z_one
-      go_zeta
+    vcgen +jp [ih]
+    z_all
+      z_dead
+      all_goals go_zeta
       all_goals z_dead
       all_goals z_ptr
-      all_goals z_ret
-      all_goals first
-        | (z_copy
-           z_num
-           z_use use_moved; z_use use_conv; z_ands
-           (try simp only [zeros_size] at *)
-           first | with_reducible assumption | (z_noors; omega))
-        | (z_bits
-           z_use use_moved
-           have hT := maxSymbol_le t (by omega)
-           z_num
-           all_goals z_use use_long
-           all_goals z_facts
-           all_goals first | exact absurd True.intro (by with_reducible assumption) | (exfalso; z_noors; omega) | z_close)
+      all_goals z_join
+      all_goals z_one
+        try subst_vars
+        all_goals z_ptr
+        all_goals z_ret
+        all_goals first
+          | (z_copy
+             z_num
+             z_use use_moved; z_use use_conv; z_ands
+             (try simp only [zeros_size] at *)
+             first | with_reducible assumption | (z_noors; omega))
+          | (z_bits
+             z_use use_moved
+             have hT := maxSymbol_le t (by omega)
+             z_num
+             all_goals z_use use_long
+             all_goals z_facts
+             all_goals z_vars
+             all_goals try subst_vars
+             all_goals z_count
+             all_goals first | exact absurd True.intro (by with_reducible assumption) | (exfalso; z_noors; omega) | z_close)
 
 theorem fseDecoder.readNCount.correct : fseDecoder.readNCount.spec := fun s b t =>
   fseDecoder.readNCount.correct_below (fseDecoder.readNCount.measure s b t + 1) s b t (Nat.lt_succ_self _)

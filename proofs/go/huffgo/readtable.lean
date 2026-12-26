@@ -15,7 +15,7 @@ theorem ReadTable.correct : ReadTable.spec := by
   vcgen +jp [ReadTable]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_one
+  z_all
     z_ptr
     all_goals (try with_reducible assumption)
     all_goals (try (z_or Scratch.mk hz; have Z := len_ok hz))

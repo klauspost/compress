@@ -119,7 +119,7 @@ theorem fseEncoder.buildCTable.correct : fseEncoder.buildCTable.spec := by
   vcgen +jp [fseEncoder.buildCTable]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_one
+  z_all
     all_goals z_dead
     all_goals z_ptr
     all_goals (try subst_vars)

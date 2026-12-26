@@ -34,39 +34,69 @@ elab "z_ands" : tactic => do
       return false
     unless done do return
 
-open Lean Elab Tactic Meta in
-/-- `z_one tac` proves one condition as a theorem of its own, and forgets all else that `tac` made, which keeps the memory for hundreds of
-conditions small. It shows what `tac` leaves. -/
-elab "z_one " t:tacticSeq : tactic => do
-  let g ← getMainGoal
-  let gs' := (← getGoals).tail!
-  let m ← getThe Meta.State
-  let t0 ← IO.monoMsNow
-  let gs ← withEnableInfoTree false (evalTacticAt t g)
-  if gs.isEmpty then
-    let pf ← instantiateMVars (mkMVar g)
-    let ty ← instantiateMVars (← g.getType)
-    let t1 ← IO.monoMsNow
-    let e ← g.withContext <| mkAuxTheorem ty pf
-    if (← IO.getEnv "ZTIME").isSome then IO.eprintln s!"time {← g.getTag} tactic {t1 - t0} kernel {(← IO.monoMsNow) - t1}"
-    set m
-    modifyThe Core.State fun c => { c with cache := {} }
-    g.assign e
-  else
-    for h in gs do logError m!"open: {← h.getTag}\n{h}"
-    set m
-    g.admit
-  setGoals gs'
+open Lean in
+/-- What `e` uses that is not in `base`, as the lemmas are that a tactic makes on the way: `ds` and then these, each after those that it uses itself. -/
+partial def made (base : Environment) (e : Expr) (ds : Array (Name × Declaration)) : CoreM (Array (Name × Declaration)) :=
+  e.getUsedConstants.foldlM (init := ds) fun ds n => do
+    if base.contains n || ds.any (·.1 == n) then return ds
+    let (d, v) ← match (← getEnv).find? n with
+      | some (.thmInfo i) => pure (Declaration.thmDecl { i with }, i.value)
+      | some (.defnInfo i) => pure (Declaration.defnDecl { i with }, i.value)
+      | _ => throwError "z_all: {n} is not a theorem or a definition"
+    return (← made base v ds).push (n, d)
 
 open Lean Elab Tactic Meta in
-/-- For work on the proof: keep the goals with these names, and give up the rest. -/
-elab "z_pick " ids:str : tactic => do
-  let ids := ids.getString.splitOn " "
-  let mut keep := #[]
-  for g in ← getGoals do
-    if ids.contains (← g.getTag).eraseMacroScopes.toString then keep := keep.push g else g.admit
-  logInfo m!"{keep.size} goals"
-  setGoals keep.toList
+/-- `z_all tac` proves each condition with `tac`, on all cores, as a theorem of its own, and forgets all else that `tac` made, which keeps the
+memory for hundreds of conditions small. It shows what `tac` leaves, and then fails. -/
+elab "z_all " t:tacticSeq : tactic => do
+  let base ← getEnv
+  let one (g : MVarId) : TacticM (Except (Array MessageData) (Closure.MkValueTypeClosureResult × Array (Name × Declaration))) := g.withContext do
+    let left ← try withoutRecover <| withEnableInfoTree false (evalTacticAt t g)
+      catch e => return .error #[← addMessageContextFull m!"failed: {← g.getTag}\n{e.toMessageData}"]
+    unless left.isEmpty do return .error (← left.toArray.mapM fun h => h.withContext do addMessageContextFull m!"open: {← h.getTag}\n{h}")
+    let pf ← instantiateMVars (mkMVar g)
+    if pf.hasExprMVar then return .error #[← addMessageContextFull m!"unfinished: {← g.getTag}"]
+    let r ← Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) pf false
+    return .ok (r, ← made base r.value #[])
+  let start (g : MVarId) : TacticM (Task (Except Exception _)) := do
+    let a : TermElabM _ := one g (← read) |>.run' (← get)
+    let a : MetaM _ := a.run' (← readThe Term.Context) (← getThe Term.State)
+    let a : CoreM _ := a.run' (← readThe Meta.Context) (← getThe Meta.State)
+    EIO.asTask ((← Core.wrapAsync (fun () => a) none) ())
+  let mut todo ← getGoals
+  let mut running : List (MVarId × Task _) := []
+  let mut bad : Nat := 0
+  while !todo.isEmpty || !running.isEmpty do
+    -- More than 8 at a time would add up in memory.
+    while running.length < 8 && !todo.isEmpty do
+      running := running ++ [(todo.head!, ← start todo.head!)]
+      todo := todo.tail!
+    let (g, task) :: rest := running | break
+    running := rest
+    match ← IO.wait task with
+    | .error e => logException e; bad := bad + 1
+    | .ok (.error ms) => ms.forM fun m => logError m
+                         bad := bad + 1
+    | .ok (.ok (r, ds)) =>
+      for (n, d) in ds do
+        unless (← getEnv).contains n do addDecl d
+      g.assign (mkAppN (mkConst (← mkAuxLemma (cache := false) r.levelParams.toList r.type r.value) r.levelArgs.toList) r.exprArgs)
+  -- So a condition that is left is an error here too, and never a gap that only a message shows.
+  unless bad == 0 do throwError "z_all: {bad} conditions are not proved"
+  setGoals []
+
+open Lean Elab Tactic Meta in
+/-- `z_one tac` proves one condition as a theorem of its own, and forgets all else that `tac` made. Inside `z_all`, it does so for each part of a
+condition that falls apart into many. It fails if `tac` leaves something. -/
+elab "z_one " t:tacticSeq : tactic => do
+  let g :: gs := (← getGoals) | throwError "no goals"
+  let m ← getThe Meta.State
+  let left ← withEnableInfoTree false (evalTacticAt t g)
+  unless left.isEmpty do throwError "open: {goalsToMessageData left}"
+  let e ← g.withContext do mkAuxTheorem (← instantiateMVars (← g.getType)) (← instantiateMVars (mkMVar g))
+  set m
+  g.assign e
+  setGoals gs
 
 /-- Undo the pairs that `vcgen` leaves, and name the values behind the pointers. -/
 macro "z_ptr" : tactic => `(tactic| (

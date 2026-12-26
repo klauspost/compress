@@ -14,7 +14,7 @@ theorem sequenceDecs.executeSimple.correct : sequenceDecs.executeSimple.spec := 
   intro s seqs hist window
   vcgen [sequenceDecs.executeSimple]
   all_goals go_zeta
-  all_goals z_one
+  z_all
     all_goals z_dead
     all_goals rcases s with _ | s
     all_goals z_ptr
@@ -35,6 +35,7 @@ theorem sequenceDecs.executeSimple.correct : sequenceDecs.executeSimple.spec := 
     all_goals first
       | with_reducible assumption
       | omega
+      | exact (rfl : _ = _)
       | with_reducible exact nothing_of a! a!
       | with_reducible exact inside_ok a! a! a!
       | exact (shrink a! a! (sums (s := s) a! a! (by omega) a!).1 (by omega) (by omega)).1

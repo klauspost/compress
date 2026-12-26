@@ -146,17 +146,6 @@ theorem valid_of_filled {a : Slice Int16} {n : UInt16} {tot : Int32} {l : UInt8}
   have : l.toNat = 5 ∨ l.toNat = 6 ∨ l.toNat = 7 ∨ l.toNat = 8 ∨ l.toNat = 9 := by omega
   rcases this with h | h | h | h | h <;> rw [h] at ht ⊢ <;> subst ht <;> simp at g4 ⊢ <;> omega
 
-/-- No more "less than 1" counts than the table has cells: what `buildDtable_asm` does not check. -/
-theorem lows_le {a : Slice Int16} {n : UInt16} {l : UInt8} (h : valid a n l) :
-    ((a.data.toList.take n.toNat).filter fun p => p.toInt = -1).length ≤ 2 ^ l.toNat := by
-  rw [← h.2.2.2.2.2]
-  generalize a.data.toList.take n.toNat = c
-  induction c with
-  | nil => simp
-  | cons p c ih =>
-    by_cases hp : p.toInt = -1
-    · simp only [List.filter_cons, hp, decide_true, if_true, List.length_cons, List.map_cons, List.sum_cons]; omega
-    · simp only [List.filter_cons, hp, decide_false, List.map_cons, List.sum_cons, Bool.false_eq_true, if_false]; omega
 
 theorem maxSymbol_le (t : UInt8) (h : (t.toNat : Int) ≤ 2) : (conv maxTableSymbol.data[(conv t : Int64).toInt.toNat]! : UInt16).toNat ≤ 52 := by
   have : t = 0 ∨ t = 1 ∨ t = 2 := by
@@ -301,8 +290,6 @@ theorem use_init {x : UInt32} (h : (conv ((x &&& 15) + 5) : UInt64).toNat ≤ 9)
   have h5 := use_start (x := x)
   have := width_start h5 h
   exact ⟨this.1, this.2.1, this.2.2, h5⟩
-theorem use_threes {b : UInt32} (hb : b &&& 3 = 3) {n0 n : UInt16} {c0 c : UInt64} {b0 : UInt32} (h : threes n0 n c0 c b0 b)
-    (hn : n0.toNat ≤ 1000) (hc : c0.toNat ≤ 1000000) : threes n0 (n + 3) c0 (c + 2) b0 (b >>> 2) ∧ (b >>> 2).toNat < b.toNat := threes_succ h hb hn hc
 /-- When the loop over 16 ones has ended, at most 7 pairs of ones follow. -/
 theorem use_few {b0 : UInt32} {n0 : UInt16} (h : ¬(b0 &&& 65535 = 65535 ∧ n0.toNat ≤ 255)) {n : UInt16} {c0 c : UInt64} {b : UInt32}
     (ht : threes n0 n c0 c b0 b) (hn : n0.toNat ≤ 255) : c.toNat ≤ c0.toNat + 14 := by
@@ -316,10 +303,6 @@ theorem use_few {b0 : UInt32} {n0 : UInt16} (h : ¬(b0 &&& 65535 = 65535 ∧ n0.
     omega
   rw [← UInt32.toNat_inj, UInt32.toNat_and]
   exact (Nat.and_two_pow_sub_one_eq_mod _ 16).trans this
-/-- How many bits the run of zeros takes, by the symbols that it steps over. -/
-theorem use_bound {c n n0 : UInt16} {bc bc0 : UInt64} (h : 3 * bc.toNat + 2 * n0.toNat = 3 * bc0.toNat + 2 * n.toNat)
-    (h0 : (bc0.toNat : Int) ≤ 7 + 48 * (c.toNat : Int) + 16 * (n0.toNat : Int)) (hc : (c.toNat : Int) ≤ n0.toNat) (hn : n0.toNat ≤ n.toNat) :
-    bc.toNat ≤ 7 + 64 * n.toNat := by omega
 /-- What is left after `advance`. -/
 theorem use_left {b b' : byteReader} {k : Nat} (h : b'.off.toInt = b.off.toInt + (k : Int)) (hs : (b'.b.data.size : Int) = b.b.data.size)
     (h0 : 0 ≤ b.off.toInt) (h1 : (4 : Int) ≤ b.b.data.size - b.off.toInt - k) : 4 ≤ (b'.b.data.size : Int) - b'.off.toInt ∧ 0 ≤ b'.off.toInt := by omega
@@ -455,16 +438,6 @@ elab "z_init" : tactic => do
   if (ty.find? fun e => e.rawNatLit? == some 15).isSome then evalTactic (← `(tactic| (z_use use_init; (try dsimp only at *); z_ands)))
 
 open Lean Elab Tactic Meta in
-/-- For work on the proof: keep the goals from `a` on, each `n`th, and give up the rest. -/
-elab "z_sample " a:num n:num : tactic => do
-  let gs ← getGoals
-  logInfo m!"{gs.length} goals"
-  let mut keep := #[]
-  for g in gs, i in [0:gs.length] do
-    if i ≥ a.getNat && (i - a.getNat) % n.getNat == 0 then keep := keep.push g else g.admit
-  setGoals keep.toList
-
-open Lean Elab Tactic Meta in
 /-- Leave out each `a ∨ b` and `a → b` of the context, on which `omega` would split. -/
 elab "z_noors" : tactic => liftMetaTactic fun g => g.withContext do
   let mut g := g
@@ -482,15 +455,5 @@ elab "z_split" : tactic => liftMetaTactic fun g => g.withContext do
     let sub := ty.find? fun e => e.isAppOfArity ``HSub.hSub 6 && e.getAppArgs[0]!.isConstOf ``Nat
     if !d.isImplementationDetail && (ty.isArrow || ty.isAppOf ``Not || sub.isSome) then g ← g.tryClear d.fvarId
   return [g]
-
-open Lean Elab Tactic Meta in
-/-- `omega`, which says when it is slow. -/
-elab "z_omega" : tactic => do
-  let t0 ← IO.monoMsNow
-  let ty ← instantiateMVars (← getMainTarget)
-  let say (w : String) : TacticM Unit := do
-    let t := (← IO.monoMsNow) - t0
-    if t > 150 then IO.eprintln s!"slow {w} {t} {((← ppExpr ty).pretty 400).take 300}"
-  try evalTactic (← `(tactic| omega)); say "ok" catch e => say "FAIL"; throw e
 
 end zstdgo

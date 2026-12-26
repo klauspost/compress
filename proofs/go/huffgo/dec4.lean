@@ -13,7 +13,7 @@ set_option maxHeartbeats 0 in
 theorem Decoder.Decompress4X.correct : Decoder.Decompress4X.spec := by
   intro d dst src
   vcgen +jp [Decoder.Decompress4X]
-  all_goals z_one
+  z_all
     z_dead
     all_goals go_zeta
     all_goals z_dead
