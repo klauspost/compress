@@ -99,7 +99,8 @@ theorem extend.correct : extend.spec := by
 go_spec extend.correct
 /-- What `decode` leaves, if it returns no error, is what `executeSimple` needs. -/
 theorem executes {t : sequenceDecs} (g : good s) (h : done' s t seqs) : able seqs t.literals ∧ sized seqs t.literals t.seqSize := by
-  obtain ⟨⟨x, e, -, -, z, -⟩, l, -⟩ := h
+  obtain ⟨⟨x, e, -, -, z, -⟩, l⟩ := h
+  have l : t.literals = s.literals := by rw [l]
   have a := (g.1.size_le e).2; have b := (g.1.small e).2
   rw [able, sized, l]
   exact ⟨⟨fun q hq => ⟨(b q hq).2.2.2.1, (b q hq).2.2.2.2, (b q hq).2.2.1⟩, by omega⟩, z.trans (by show (Zstd.Dec.made _ + x.lits : Int) = Zstd.Dec.made _ + _; omega)⟩

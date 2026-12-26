@@ -1,10 +1,6 @@
-import Bridge.HuffSpec
+import Bridge.WeightSpec
 /-! Why the table that huff0's `ReadTable` makes from the weights is a Huffman table with entries for whole codes. -/
 namespace Zstd.Huff
-/-- The entries for the weights 1 to `n`, if weight `r` comes `R r` times: each fills `2^(r-1)` of them. -/
-def acc (R : Nat → Nat) : Nat → Nat
-  | 0 => 0
-  | n + 1 => acc R n + R (n + 1) * 2 ^ n
 theorem acc_mono {R : Nat → Nat} {m n : Nat} (h : m ≤ n) : acc R m ≤ acc R n := by
   induction h with
   | refl => exact Nat.le_refl _
@@ -28,23 +24,24 @@ theorem acc_dvd {R : Nat → Nat} {L m : Nat} (t : acc R L = 2 ^ L) (h : m ≤ L
   obtain ⟨k, e⟩ := acc_rest (R := R) h
   refine ⟨2 ^ (L - m) - k, ?_⟩
   rw [Nat.sub_mul, ← Nat.pow_add, Nat.sub_add_cancel h]; omega
-/-- After some symbols, `c r` of them with weight `r`: the entries of each are in the table, behind those of the others with its weight. -/
-def Blocks (L : Nat) (R c : Nat → Nat) (e : Nat → Nat) : Prop :=
-  ∀ m, m < L → ∀ j, j < c (m + 1) → ∃ v, v % 256 = L - m ∧ v < 65536 ∧ ∀ t, t < 2 ^ m → e (acc R m + j * 2 ^ m + t) = v
+/-- After some symbols, `c r` of them with weight `r`: the entries of each are in the table, behind those of the others with its weight.
+`P m j v`: `v` is right for the symbol that has `j` others with its weight, `m + 1`, before it. -/
+def Blocks (L : Nat) (R c : Nat → Nat) (P : Nat → Nat → Nat → Prop) (e : Nat → Nat) : Prop :=
+  ∀ m, m < L → ∀ j, j < c (m + 1) → ∃ v, P m j v ∧ v % 256 = L - m ∧ v < 65536 ∧ ∀ t, t < 2 ^ m → e (acc R m + j * 2 ^ m + t) = v
 /-- One more symbol, with weight `m + 1`. -/
-theorem Blocks.add {L : Nat} {R c c' : Nat → Nat} {e e' : Nat → Nat} {m v : Nat} (b : Blocks L R c e) (hm : m < L) (hc : ∀ r, c r ≤ R r) (h' : ∀ r, c' r = if r = m + 1 then c r + 1 else c r) (hr : c (m + 1) < R (m + 1))
-    (hv : v % 256 = L - m) (hv' : v < 65536) (he : ∀ x, e' x = if acc R m + c (m + 1) * 2 ^ m ≤ x ∧ x < acc R m + c (m + 1) * 2 ^ m + 2 ^ m then v else e x) : Blocks L R c' e' := by
+theorem Blocks.add {L : Nat} {R c c' : Nat → Nat} {P : Nat → Nat → Nat → Prop} {e e' : Nat → Nat} {m v : Nat} (b : Blocks L R c P e) (hm : m < L) (hc : ∀ r, c r ≤ R r) (h' : ∀ r, c' r = if r = m + 1 then c r + 1 else c r) (hr : c (m + 1) < R (m + 1))
+    (hp : P m (c (m + 1)) v) (hv : v % 256 = L - m) (hv' : v < 65536) (he : ∀ x, e' x = if acc R m + c (m + 1) * 2 ^ m ≤ x ∧ x < acc R m + c (m + 1) * 2 ^ m + 2 ^ m then v else e x) : Blocks L R c' P e' := by
   intro k hk j hj
   by_cases a : k = m ∧ j = c (m + 1)
   · obtain ⟨rfl, rfl⟩ := a
-    exact ⟨v, hv, hv', fun t ht => by rw [he, ite_eq_left (by omega)]⟩
+    exact ⟨v, hp, hv, hv', fun t ht => by rw [he, ite_eq_left (by omega)]⟩
   have hj' : j < c (k + 1) := by
     rw [h'] at hj; split at hj
     · rename_i q; have : k = m := by omega
       subst this; omega
     · exact hj
-  obtain ⟨w, w1, w2, w3⟩ := b k hk j hj'
-  refine ⟨w, w1, w2, fun t ht => ?_⟩
+  obtain ⟨w, w0, w1, w2, w3⟩ := b k hk j hj'
+  refine ⟨w, w0, w1, w2, fun t ht => ?_⟩
   rw [he, ite_eq_right ?_]; exact w3 t ht
   rintro ⟨x1, x2⟩
   have hR := hc (k + 1)
@@ -67,13 +64,13 @@ theorem find_block {R : Nat → Nat} {n x : Nat} (h : x < acc R n) : ∃ m, m < 
     · obtain ⟨m, h1, h2⟩ := ih a; exact ⟨m, by omega, h2⟩
     · exact ⟨n, Nat.lt_succ_self n, by omega, h⟩
 /-- **The table is one that the decoders can use.** -/
-theorem Blocks.table {L : Nat} {R e : Nat → Nat} (hL : 1 ≤ L ∧ L ≤ 11) (t : acc R L = 2 ^ L) (b : Blocks L R R e) : (⟨L, e⟩ : Table).Valid ∧ (⟨L, e⟩ : Table).Prefix := by
+theorem Blocks.table {L : Nat} {R e : Nat → Nat} {P : Nat → Nat → Nat → Prop} (hL : 1 ≤ L ∧ L ≤ 11) (t : acc R L = 2 ^ L) (b : Blocks L R R P e) : (⟨L, e⟩ : Table).Valid ∧ (⟨L, e⟩ : Table).Prefix := by
   have block : ∀ x, x < 2 ^ L → ∃ m v, m < L ∧ v % 256 = L - m ∧ v < 65536 ∧ ∀ y, y / 2 ^ m = x / 2 ^ m → e y = v := by
     intro x hx
     obtain ⟨m, hm, h1, h2⟩ := find_block (t ▸ hx)
     obtain ⟨k, hk⟩ := acc_dvd t (Nat.le_of_lt hm)
     have p : 0 < 2 ^ m := Nat.two_pow_pos m
-    obtain ⟨v, v1, v2, v3⟩ := b m hm ((x - acc R m) / 2 ^ m) ((Nat.div_lt_iff_lt_mul p).2 (by omega))
+    obtain ⟨v, -, v1, v2, v3⟩ := b m hm ((x - acc R m) / 2 ^ m) ((Nat.div_lt_iff_lt_mul p).2 (by omega))
     refine ⟨m, v, hm, v1, v2, fun y hy => ?_⟩
     have q : x / 2 ^ m = k + (x - acc R m) / 2 ^ m := by
       have : x = (x - acc R m) + k * 2 ^ m := by omega
@@ -92,8 +89,6 @@ theorem Blocks.table {L : Nat} {R e : Nat → Nat} (hL : 1 ≤ L ∧ L ≤ 11) (
     rw [v3 x rfl, v3 y h.symm]
 
 /-! ### Counting the weights -/
-/-- How often each weight comes. -/
-abbrev cnt (ws : List Nat) (r : Nat) : Nat := ws.count r
 theorem cnt_append {a b : List Nat} {r : Nat} : cnt (a ++ b) r = cnt a r + cnt b r := List.count_append
 theorem cnt_one {x r : Nat} : cnt [x] r = if r = x then 1 else 0 := by
   by_cases h : r = x
@@ -122,10 +117,6 @@ theorem acc_ge {R : Nat → Nat} {r n : Nat} (h1 : 1 < r) (hn : r ≤ n) : R 1 +
   rw [acc] at b
   have : acc R 1 = R 1 := by simp [acc]
   rw [Nat.add_sub_cancel] at *; omega
-theorem acc_nil {n : Nat} : acc (fun _ => 0) n = 0 := by
-  induction n with
-  | zero => rfl
-  | succ n ih => rw [acc, ih]; simp
 theorem acc_lt {R : Nat → Nat} {b n : Nat} (h : ∀ r, R r ≤ b) : acc R n ≤ b * 2 ^ n := by
   induction n with
   | zero => exact Nat.zero_le _
@@ -135,11 +126,6 @@ theorem acc_lt {R : Nat → Nat} {b n : Nat} (h : ∀ r, R r ≤ b) : acc R n �
     omega
 /-- Four histograms `h` and the bits `seen` have the weights `p`. -/
 def Tallied (p : List Nat) (h : Nat → Nat → Nat) (seen : Nat) : Prop := (∀ r, r < 16 → h 0 r + h 1 r + h 2 r + h 3 r = cnt (p.map (· % 16)) r) ∧ ∀ v ∈ p, v ≤ seen
-/-- What `ReadTable` knows once it has the last weight: all weights fill the table. -/
-structure Whole (L : Nat) (ws : List Nat) : Prop where
-  log : 1 ≤ L ∧ L ≤ 11
-  sum : acc (cnt ws) L = 2 ^ L
-  low : ∀ w ∈ ws, w ≤ L
 /-- The last weight fills the table up to a power of 2. -/
 theorem whole_of {ws : List Nat} {T L lw : Nat} (ht : T = acc (cnt ws) 15) (z : ∀ r, 11 < r → r ≤ 15 → cnt ws r = 0) (le : ∀ w ∈ ws, w ≤ 15) (h0 : T ≠ 0) (hL : L = T.log2 + 1) (h11 : L ≤ 11)
     (hr : lw = (2 ^ L - T).log2 + 1) (hp : 2 ^ (2 ^ L - T).log2 = 2 ^ L - T) (two : 2 ≤ cnt (ws ++ [lw]) 1) : Whole L (ws ++ [lw]) ∧ lw ≤ L := by
@@ -175,12 +161,14 @@ structure Ranked (L : Nat) (ws r : List Nat) (n next : Nat) : Prop where
   size : r.length = 16
   next : next = acc (cnt ws) (n - 1)
   ranks : ∀ m, m < L → r.getD (m + 1) 0 = if m + 1 < n then acc (cnt ws) m else cnt ws (m + 1)
+/-- `v` is the entry of the symbol with weight `m + 1` that has `j` others with that weight before it. -/
+def EntryOf (L : Nat) (ws : List Nat) (m j v : Nat) : Prop := ∃ n, n < ws.length ∧ ws.getD n 0 = m + 1 ∧ cnt (ws.take n) (m + 1) = j ∧ v = L - m + 256 * n
 /-- The entries of the first `n` symbols are in the table. -/
 structure Laid (L : Nat) (ws r e : List Nat) (n : Nat) : Prop where
   all : Whole L ws
   size : r.length = 16 ∧ e.length = 2048
   ranks : ∀ m, m < L → r.getD (m + 1) 0 = acc (cnt ws) m + cnt (ws.take n) (m + 1) * 2 ^ m
-  blocks : Blocks L (cnt ws) (cnt (ws.take n)) (fun x => e.getD x 0)
+  blocks : Blocks L (cnt ws) (cnt (ws.take n)) (EntryOf L ws) (fun x => e.getD x 0)
 theorem Ranked.laid {L n : Nat} {ws r e : List Nat} {k : Nat} (g : Ranked L ws r n k) (hn : L < n) (he : e.length = 2048) : Laid L ws r e 0 :=
   ⟨g.all, ⟨g.size, he⟩, fun m hm => by rw [g.ranks m hm, ite_eq_left (by omega)]; simp, fun m _ j hj => by simp at hj⟩
 theorem Ranked.start {L : Nat} {ws r : List Nat} (h : Whole L ws) (hs : r.length = 16) (hr : ∀ m, m < L → r.getD (m + 1) 0 = cnt ws (m + 1)) : Ranked L ws r 1 0 :=
@@ -210,7 +198,7 @@ theorem Laid.room {L n : Nat} {ws r e : List Nat} (g : Laid L ws r e n) (h : n <
   have b := Nat.mul_le_mul_right (2 ^ m) l
   rw [Nat.succ_mul] at b; omega
 /-- One more symbol. -/
-theorem Laid.step {L n v : Nat} {ws r r' e e' : List Nat} (g : Laid L ws r e n) (h : n < ws.length) (z : ws.getD n 0 ≠ 0) (hs : r'.length = r.length ∧ e'.length = e.length) (hv : v % 256 = L + 1 - ws.getD n 0) (hv' : v < 65536)
+theorem Laid.step {L n v : Nat} {ws r r' e e' : List Nat} (g : Laid L ws r e n) (h : n < ws.length) (z : ws.getD n 0 ≠ 0) (hs : r'.length = r.length ∧ e'.length = e.length) (hv : v = L + 1 - ws.getD n 0 + 256 * n) (hv' : v < 65536)
     (hr : ∀ j, r'.getD j 0 = if j = ws.getD n 0 then r.getD j 0 + 2 ^ (ws.getD n 0 - 1) else r.getD j 0)
     (he : ∀ x, e'.getD x 0 = if r.getD (ws.getD n 0) 0 ≤ x ∧ x < r.getD (ws.getD n 0) 0 + 2 ^ (ws.getD n 0 - 1) then v else e.getD x 0) : Laid L ws r' e' (n + 1) := by
   obtain ⟨w1, w2, -⟩ := g.room h z
@@ -219,15 +207,42 @@ theorem Laid.step {L n v : Nat} {ws r r' e e' : List Nat} (g : Laid L ws r e n) 
   obtain ⟨m, hm⟩ : ∃ m, ws.getD n 0 = m + 1 := ⟨ws.getD n 0 - 1, by omega⟩
   rw [hm] at l q hr he hv w2
   rw [Nat.add_sub_cancel] at hr he
+  have lg := g.all.log
   refine ⟨g.all, ⟨hs.1.trans g.size.1, hs.2.trans g.size.2⟩, fun k hk => ?_, ?_⟩
   · rw [hr, q, g.ranks k hk]
     by_cases a : k = m
     · subst a; rw [ite_eq_left rfl, ite_eq_left rfl, Nat.add_mul]; omega
     · rw [ite_eq_right (by omega), ite_eq_right (by omega)]; rfl
-  · refine g.blocks.add (v := v) w2 (fun r => (List.take_sublist ..).count_le _) (fun r => ?_) l (by omega) hv' (fun x => ?_)
+  · refine g.blocks.add (v := v) w2 (fun r => (List.take_sublist ..).count_le _) (fun r => ?_) l ⟨n, h, hm, rfl, by omega⟩ (by omega) hv' (fun x => ?_)
     · rw [q]; split <;> rfl
     · rw [he, g.ranks m (by omega)]
 /-- **At the end the table is one that the decoders can use.** -/
 theorem Laid.table {L n : Nat} {ws r e : List Nat} (g : Laid L ws r e n) (h : ws.length ≤ n) : (⟨L, fun x => e.getD x 0⟩ : Table).Valid ∧ (⟨L, fun x => e.getD x 0⟩ : Table).Prefix :=
   Blocks.table g.all.log g.all.sum (by have := g.blocks; rwa [List.take_of_length_le h] at this)
+/-- Two symbols with the same weight have different numbers of others before them. -/
+theorem cnt_inj {ws : List Nat} {a b : Nat} (ha : a < ws.length) (hb : b < ws.length) (e : ws.getD a 0 = ws.getD b 0) (h : cnt (ws.take a) (ws.getD a 0) = cnt (ws.take b) (ws.getD a 0)) : a = b := by
+  have up : ∀ {x y : Nat}, x < y → x < ws.length → cnt (ws.take x) (ws.getD x 0) < cnt (ws.take y) (ws.getD x 0) := fun {x y} l hx => by
+    have a := cnt_take (r := ws.getD x 0) hx
+    rw [ite_eq_left rfl] at a
+    have : cnt (ws.take (x + 1)) (ws.getD x 0) ≤ cnt (ws.take y) (ws.getD x 0) := (List.take_sublist_take_left l).count_le _
+    omega
+  rcases Nat.lt_trichotomy a b with l | l | l
+  · have := up l ha; omega
+  · exact l
+  · have := up l hb; rw [← e] at this; omega
+/-- **And it has the right symbols.** -/
+theorem Laid.entries {L n : Nat} {ws r e : List Nat} (g : Laid L ws r e n) (h : ws.length ≤ n) : Entries L ws (fun x => e.getD x 0) := by
+  intro k hk z t ht
+  have w := g.all.low (ws.getD k 0) (by rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]; exact List.getElem_mem hk)
+  have l := cnt_take_lt hk
+  obtain ⟨m, hm⟩ : ∃ m, ws.getD k 0 = m + 1 := ⟨ws.getD k 0 - 1, by omega⟩
+  have b := g.blocks
+  rw [List.take_of_length_le h] at b
+  obtain ⟨v, ⟨q, q1, q2, q3, q4⟩, -, -, v3⟩ := b m (by omega) (cnt (ws.take k) (m + 1)) (by rw [hm] at l; exact l)
+  have := cnt_inj q1 hk (by rw [q2, hm]) (by rw [q2]; exact q3)
+  subst this
+  rw [hm, Nat.add_sub_cancel] at ht
+  have := v3 t ht
+  rw [first, hm, Nat.add_sub_cancel]
+  rw [this, q4]; omega
 end Zstd.Huff

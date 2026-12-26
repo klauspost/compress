@@ -159,6 +159,17 @@ theorem known_of {t : UInt8} {n : UInt16} (h : (t.toNat : Int) ≤ 2) (hn : n.to
     simpa [← UInt8.toNat_inj] using this
   rcases this with h | h | h <;> subst h <;> exact hn
 
+theorem allowed_of {t l : UInt8} (h9 : l.toNat ≤ 9) (h8 : t.toNat = 1 → l.toNat ≤ 8) : allowed t l := by
+  unfold allowed Zstd.Dec.part
+  by_cases h0 : t.toNat = 0
+  · simp [h0]; exact h9
+  · by_cases h1 : t.toNat = 1
+    · simp [h1]; exact h8 h1
+    · simp [h0, h1]; exact h9
+
+theorem allowed_start {t l : UInt8} {n : Nat} (h : ¬(t = 1 ∧ 8 < n)) (e : l.toNat = n) (h9 : n ≤ 9) : allowed t l :=
+  allowed_of (by omega) fun q => by have : ¬ 8 < n := fun k => h ⟨UInt8.toNat_inj.1 q, k⟩; omega
+
 /-! One count: `p` is what is left after `count--`. -/
 theorem count_step {r tot p : Int32} (h1 : 1 < r.toInt) (h2 : 0 ≤ tot.toInt) (h3 : tot.toInt + r.toInt ≤ 513) (h4 : -1 ≤ p.toInt) (h5 : p.toInt < r.toInt) :
     (r + p).toInt = r.toInt + p.toInt ∧ (r - p).toInt = r.toInt - p.toInt ∧ (tot - p).toInt = tot.toInt - p.toInt ∧

@@ -44,6 +44,11 @@ func kept(d, e fseDecoder) bool { return true }
 //lean:def n.toNat ≤ Zstd.Dec.codes (Zstd.Dec.part t.toNat)
 func known(t tableIndex, n uint16) bool { return true }
 
+// allowed says that the format allows a table t with this log: RFC 8878, 3.1.1.3.2.1, has at most 8 for offsets, and 9 for the others.
+//
+//lean:def log.toNat ≤ if Zstd.Dec.part t.toNat = .off then 8 else 9
+func allowed(t tableIndex, log uint8) bool { return true }
+
 // full says that ext has an entry for each symbol. Go2lean takes len of a pointer to an array as a constant.
 //
 //lean:def ext.data.size = 53

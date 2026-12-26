@@ -239,8 +239,9 @@ theorem laid_start {A v : Scratch} {n : UInt16} {l : UInt8} {w : Slice UInt8} {R
 theorem laid_end {s : Scratch} {R : Slice UInt32} {i : Int64} {xs : Slice UInt8} (g : laid s R i) (f : firsts s.huffWeight s.symbolLen xs) (h : ¬ i < xs.len) : made s := by
   have g : Laid s.actualTableLog.toNat (wsOf s) (ns R) (es s.dt.single) i.toInt.toNat := g
   rw [Int64.lt_iff_toInt_lt, len_int] at h
-  have t := g.table (by rw [wsOf, ← f.nb, nb_len]; omega)
-  exact ⟨⟨t.1, by have := g.size.2; simpa using this⟩, t.2⟩
+  have a : (wsOf s).length ≤ i.toInt.toNat := by rw [wsOf, ← f.nb, nb_len]; omega
+  have t := g.table a
+  exact ⟨⟨t.1, by have := g.size.2; simpa using this⟩, t.2, g.all, g.entries a⟩
 theorem weight_at {s : Scratch} {i : Int64} {xs : Slice UInt8} (f : firsts s.huffWeight s.symbolLen xs) (h0 : 0 ≤ i.toInt) (h : i < xs.len) : i.toInt.toNat < (wsOf s).length ∧ (wsOf s).getD i.toInt.toNat 0 = (xs.data[i.toInt.toNat]!).toNat := by
   rw [Int64.lt_iff_toInt_lt, len_int] at h
   have k : i.toInt.toNat < xs.data.size := by omega
@@ -325,7 +326,7 @@ theorem laid_step {s : Scratch} {R R' : Slice UInt32} {i : Int64} {xs : Slice UI
   simp only [conv32_i', conv8_i, Int.toNat_natCast] at e1 e2 l3
   change Laid s.actualTableLog.toNat (wsOf s) (ns R') (es T) (i + 1).toInt.toNat
   rw [e, show (i.toInt + 1).toNat = i.toInt.toNat + 1 by omega]
-  refine g.step (v := s.actualTableLog.toNat + 1 - (xs.data[i.toInt.toNat]!).toNat + 256 * i.toInt.toNat) b (by rw [c]; omega) ⟨by simp [l1], by simp [l2]⟩ (by rw [c]; omega) (by omega) (fun j => ?_) (fun x => ?_)
+  refine g.step (v := s.actualTableLog.toNat + 1 - (xs.data[i.toInt.toNat]!).toNat + 256 * i.toInt.toNat) b (by rw [c]; omega) ⟨by simp [l1], by simp [l2]⟩ (by rw [c]) (by omega) (fun j => ?_) (fun x => ?_)
   · rw [c]
     by_cases q : j < 16
     · rw [get_ns (by omega), get_ns (by omega), e1]; split

@@ -54,5 +54,5 @@ theorem done_all {b : Option bitReader} (g : good s) (h : gives { s with seqSize
     (hl : (s.literals.data.size : Int) < 1099511627776) (hw : 0 ≤ s.windowSize.toInt) (hr : ret = 0) (hm : ¬ min s.windowSize 131072 < t.seqSize + lr)
     (hu : ((t.br.getD default).bitsRead.toNat : Int) = 64) : done' s { t with br := b, seqSize := t.seqSize + lr } q :=
   ⟨In.Gives.done (m := min s.windowSize.toInt.toNat 131072) h.1 (by subst hr; rfl) (by dsimp only; omega) (fun e => sum g h hn hs hl e) (by
-    rw [Int64.lt_iff_toInt_lt, min_int, show Int64.toInt 131072 = 131072 from rfl] at hm; dsimp only; omega), by rw [h.2], by rw [h.2]⟩
+    rw [Int64.lt_iff_toInt_lt, min_int, show Int64.toInt 131072 = 131072 from rfl] at hm; dsimp only; omega), by rw [h.2]⟩
 end decgo

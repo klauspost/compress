@@ -245,6 +245,7 @@ theorem written_of {o' L O : Slice UInt8} {b : Option bitReader} (E : Ends s his
     · rename_i h; have : ¬ _ < _ := fun x => hl ⟨h, Int64.lt_iff_toInt_lt.2 x⟩; omega
     · omega
   have := Block.Gives.done (m := lim s) G (by rw [hr]; rfl) (by dsimp only; omega) (fun e => E.sums hr e) m
+  refine ⟨?_, by have e := E.rest; rw [e]⟩
   show (blk s hist).Done (inp s) (lim s) (nb O) (nb L) _ _
   rw [A, B]; exact this
 theorem limit_now {b : Option bitReader} (e : t = { s with br := t.br, prevOffset := t.prevOffset, seqSize := t.seqSize })

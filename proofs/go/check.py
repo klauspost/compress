@@ -7,10 +7,11 @@
   check.py --all-mistakes   also those in readNCount: about half an hour each
 
 GO2LEAN=dir uses that checkout of go2lean instead of the pinned commit. LEAN_NUM_THREADS and GOMAXPROCS limit the threads."""
-import concurrent.futures,os,re,shutil,subprocess,sys
+import concurrent.futures,glob,os,re,shutil,subprocess,sys,tempfile
 sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 HERE=os.path.dirname(os.path.abspath(__file__)); os.chdir(HERE)
-PROOFS=os.path.join(HERE,'..')
+PROOFS=os.path.join(HERE,'..'); sys.path.insert(0,PROOFS+'/check')
+import gaps
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='b12a6e3c2caaa05a0155285c4612761e10ff9a0e'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
@@ -24,7 +25,7 @@ AXIOMS={**{a+'.contract':STD for a in ASM},**{'zstdgo.'+n:STD for n in ('fillDta
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
  'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
  'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightFacts','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
  ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
@@ -67,17 +68,18 @@ def proofs():
         # A signal, as when memory runs out, leaves no error to print.
         print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
         die(f'lake build, exit status {r.returncode}. If the Go code has changed, the proofs about what changed need repair')
+    if g:=gaps.warned(out): die('a proof has a gap:','\n'.join(g))
     for m in MODULES:
         s=open(m.replace('.','/')+'.lean').read()
-        if x:=re.search(r'\b(sorry|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
-            if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
-    out=must('All.lean','lake','env','lean','All.lean')
-    got={n:[a.strip() for a in x.split(',')] for n,x in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]",out)}
-    if {n:sorted(x) for n,x in got.items()}!={n:sorted(a) for n,a in AXIOMS.items()}: die('axioms:',out)
+        if x:=re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
+            if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
+    kind=lambda n:'contract' if n.endswith('.contract') else 'spec' if n.endswith('.correct') else ''
+    n,out=gaps.audit(MODULES,STD+[f'{p}.{t}.trusted' for p in PACKAGES for t in TRUSTED[p]],{n:(kind(n),a) for n,a in AXIOMS.items()})
+    if not n: die('axioms:',out[:4000])
     with concurrent.futures.ThreadPoolExecutor(min(4,os.cpu_count() or 1)) as ex:
         for m,r in zip(MODULES,ex.map(lambda m:run('lake','env','leanchecker',m),MODULES)):
             if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker '+m,(r.stdout+r.stderr)[-4000:])
-    print(f'proofs: Lean accepts all {len(AXIOMS)} theorems about the Go code, and leanchecker all {len(MODULES)} modules')
+    print(f'proofs: Lean accepts all {len(AXIOMS)} theorems about the Go code and the {n} declarations that they are made of, and leanchecker all {len(MODULES)} modules')
 def report():
     for n,x in AXIOMS.items():
         if not n.endswith('.correct'): continue
@@ -123,6 +125,8 @@ MISTAKES={
  'executeSimple forgets the slack that the literals need':('decgo/execute.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.execute',r'\+ 32 ≤ s\.litCap\.toInt$'),
  'executeSimple puts the last literals where the output began':('decgo/execute.go','	t = outPosition\n','','decgo.execute',r'^whole '),
  'executeSimple copies all literals at the end':('decgo/execute.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.execute',r'^whole '),
+ 'decode changes the window':('decgo/decode.go','\ts.seqSize += litRemain\n','\ts.seqSize += litRemain\n\ts.windowSize = 0\n','decgo.decode',r'^done'),
+ 'executeSimple changes the repeated offsets':('decgo/execute.go','\ts.out = out\n','\ts.out = out\n\ts.prevOffset = [3]int{1, 4, 8}\n','decgo.execute',r'^kept '),
  'decodeSync forgets the slack that the output needs':('decgo/sync.go','< maxBlockSize+compressedBlockOverAlloc','< maxBlockSize','decgo.sync',r'^¬.* - s\.out\.len < min s\.windowSize 131072 \+ 32$'),
  'decodeSync forgets the slack for the last block of a frame':('decgo/sync.go','outCap-len(s.out)-compressedBlockOverAlloc < min','outCap-len(s.out) < min','decgo.sync',r'^¬.* - s\.out\.len - 32 < min '),
  'decodeSync forgets the slack that the literals need':('decgo/sync.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.sync',r'^¬s\.litCap < s\.literals\.len \+ 32$'),
@@ -135,6 +139,7 @@ MISTAKES={
  'decodeSync does not look whether all bits are used':('decgo/sync.go','	err := s.br.close()\n','	_ = s.br.close()\n	var err error\n','decgo.sync',r'bitsRead\.toNat = 64$|^written '),
  'decodeSync forgets the limit of the output':('decgo/sync.go','	if s.limitToCap && s.seqSize > s.outputLimit {\n','	if false && s.limitToCap && s.seqSize > s.outputLimit {\n','decgo.sync',r'^written '),
  'decodeSync adds all literals at the end':('decgo/sync.go','s.literals[litPosition:]','s.literals[0*litPosition:]','decgo.sync',r'^written '),
+ 'decodeSync changes the window':('decgo/sync.go','\ts.seqSize += litRemain\n','\ts.seqSize += litRemain\n\ts.windowSize++\n','decgo.sync',r'^written '),
  'decodeSync goes on where the assembly has no room for a block':('decgo/sync.go','if s.maxSyncLen == 0 && s.outCap-len(s.out) < maxBlockSize {','if s.maxSyncLen == 0 && s.outCap-len(s.out) < maxBlockSize-1 {','decgo.sync',r'^rejected '),
  'encode counts 11 bytes for a sequence':('encgo/encode.go','const seqMaxBytes = 12','const seqMaxBytes = 11','encgo.main',r'\* 11 \+ 16\)'),
  'encode forgets the 16 bytes that the assembly may write behind a sequence':('encgo/encode.go','(len(buf) - w.pos - 16) / seqMaxBytes','(len(buf) - w.pos) / seqMaxBytes','encgo.main',r'\(buf\.len - w_\d+\.pos\) / 12'),
@@ -153,6 +158,7 @@ MISTAKES={
  'ReadTable takes a table without codes of the longest length':('huffgo/table.go','(rankStats[1] < 2) || ','','huffgo.readtable',r'^ranked '),
  'ReadTable does not count the last symbol':('huffgo/table.go','			rankStats[lastWeight]++\n','','huffgo.readtable',r'^ranked '),
  'ReadTable gives codes one bit too many':('huffgo/table.go','uint16(s.actualTableLog+1-w)','uint16(s.actualTableLog+2-w)','huffgo.readtable',r'^laid '),
+ 'ReadTable gives every entry the symbol 0':('huffgo/table.go','(uint16(n) << 8)','(uint16(n) >> 8)','huffgo.readtable',r'^laid '),
  'ReadTable writes all symbols of a weight to the same entries':('huffgo/table.go','		rankStats[w] += length\n','','huffgo.readtable',r'^laid '),
  'the reader of the sequences starts one bit too high':('decgo/start.go','8 - uint8(highBits','7 - uint8(highBits','decgo.start',r'^begins '),
  'fill leaves less than 32 bits':('decgo/start.go','b.bitsRead < 32','b.bitsRead < 40','decgo.start',r'^filled '),
@@ -176,13 +182,39 @@ MISTAKES={
  'the contract of encodeSeqs asks for one byte too few':('encgo/contracts.go','12*(seqIdx-stop)+16 <= len(buf)','12*(seqIdx-stop)+15 <= len(buf)','Bridge.Trusted',r'\+ 16 ≤'),
 }
 SLOW={
+ 'readNCount lets the table for offsets have a log of 9':('zstdgo/fse.go','nbBits > tablelogAbsoluteMax || t == tableOffsets && nbBits > 8','nbBits > tablelogAbsoluteMax','zstdgo.main',r'^allowed '),
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
  'readNCount reads 4 bytes where 3 are left':('zstdgo/fse.go','r-int(bitCount>>3) >= 4 {\n				b.adv','r-int(bitCount>>3) >= 3 {\n				b.adv','zstdgo.main',r'4 ≤ .*b\.data\.size - .*off\.toInt$'),
  'readNCount does not check the sum':('zstdgo/fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
  'readNCount does not check the number of symbols':('zstdgo/fse.go','	if s.symbolLen > maxSymbol+1 {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n','','zstdgo.main',r'toNat ≤ 53$'),
 }
+# name: (a file of zstd or huff0, its code, what is there instead). The others change the copies that annotate.py makes; it must stop at these.
+SOURCE={
+ 'ReadTable writes the entries of a symbol to the wrong place':('huff0/decompress.go','s.dt.single[*rank : *rank+length]','s.dt.single[*rank&^1 : *rank&^1+length]'),
+ 'ReadTable changes an entry after it has made it':('huff0/decompress.go','\t\tsingle := s.dt.single[*rank : *rank+length]\n','\t\tsingle := s.dt.single[*rank : *rank+length]\n\t\td.entry ^= 0x100\n'),
+ 'ReadTable forgets a weight before it counts them':('huff0/decompress.go','\tvar hist [4][16]uint32\n','\ts.symbolLen--\n\tvar hist [4][16]uint32\n'),
+ 'decode always takes a function that fills the reader once':('zstd/seqdec_amd64.go','func decodeAsm(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext, lte56bits bool) int {\n','func decodeAsm(s *sequenceDecs, br *bitReader, ctx *decodeAsmContext, lte56bits bool) int {\n\tlte56bits = true\n'),
+ 'the assembly of encode gets one sequence too few':('zstd/seqenc_asm.go','seqIdx - stop,\n','seqIdx - stop - 1,\n'),
+ 'Decompress1X fills in the context before the reader is ready for the assembly':('huff0/decompress_asm.go','\t\tbr.prepareForAsm()\n\t\tctx := decompress1xContext{\n','\t\tctx := decompress1xContext{\n\t\t\tpeekBits: 0,\n\t\t}\n\t\tbr.prepareForAsm()\n\t\tctx = decompress1xContext{\n'),
+ 'Decompress4X takes the number of symbols before the assembly has run':('huff0/decompress_asm.go','\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b','\t\tdecoded = ctx.decoded\n\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b'),
+ 'the assembly of buildDtable gets the wrong probabilities':('zstd/fse_decoder_asm.go','&s.norm[0]','&s.norm[1]'),
+}
+def planted(f,a,b):
+    """What annotate.py says with a mistake in the shipped code, in a copy of it."""
+    with tempfile.TemporaryDirectory() as T:
+        for d in ('zstd','huff0','internal/le'):
+            os.makedirs(f'{T}/{d}')
+            for g in glob.glob(f'{PROOFS}/../{d}/*.go'): shutil.copy(g,f'{T}/{d}')
+        for d in PACKAGES: os.makedirs(f'{T}/proofs/go/{d}')
+        shutil.copy('annotate.py',f'{T}/proofs/go'); t=open(f'{T}/{f}').read()
+        if t.count(a)!=1: die('no place for the mistake:',f,a)
+        open(f'{T}/{f}','w').write(t.replace(a,b)); r=run(sys.executable,'-I','annotate.py',cwd=f'{T}/proofs/go'); return r.returncode,(r.stdout+r.stderr).strip()
 if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
     bad=0; open('.lake/mistake.log','w').close()
+    c,o=planted('zstd/seqdec_amd64.go','package zstd\n','package zstd\n')
+    if c: die('annotate.py stops without a mistake:',o)
+    for n,x in SOURCE.items():
+        c,o=planted(*x); ok=c==1 and o.startswith('FAIL: annotate.py:'); print('mistake in the source','caught:' if ok else 'MISSED:',n,'\n   ',o.split('\n')[0][:150]); bad+=not ok
     for n,(f,a,b,m,w) in {**MISTAKES,**(SLOW if '--all-mistakes' in sys.argv else {})}.items():
         p=f; d=os.path.dirname(f); s=open(p).read()
         if s.count(a)!=1: die('no place for the mistake:',n)

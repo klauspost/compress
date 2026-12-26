@@ -3,12 +3,14 @@
 that is proved, with contracts and loop invariants as comments.
 
 The code is copied by name, so it can't fall behind. The cuts list every piece of it that is left out or changed. An anchor that the code no
-longer has stops the script."""
-import glob,os,re,subprocess,sys
+longer has stops the script. What fills in a context and the call that gets it are one piece, so that nothing can move or come between them."""
+import glob,hashlib,os,re,subprocess,sys
 HERE=os.path.dirname(os.path.abspath(__file__)); ROOT=os.path.join(HERE,'../..')
 HEAD='// Made by annotate.py from %s. Do not edit.\n\npackage %s\n\n'
 def die(*a): print('FAIL: annotate.py:',*a); sys.exit(1)
 def lean(s,ind=''): return ''.join(f'{ind}//lean:{l}\n' for l in s.split('\n'))
+# A file that Go always builds, or always for assembly on amd64 and arm64: no other file can then have the same function for some system or tag.
+BUILT=(None,'//go:build (amd64 || arm64) && !noasm && gc')
 class Package:
     """The code of a package in `dir`, for the package `name` here.
     cuts: (a piece of the code, what stands in its place, why)
@@ -16,11 +18,12 @@ class Package:
     contracts: how a function begins, and the comments before it"""
     def __init__(p,name,dir,files,cuts,loops,contracts):
         p.name,p.dir,p.cuts,p.loops,p.contracts=name,dir,cuts,loops,contracts; p.used=set()
-        p.src=[open(os.path.join(ROOT,dir,f)).read() for f in files or sorted(map(os.path.basename,glob.glob(os.path.join(ROOT,dir,'*.go')))) if not f.endswith('_test.go')]
+        p.src=[(f,open(os.path.join(ROOT,dir,f)).read()) for f in files or sorted(map(os.path.basename,glob.glob(os.path.join(ROOT,dir,'*.go')))) if not f.endswith('_test.go')]
     def find(p,rx,what):
-        m=[x for s in p.src for x in re.finditer(rx,s,re.M)]
-        if len({x.group(0) for x in m})!=1: die(p.dir,'has',len(m),'of',what)
-        return m[0]
+        m=[(f,s,x) for f,s in p.src for x in re.finditer(rx,s,re.M)]
+        if len({x.group(0) for _,_,x in m})!=1: die(p.dir,'has',len(m),'of',what)
+        if not any((re.findall(r'^//go:build.*$',s,re.M) or [None])[0] in BUILT and not re.search(r'_(amd64|arm64|linux|darwin|windows|\w*bsd|android|ios)\.go$',f) for f,s,_ in m): die(m[0][0],'has',what,'but Go does not always build that file')
+        return m[0][2]
     def const(p,n): return '\t'+p.find(r'^(?:const|\t)\s*('+n+r'\s+(?:tableIndex\s+)?= .*)$','the constant '+n).group(1)
     def line(p,x): return p.find('^'+x+'.*$',x).group(0)
     def fields(p,t,names):
@@ -55,6 +58,29 @@ class Package:
         if '-v' in sys.argv:
             for w in dict.fromkeys(w for _,_,w in p.cuts): print(f'{p.name}, changed:',w)
 
+# The Go code that go2lean does not see and the proofs trust: it fills in a context for the assembly, chooses the function for the processor, or loads.
+# A change of it stops here, so that somebody reads it: see "What is trusted" in README.md. The numbers are hashes of the code without its doc comment.
+TRUSTED={
+ 'zstd/fse_decoder_asm.go':{'type buildDtableAsmContext struct':'565a43ce2b3871a6','func (s *fseDecoder) fillDtable(':'9c587a2fd0054079'},
+ 'zstd/seqenc_asm.go':{'type seqEncCtx struct':'9f0060328325171d','func encodeSeqsChunk(':'eece7e2a79071db9'},
+ 'zstd/seqenc_amd64.go':{'func encodeSeqsAsm(':'6cb23c408865d353'},
+ 'zstd/seqenc_arm64.go':{'func encodeSeqsAsm(':'a89dcce12fc70fa3'},
+ 'zstd/seqdec_asm.go':{'type decodeAsmContext struct':'eecfc2ad668d6e81','type decodeSyncAsmContext struct':'60ef8da0d700348d','type executeAsmContext struct':'d40ee92a90d8ff14'},
+ 'zstd/seqdec_amd64.go':{'func decodeAsm(':'deb7010d7adf7b29','func decodeSyncAsm(':'768ca02091c62843','func executeSimpleAsm(':'62b56c722005ff09'},
+ 'zstd/seqdec_arm64.go':{'func decodeAsm(':'d173e06a5a095bdf','func decodeSyncAsm(':'931a5e2c0412f8f2','func executeSimpleAsm(':'263d26f55a9b956d'},
+ 'huff0/decompress_asm.go':{'type decompress1xContext struct':'703c2ae3b2a3dfb9','type decompress4xContext struct':'cf9d21a72f135b7e'},
+ 'huff0/decompress_amd64.go':{'func decompress1x_4b_main_loop_asm(':'0e5c1b0df2925ceb','func decompress1x_8b_main_loop_asm(':'43de54e8255a3622','func decompress1x_main_loop_asm(':'5cc153fcea857dfe','func decompress4x_4b_main_loop_asm(':'a6209516a3911d09','func decompress4x_8b_main_loop_asm(':'8ff7c651d5095ebc','func decompress4x_main_loop_asm(':'ed29bd53000d49fa'},
+ 'huff0/decompress_arm64.go':{'func decompress1x_4b_main_loop_asm(':'ee781ba36a147b35','func decompress1x_8b_main_loop_asm(':'e790b49b802c1c29','func decompress1x_main_loop_asm(':'a97789dd049b389c','func decompress4x_4b_main_loop_asm(':'805c9cd1d1bf3fe8','func decompress4x_8b_main_loop_asm(':'63c2fdda9637e6e1','func decompress4x_main_loop_asm(':'2e242e7055716ca0'},
+ 'internal/le/unsafe_enabled.go':{'func Load32[':'a2316a9e15e520d1','func Load64[':'515aaf0c20c5c9bb'},
+ 'internal/le/unsafe_disabled.go':{'func Load32[':'64e5e15a9a5888ef','func Load64[':'a81da6ecd5d87b4f'},
+}
+for f,xs in TRUSTED.items():
+    s=open(os.path.join(ROOT,f)).read()
+    for x,h in xs.items():
+        m=re.findall('^'+re.escape(x)+r'(?:.*\n)*?\}$',s,re.M)
+        if len(m)!=1: die(f,'has',len(m),'of',x)
+        if (got:=hashlib.sha256(m[0].encode()).hexdigest()[:16])!=h: die(f'{f}: "{x}" has changed, and the proofs trust it. Read it with "What is trusted" in README.md. If it is right, its number in annotate.py is now {got}.')
+
 # zstd's readNCount and buildDtable.
 CUTS=[
 ('	return s.buildDtable(&symbolExtX[t])\n','	return nil\n',"go2lean has no address of an element of a package's variable: readAndBuild makes this call, and gets the address as a parameter"),
@@ -69,7 +95,7 @@ CUTS+=[
 R='b != nil && b.off >= 0 && len(b.b)-b.off >= 4 && len(b.b) < 1<<62'
 LOOPS=[
 ('	for remaining > 1 && charnum <= maxSymbol {',f'''invariant s != nil && {R}
-invariant 5 <= s.actualTableLog && s.actualTableLog <= 9 && len(s.norm) == 256 && len(s.dt) == 512
+invariant 5 <= s.actualTableLog && s.actualTableLog <= 9 && len(s.norm) == 256 && len(s.dt) == 512 && allowed(t, s.actualTableLog)
 invariant filled(s.norm, charnum, gotTotal)
 invariant width(threshold, nbBits) && threshold <= remaining && remaining < 2*threshold
 invariant 0 <= gotTotal && gotTotal+remaining <= 513
@@ -81,7 +107,7 @@ invariant bitCount <= 7+48*uint(charnum)+16*uint(n0)
 decreases 300 - int(n0)'''),
 ('			for (bitStream & 3) == 3 {','''invariant run(charnum, n0, bitCount, bitStream, b.b, b.off)
 decreases bitStream'''),
-('			for charnum < n0 {','''invariant s != nil && 5 <= s.actualTableLog && s.actualTableLog <= 9 && charnum <= n0 && len(s.dt) == 512
+('			for charnum < n0 {','''invariant s != nil && 5 <= s.actualTableLog && s.actualTableLog <= 9 && charnum <= n0 && len(s.dt) == 512 && allowed(t, s.actualTableLog)
 invariant filled(s.norm, charnum, gotTotal)
 decreases int(n0) - int(charnum)'''),
 ('		for remaining < threshold {','''invariant width(threshold, nbBits) && remaining < 2*threshold
@@ -97,7 +123,7 @@ decreases 4-(len(b.b)-b.off)
 ensures result == nil ==> b != nil && 0 <= b.off
 ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)
 ensures result == nil ==> s.symbolLen <= 53 && known(t, s.symbolLen)
-ensures result == nil ==> s != nil && len(s.dt) == 512''',
+ensures result == nil ==> s != nil && len(s.dt) == 512 && allowed(t, s.actualTableLog)''',
 'func (s *fseDecoder) buildDtable(':'''requires s != nil && ext != nil && full(*ext) && len(s.dt) == 512 && valid(s.norm, s.symbolLen, s.actualTableLog)
 ensures result == nil ==> table(*s, *ext) && most(*s, *ext)
 ensures old(s).symbolLen <= 53 ==> result == nil
@@ -154,7 +180,8 @@ HCUTS=[
 ('	b.in = in\n','	b.in = slices.Clone(in)\n',MEM),
 ('Decompress1X(dst, src []byte)','Decompress1X(room int, src []byte)',CAP),
 ('	if err != nil {\n		return dst, err\n	}\n	maxDecodedSize := cap(dst)\n	dst = dst[:maxDecodedSize]\n','	if err != nil {\n		return nil, err\n	}\n	maxDecodedSize := room\n	dst := make([]byte, maxDecodedSize)\n',CAP),
-('''		ctx := decompress1xContext{
+('''		br.prepareForAsm()
+		ctx := decompress1xContext{
 			pbr:      &br,
 			out:      &dst[0],
 			outCap:   maxDecodedSize,
@@ -163,11 +190,23 @@ HCUTS=[
 			ilowest:  &src[0],
 			ip:       &br.in[br.off],
 		}
-''','',ASM),
-('		decoded = ctx.decoded\n','',ASM),
-('			decompress1x_4b_main_loop_asm(&ctx)\n','			decoded = d.decompress1x_4b_main_loop_asm(&br, dst)\n',ASM),
-('			decompress1x_8b_main_loop_asm(&ctx)\n','			decoded = d.decompress1x_8b_main_loop_asm(&br, dst)\n',ASM),
-('			decompress1x_main_loop_asm(&ctx)\n','			decoded = d.decompress1x_main_loop_asm(&br, dst)\n',ASM),
+		if d.actualTableLog <= 4 {
+			decompress1x_4b_main_loop_asm(&ctx)
+		} else if d.actualTableLog <= 8 {
+			decompress1x_8b_main_loop_asm(&ctx)
+		} else {
+			decompress1x_main_loop_asm(&ctx)
+		}
+		decoded = ctx.decoded
+''','''		br.prepareForAsm()
+		if d.actualTableLog <= 4 {
+			decoded = d.decompress1x_4b_main_loop_asm(&br, dst)
+		} else if d.actualTableLog <= 8 {
+			decoded = d.decompress1x_8b_main_loop_asm(&br, dst)
+		} else {
+			decoded = d.decompress1x_main_loop_asm(&br, dst)
+		}
+''',ASM),
 ('			br.close()\n			return nil, ErrMaxDecodedSizeExceeded\n','			return nil, ErrMaxDecodedSizeExceeded\n','go2lean wants the invariant of a loop at a return too: the last call of close in the loop, whose result is not used, is left out'),
 ('	return dst, br.close()\n','	err = br.close()\n	return dst, err\n','go2lean wants a call that writes in a statement of its own: the last return is two statements'),
 ]
@@ -179,7 +218,10 @@ HCUTS+=[
 ('	if cap(dst) < fallback8BitSize && use8BitTables {\n','	if len(dst) < fallback8BitSize && use8BitTables {\n',CAP4),
 ('	var br [4]bitReaderShifted\n','	br := make([]bitReaderShifted, 4)\n',ARR),
 ('	dstSize := cap(dst)\n	dst = dst[:dstSize]\n	out := dst\n','	dstSize := len(dst)\n	base := 0\n',OUT),
-('''		ctx := decompress4xContext{
+('''		for i := range br {
+			br[i].prepareForAsm()
+		}
+		ctx := decompress4xContext{
 			pbr:      &br,
 			peekBits: uint8((64 - d.actualTableLog) & 63), // see: bitReaderShifted.peekBitsFast()
 			out:      &out[0],
@@ -196,11 +238,31 @@ HCUTS+=[
 		for i := range br {
 			ctx.ip[i] = &br[i].in[br[i].off]
 		}
-''','',ASM),
-('			decompress4x_4b_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_4b_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
-('			decompress4x_8b_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_8b_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
-('			decompress4x_main_loop_asm(&ctx)\n','			decoded = d.decompress4x_main_loop_asm(br, dst, dstEvery, limit, src)\n',ASM),
-('		out = out[decoded/4:]\n','		base = decoded / 4\n',OUT),
+		switch nSyms {
+		case fast4bSymbols:
+			decompress4x_4b_main_loop_asm(&ctx)
+		case fast8bSymbols:
+			decompress4x_8b_main_loop_asm(&ctx)
+		default:
+			decompress4x_main_loop_asm(&ctx)
+		}
+
+		decoded = ctx.decoded
+		out = out[decoded/4:]
+''','''		for i := range br {
+			br[i].prepareForAsm()
+		}
+		switch nSyms {
+		case fast4bSymbols:
+			decoded = d.decompress4x_4b_main_loop_asm(br, dst, dstEvery, limit, src)
+		case fast8bSymbols:
+			decoded = d.decompress4x_8b_main_loop_asm(br, dst, dstEvery, limit, src)
+		default:
+			decoded = d.decompress4x_main_loop_asm(br, dst, dstEvery, limit, src)
+		}
+
+		base = decoded / 4
+''',ASM+'. '+OUT),
 ('min(offset+remainBytes, len(out))','min(offset+remainBytes, len(dst)-base)',OUT),
 ('	for i := range br {\n		offset := dstEvery * i','	for i := range 4 {\n		offset := dstEvery * i',ARR),
 ('		br := &br[i]\n		bitsLeft := br.rem','		bitsLeft := br[i].rem',NAME),
@@ -269,15 +331,54 @@ S3='what ReadTable needs only for encoding, or to set up a Scratch, is left out'
 S4='the call of fse.Decompress is fseWeights, which is trusted and promises nothing of the weights'
 S5='the loops over the weights are a function of their own, histogram'
 S6='the loops that write an entry are a function of their own, fill'
-# Only for what is written out elsewhere: histogram and fill have these lines, so a change of them is a change there.
-source=open(os.path.join(ROOT,'huff0/decompress.go')).read()
-def block(a,b):
-    i=source.index(a); return source[i:source.index(b,i)]
 HCUTS+=[
-(block('	// collect weight stats.','	if seen > 15'),'	rankStats, weightTotal, seen := histogram(weights(s.huffWeight, s.symbolLen))\n',S5),
-(block('		// length is a power of two;','		*rank += length\n'),'		fill(s.dt.single[rankStats[w]:rankStats[w]+length], d)\n',S6),
+('''	// collect weight stats. Weights repeat, so four histograms keep each
+	// increment from waiting on the previous store to the same counter.
+	var hist [4][16]uint32
+	var seen uint8
+	w := s.huffWeight[:s.symbolLen]
+	for ; len(w) >= 4; w = w[4:] {
+		hist[0][w[0]&15]++
+		hist[1][w[1]&15]++
+		hist[2][w[2]&15]++
+		hist[3][w[3]&15]++
+		seen |= w[0] | w[1] | w[2] | w[3]
+	}
+	for _, v := range w {
+		hist[0][v&15]++
+		seen |= v
+	}
+	var rankStats [16]uint32
+	weightTotal := uint32(0)
+	for i := range rankStats {
+		rankStats[i] = hist[0][i] + hist[1][i] + hist[2][i] + hist[3][i]
+	}
+	for i := 1; i < len(rankStats); i++ {
+		weightTotal += rankStats[i] << (i - 1)
+	}
+''','	rankStats, weightTotal, seen := histogram(weights(s.huffWeight, s.symbolLen))\n',S5),
+('''		rank := &rankStats[w]
+		cTable[n] = cTableEntry{
+			val:   uint16(*rank >> (w - 1)),
+			nBits: uint8(d.entry),
+		}
+
+		// length is a power of two; runs of 4 or more are filled 4 at a time.
+		single := s.dt.single[*rank : *rank+length]
+		if length >= 4 {
+			for i := 0; i < len(single); i += 4 {
+				s4 := single[i : i+4 : i+4]
+				s4[0], s4[1], s4[2], s4[3] = d, d, d, d
+			}
+		} else {
+			for i := range single {
+				single[i] = d
+			}
+		}
+		*rank += length
+''','		fill(s.dt.single[rankStats[w]:rankStats[w]+length], d)\n		rankStats[w] += length\n',S6+'. '+S3+'. ReadTable says rankStats[w] for its *rank, because go2lean has no address of an element'),
 ('ReadTable(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error)','ReadTable(in []byte, s *Scratch) (remain []byte, err error)',S1),
-('	s, err = s.prepare(nil)\n	if err != nil {\n		return s, nil, err\n	}\n','',S3),
+('	s, err = s.prepare(nil)\n	if err != nil {\n		return s, nil, err\n	}\n	if len(in) <= 1 {\n','	if len(in) <= 1 {\n',S3),
 ('return s, nil, ','return nil, ',S1),('return s, in, nil','return in, nil',S1),
 ('	in = in[1:]\n','	in = after(in, 1)\n',S2),('		in = in[iSize:]\n','		in = after(in, int(iSize))\n',S2),
 ('''		// FSE compressed weights
@@ -300,10 +401,7 @@ HCUTS+=[
 
 ''','	ws := weights(s.huffWeight, s.symbolLen)\n',S3),
 ('	for n, w := range s.huffWeight[:s.symbolLen] {\n','	for n, w := range ws {\n',S2),
-('			cTable[n] = cTableEntry{\n				val:   0,\n				nBits: 0,\n			}\n','',S3),
-('		cTable[n] = cTableEntry{\n			val:   uint16(*rank >> (w - 1)),\n			nBits: uint8(d.entry),\n		}\n\n','',S3),
-('		rank := &rankStats[w]\n','','go2lean has no address of an element: ReadTable says rankStats[w] for its *rank'),
-('		*rank += length\n','		rankStats[w] += length\n','go2lean has no address of an element: ReadTable says rankStats[w] for its *rank'),
+('		if w == 0 {\n			cTable[n] = cTableEntry{\n				val:   0,\n				nBits: 0,\n			}\n			continue\n','		if w == 0 {\n			continue\n',S3),
 ('	var seen uint8\n	w := s.huffWeight[:s.symbolLen]\n','',S5),('	var rankStats [16]uint32\n	weightTotal := uint32(0)\n','',S5),
 ('	for _, v := range w {\n		hist[0][v&15]++\n		seen |= v\n','	for i := range w {\n		hist[0][w[i]&15]++\n		seen |= w[i]\n','the invariant needs a name for the number of the round: for _, v := range w has none'),
 ('rankStats[i] << (i - 1)','rankStats[i] << uint(i-1)','go2lean wants an unsigned number for a shift'),
@@ -361,9 +459,17 @@ DCUTS=[
 		litRemain: len(s.literals),
 	}
 
-''','',CTX),
-('	if debugDecoder {\n		println("decode: decoding", len(seqs), "sequences", br.remain(), "bits remain on stream")\n	}\n\n','',DBG),
-('	errCode := decodeAsm(s, br, &ctx, lte56bits)\n','	errCode, iteration, litRemain := s.decodeAsm(seqs, lte56bits)\n',CTX),
+	if debugDecoder {
+		println("decode: decoding", len(seqs), "sequences", br.remain(), "bits remain on stream")
+	}
+
+	s.seqSize = 0
+	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
+	errCode := decodeAsm(s, br, &ctx, lte56bits)
+''','''	s.seqSize = 0
+	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
+	errCode, iteration, litRemain := s.decodeAsm(seqs, lte56bits)
+''',CTX+'. The debug output is left out'),
 ('len(seqs) - ctx.iteration - 1','len(seqs) - iteration - 1',CTX),
 ('ctx.seqs[i]','seqs[i]',CTX),
 ('ctx.litRemain','litRemain',CTX),
@@ -372,6 +478,7 @@ DCUTS=[
 ('		s.out = s.out[:len(s.out)-addBytes]\n','		s.out = s.out[:len(s.out)-addBytes]\n		s.outCap = len(s.out) + addBytes\n',CAPS),
 ('	if debugDecoder {\n		printf("Execute %d seqs with literals: %d into %d bytes\\n", len(seqs), len(s.literals), s.seqSize)\n	}\n\n','',DBG),
 ('out := s.out[:t+s.seqSize]','out := extend(s.out, t+s.seqSize, s.outCap)','go2lean has no capacity: extend, which gets the longer slice, puts it in new memory'),
+('cap(s.literals) < len','s.litCap < len',CAPS),
 ('''	ctx := executeAsmContext{
 		seqs:        seqs,
 		seqIndex:    0,
@@ -383,10 +490,19 @@ DCUTS=[
 		windowSize:  windowSize,
 		prefetch:    s.useTwoPass(),
 	}
-''','',CTX),
-('cap(s.literals) < len','s.litCap < len',CAPS),
-('cap(out) < len','s.outCap < len',CAPS),
-('	ok := executeSimpleAsm(&ctx, useSafe)\n','	ok, seqIndex, outPosition, litPosition := executeSimpleAsm(seqs, out, hist, s.literals, t, windowSize, s.outCap, s.litCap, useSafe)\n',CTX),
+	// useSafe avoids writing past either buffer when the literals or the
+	// output lack the extended copies' over-allocation slack.
+	useSafe := s.litCap < len(s.literals)+compressedBlockOverAlloc ||
+		cap(out) < len(out)+compressedBlockOverAlloc
+
+	ok := executeSimpleAsm(&ctx, useSafe)
+''','''	// useSafe avoids writing past either buffer when the literals or the
+	// output lack the extended copies' over-allocation slack.
+	useSafe := s.litCap < len(s.literals)+compressedBlockOverAlloc ||
+		s.outCap < len(out)+compressedBlockOverAlloc
+
+	ok, seqIndex, outPosition, litPosition := executeSimpleAsm(seqs, out, hist, s.literals, t, windowSize, s.outCap, s.litCap, useSafe)
+''',CTX+'. '+CAPS),
 ('seqs[ctx.seqIndex].mo, ctx.outPosition+','seqs[seqIndex].mo, outPosition+',CTX),
 ('s.literals[ctx.litPosition:]','s.literals[litPosition:]',CTX),
 ('	t = ctx.outPosition\n','	t = outPosition\n',CTX),
@@ -410,8 +526,18 @@ DCUTS+=[
 		history:     hist,
 	}
 
-''','',CTX),
-('	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)\n','	out := extend(s.out, outCap, outCap)\n	errCode, outPosition, litPosition, litRemain, ll, ml, mo := s.decodeSyncAsm(hist, out, windowSize, useSafe, lte56bits)\n',CTX),
+	s.seqSize = 0
+	startSize := len(s.out)
+
+	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
+	errCode := decodeSyncAsm(s, br, &ctx, useSafe, lte56bits)
+''','''	s.seqSize = 0
+	startSize := len(s.out)
+
+	lte56bits := s.maxBits+s.offsets.fse.actualTableLog+s.matchLengths.fse.actualTableLog+s.litLengths.fse.actualTableLog <= 56
+	out := extend(s.out, outCap, outCap)
+	errCode, outPosition, litPosition, litRemain, ll, ml, mo := s.decodeSyncAsm(hist, out, windowSize, useSafe, lte56bits)
+''',CTX),
 ('ctx.ll','ll',CTX),('ctx.ml','ml',CTX),('ctx.mo','mo',CTX),('ctx.outPosition','outPosition',CTX),
 ('		if debugDecoder {\n			println("msl:", s.maxSyncLen, "cap", cap(s.out), "bef:", startSize, "sz:", size-startSize, "mbs:", maxBlockSize, "outsz:", cap(s.out)-startSize)\n		}\n','',DBG),
 ('	err := br.close()\n	if err != nil {\n		printf("Closing sequences: %v, %+v\\n", err, *br)\n','	err := s.br.close()\n	if err != nil {\n',DBG),
@@ -431,7 +557,7 @@ ensures result != nil ==> refused(*old(s), old(seqs))''',
 EXE:'''requires s != nil && 0 <= s.seqSize && s.seqSize < 1<<40 && len(hist) < 1<<45 && len(s.literals) < 1<<40 && len(seqs) < 1<<40 && 0 <= windowSize
 requires len(s.out) <= s.outCap && len(s.literals) <= s.litCap && s.litCap < 1<<45 && s.outCap < 1<<45
 requires able(seqs, s.literals) && sized(seqs, s.literals, s.seqSize)
-ensures s != nil
+ensures s != nil && kept(*old(s), *s)
 ensures result == nil ==> whole(seqs, old(s).out, hist, old(s).literals, s.out, s.literals, windowSize)
 ensures result != nil ==> nothing(seqs, old(s).out, hist, old(s).literals, windowSize)''',
 }
@@ -538,7 +664,8 @@ ECUTS+=[
 	s.ct.symbolTT = s.ct.symbolTT[:256]
 ''','	s.ct.stateTable = make([]uint16, ctSize)\n	s.ct.symbolTT = make([]symbolTransform, 256)\n',NEW),
 ('// If existing tables a re big enough, they are simply re-used.\n','',NEW),
-('	tableSymbol := s.ct.tableSymbol[:tableSize]\n','',ALIAS),('	table := s.ct.stateTable\n','',ALIAS),('		symbolTT := s.ct.symbolTT[:s.symbolLen]\n','',ALIAS),
+('	s.allocCtable()\n	tableSymbol := s.ct.tableSymbol[:tableSize]\n','	s.allocCtable()\n',ALIAS),('	// Build table\n	table := s.ct.stateTable\n','	// Build table\n',ALIAS),
+('		total := int16(0)\n		symbolTT := s.ct.symbolTT[:s.symbolLen]\n','		total := int16(0)\n',ALIAS),
 ('	tableSymbol[highThreshold] =','	s.ct.tableSymbol[highThreshold] =',ALIAS),('	tableSymbol[position] =','	s.ct.tableSymbol[position] =',ALIAS),
 ('range tableSymbol {','range s.ct.tableSymbol {',ALIAS),('	table[cumul[v]] =','	s.ct.stateTable[cumul[v]] =',ALIAS),('	symbolTT[i].','	s.ct.symbolTT[i].',ALIAS),
 ('range s.norm[:s.symbolLen-1] {','range head(s.norm, s.symbolLen-1) {',HEADS),('range s.norm[:s.symbolLen] {','range head(s.norm, s.symbolLen) {',HEADS),

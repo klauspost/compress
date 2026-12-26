@@ -328,9 +328,9 @@ func ranked(s Scratch, r [16]uint32, n uint8, next uint32) bool { return true }
 //lean:def Zstd.Huff.Laid s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (r.data.toList.map (·.toNat)) (s.dt.single.data.toList.map (·.entry.toNat)) n.toInt.toNat
 func laid(s Scratch, r [16]uint32, n int) bool { return true }
 
-// made says that the table is one that a Decoder can use, for Decompress4X too.
+// made says that the table is one that a Decoder can use, for Decompress4X too, and the one that the format makes from the weights in s.
 //
-//lean:def valid ⟨s.dt, s.actualTableLog⟩ ∧ codes ⟨s.dt, s.actualTableLog⟩
+//lean:def valid ⟨s.dt, s.actualTableLog⟩ ∧ codes ⟨s.dt, s.actualTableLog⟩ ∧ Zstd.Huff.Whole s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) ∧ Zstd.Huff.Entries s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (fun x => (s.dt.single.data.toList.map (·.entry.toNat)).getD x 0)
 func made(s Scratch) bool { return true }
 
 // after is b[n:].

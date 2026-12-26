@@ -14,7 +14,7 @@ Needs git, lake and go. Adapted from pierrec/lz4's proofs/check."""
 import concurrent.futures,os,re,shutil,subprocess,sys,tempfile
 sys.dont_write_bytecode=True; sys.stdout.reconfigure(line_buffering=True)
 D=os.path.dirname(os.path.abspath(__file__)); os.chdir(os.path.dirname(D)); sys.path.insert(0,D)
-import gen,match
+import gaps,gen,match
 MODULE='github.com/klauspost/compress/'
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def go(stage):
@@ -80,22 +80,22 @@ print('functions: all assembly that zstd uses is proved, but for',*(f'{n} ({", "
 THEOREMS=[f'Zstd.{a}.{F["theorem"]}' for F in gen.FUNCS.values() for a in('AMD64','ARM64')]
 for p,_,fs in os.walk('Zstd'):
     for f in fs:
-        if f.endswith('.lean') and re.search(r'\b(sorry|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
+        if f.endswith('.lean') and re.search(r'\b(sorry|sorryAx|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
 r=subprocess.run(['lake','build','Zstd','VerifiedGarbage.TCB.X86_64.Encode','VerifiedGarbage.TCB.AArch64.Encode'],capture_output=True,text=True); out=r.stdout+r.stderr
 if r.returncode:
     # A signal, as when memory runs out, leaves no error to print.
     print('\n'.join(re.findall(r'^error: .*(?:\n(?!\S+ \[|\w+: ).*){0,20}',out,re.M))[:8000] or out[-2000:])
     die(f'lake build, exit status {r.returncode}. If the assembly has changed, the proofs about what changed need repair')
-ax=dict(re.findall(r"'([\w.]+)' depends on axioms: \[([^\]]*)\]",out))
-for t in THEOREMS:
-    if t not in ax: die('no report of the axioms of',t)
-    if set(re.split(r',\s*',ax[t]))-{'propext','Classical.choice','Quot.sound'}: die(t,'depends on',ax[t])
+if g:=gaps.warned(out): die('a proof has a gap:','\n'.join(g))
 mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Zstd') for f in fs if f.endswith('.lean'))
+STD=['propext','Classical.choice','Quot.sound']
+n,out=gaps.audit(mods,STD,{t:('run',STD) for t in THEOREMS})
+if not n: die('axioms:',out[:4000])
 # One process for each, so that memory does not add up.
 with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 1)) as ex:
     for m,r in zip(mods,ex.map(lambda m:subprocess.run(['lake','env','leanchecker',m],capture_output=True,text=True),mods)):
         if r.returncode: ex.shutdown(cancel_futures=True); die('leanchecker:',m,(r.stdout+r.stderr)[-4000:])
-print(f'proofs: Lean accepts all {len(THEOREMS)} theorems, and leanchecker all {len(mods)} modules')
+print(f'proofs: Lean accepts all {len(THEOREMS)} theorems and the {n} declarations that they are made of, and leanchecker all {len(mods)} modules')
 go('proofs')
 
 r=subprocess.run(['lake','env','lean','check/Dump.lean'],capture_output=True,text=True)
