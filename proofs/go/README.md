@@ -10,8 +10,8 @@ keeps its side. This directory shows that the Go code does, for seven of the cal
 - the loop in zstd's `encode` that writes the sequences of a block
 
 It also shows that the functions that make the tables for these make the right ones: huff0's
-`ReadTable`, zstd's `initialize`, `buildCTable`, and the code for the predefined tables and those of
-one symbol.
+`ReadTable`, with fse's `Decompress` for compressed weights, zstd's `initialize`, `buildCTable`, and the
+code for the predefined tables and those of one symbol.
 
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
 other has run. The first run takes about half an hour, much of it for `readNCount`.
@@ -41,9 +41,10 @@ valid block one always does. Without one, `readNCount` can refuse a table that i
 `ReadTable` makes such a table, or returns an error: its codes are a prefix code that leaves no bits
 unused, and all entries that begin with the same code are equal, which `Decompress4X` needs. It is the
 table that RFC 8878, 4.2.1, makes from the weights that `ReadTable` read: each entry has the right symbol
-and length. This is for any input below 2^48 bytes. If the input has the weights directly, with 4 bits
-each, they are the weights that `ReadTable` uses, `remain` is what follows them, and an error means that
-they make no table. If they are compressed, only `remain` is proved, see below.
+and length. This is for any input below 2^48 bytes. The weights are the ones that the input begins with,
+with 4 bits each or compressed by FSE, and `remain` is what follows them. If `ReadTable` returns an error, the
+input does not begin with weights that make a table. For compressed weights this is about tables of at most 64
+states and 256 codes: RFC 8878, 4.1.1 and 4.2.1.2, allows no more.
 
 **Sequences.** Given the tables, states, bit reader and repeated offsets that `initialize` sets up,
 fewer than 2^40 sequences and bytes of literals, a window that is not negative, and buffers below 2^45
@@ -90,12 +91,12 @@ None of these functions reads or writes outside its slices and arrays, and all o
 
 | Step | Table building | Huffman decoding | Reading sequences | Writing sequences |
 |---|---|---|---|---|
-| The Go code before the call does its part | `zstdgo/main.lean`; `tables.lean`, the other tables | `huffgo/main.lean` and `main4.lean`, the bit reader; `readtable.lean`, the table | `decgo/start.lean`, the reader and the states; `decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
+| The Go code before the call does its part | `zstdgo/main.lean`; `tables.lean`, the other tables | `huffgo/main.lean` and `main4.lean`, the bit reader; `readtable.lean`, the table; `fsego/main.lean`, compressed weights | `decgo/start.lean`, the reader and the states; `decode.lean`, `execute.lean`, `sync.lean` | `encgo/main.lean` |
 | That is all that the assembly asks for, and what it promises gives the result | `zstdgo/join.lean` | `huffgo/dec.lean` and `dec4.lean` | `decode.lean`, `execute.lean`, `sync.lean` | the same |
 | The assembly keeps that promise, on Verified Garbage's models of both processors | `Bridge/Fill.lean` | `Bridge/Huff1.lean` and `Huff4.lean` | `Bridge/Dec.lean`, `Exe.lean`, `Sync.lean` | `Bridge/Enc.lean` |
 | So the contract that the Go proofs use holds | `Bridge/Trusted.lean` | the same | the same | the same |
 
-The Go code is the library's own. `annotate.py` copies it from `zstd/` and `huff0/` each time,
+The Go code is the library's own. `annotate.py` copies it from `zstd/`, `huff0/` and `fse/` each time,
 and adds contracts and loop invariants as comments.
 [go2lean](https://github.com/kitproj/go2lean) translates it.
 
@@ -114,18 +115,19 @@ and adds contracts and loop invariants as comments.
   address of the first element, arrays of the length that Go's have, and sizes that fit in memory together.
 - `annotate.py` has a hash of each of these: the functions that fill in a context or choose a function, the
   contexts, and the loads of the next item, with the `//go:build` line of its file. It stops when one changes, so that somebody reads it again.
-- That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
-  index is inside the slice is proved.
-- That `fse.Decompress` returns, and writes nothing but the weights. Nothing is assumed of what it writes, and
-  so nothing is proved of it.
-- The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `decgo/` and `encgo/`;
+- That `Load32` and `Load64` of `internal/le`, which use `unsafe`, and `Uint64` of `encoding/binary` in fse load what
+  is at the index. That the index is inside the slice is proved.
+- That `ReadTable`'s call of `fse.Decompress` is a run of the function that is proved in `fsego/`: `IsCall` in
+  `huffgo/weights.lean`. It says that the call sets the limit of 255, gives `s.huffWeight` for the output, and finds
+  up to 255 weights there. `Scratch.fseWeights.contract` proves the rest.
+- The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `fsego/`, `decgo/` and `encgo/`;
   `Spec.lean`, `InputSpec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean`, `EncSpec.lean`,
-  `StartSpec.lean`, `CodeSpec.lean`, `WeightSpec.lean`, and `Codes`, `Taken` and `Bad` in `WeightInput.lean`, in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
+  `StartSpec.lean`, `CodeSpec.lean`, `WeightSpec.lean`, `Sole` in `WeightTake.lean`, and `Codes`, `Taken` and `Bad` in `WeightInput.lean`, in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
   `Enc.lean` in `proofs/Zstd/Spec/`.
 
 ## What is left out or changed
 
-go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS` and `ECUTS` in `annotate.py` list
+go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS`, `ECUTS` and `FCUTS` in `annotate.py` list
 every change with its reason, and `./annotate.py -v` prints the reasons.
 
 In `readNCount`, the last line, `s.buildDtable(&symbolExtX[t])`, is taken out. `readAndBuild` in
@@ -157,8 +159,16 @@ In `ReadTable`:
 - What it needs only for encoding is left out: `prepare`, and the table `cTable`. So is the `Scratch` that
   it returns, which is the one that it gets.
 - The loops over the weights, and the two that write an entry, are functions of their own.
-- The call of `fse.Decompress` is `fseWeights`, which promises nothing of the weights.
+- The call of `fse.Decompress` is `fseWeights`, a function of its own.
 - `*rank` is written out as `rankStats[w]`, and the part of the input that is left is a copy.
+
+In fse's `Decompress`:
+
+- `prepare` and `cleanup` are left out. They set what the size of the output and encoding need, and drop pointers.
+- The byte reader and the bit reader are variables, not fields of the `Scratch`, and have copies of the input.
+- The table and the scratch memory are new, where fse can use old memory.
+- The two decoders get the bit reader and the table as parameters, not as fields.
+- The end of the last loop returns what stands behind the loop, where fse has a `break`.
 
 In `initialize`, the reader, the output and each decoder's table are copies, and the text of an error that it
 wraps is left out.
@@ -188,9 +198,6 @@ In `buildCTable`:
 
 ## What is not proved
 
-- That compressed weights, which `fse.Decompress` decodes for `ReadTable`, are the ones that its input stands for,
-  or that the input is bad if `ReadTable` returns an error for them. `InputSpec.lean` says what they are, but no
-  proof uses that yet. The tests in `huff0` and `zstd` do fail if they are wrong.
 - That `ReadTable`'s table for encoding is right.
 - That the Go code between these functions passes on what each needs: that `prepareSequences` chooses the
   table that the block asks for, or the one of the block before (`Repeat_Mode`), and that the repeated
@@ -206,7 +213,7 @@ CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
 `Decompress4X` and `restoreFromAsm`, thirteen in `decode` and `executeSimple`, fourteen in `decodeSyncSimple`, seven in the
 loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, ten in
-`ReadTable`, and six in `initialize` and the reader. Lean must reject each
+`ReadTable`, seven in compressed weights, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 It also plants eight in the code of zstd and huff0 itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.

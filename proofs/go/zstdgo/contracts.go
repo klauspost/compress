@@ -103,9 +103,9 @@ func width(threshold int32, nbBits uint) bool { return threshold == 1<<(nbBits-1
 func threes(n0, n uint16, count0, count uint, bits0, bits uint32) bool { return true }
 
 // run says that the loop over pairs of ones has added what it took from bits to n and count.
-// Before it, n was at most 255, count at most 7 or the reader near its end, and the low 16 bits not all ones.
+// Before it, n was at most 2000, count at most 7 or the reader near its end, and the low 16 bits not all ones.
 //
-//lean:def ∃ (n0 : UInt16) (count0 : UInt64) (bits0 : UInt32), threes n0 n count0 count bits0 bits ∧ ¬ (bits0 &&& 65535 = 65535) ∧ charnum.toNat ≤ n0.toNat ∧ n0.toNat ≤ 255 ∧ (count0.toNat ≤ 7 ∨ (buf.data.size : Int) - off.toInt ≤ 5) ∧ count0.toNat ≤ 7 + 48 * charnum.toNat + 16 * n0.toNat
+//lean:def ∃ (n0 : UInt16) (count0 : UInt64) (bits0 : UInt32), threes n0 n count0 count bits0 bits ∧ ¬ (bits0 &&& 65535 = 65535) ∧ charnum.toNat ≤ n0.toNat ∧ n0.toNat ≤ 2000 ∧ (count0.toNat ≤ 7 ∨ (buf.data.size : Int) - off.toInt ≤ 5) ∧ count0.toNat ≤ 7 + 48 * charnum.toNat + 16 * n0.toNat
 func run(charnum, n uint16, count uint, bits uint32, buf []byte, off int) bool { return true }
 
 // moved is to == from+n. A contract cannot compare an int with a uint.

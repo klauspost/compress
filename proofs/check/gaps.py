@@ -78,7 +78,7 @@ run_cmd
       let spec := t == mkConst (n.getPrefix ++ `spec)
       match kind with
       | "spec" => return !(spec && xs.isEmpty)
-      | "contract" => return !(spec && xs.size == 1 && (← xs.allM fun x => return (← Meta.inferType x) == mkConst (n.getPrefix ++ `IsAsm)))
+      | "contract" => return !(spec && xs.size == 1 && (← xs.allM fun x => do let a ← Meta.inferType x; return [`IsAsm, `IsCall].any fun h => a == mkConst (n.getPrefix ++ h)))
       | "run" => return !(← isRun n.getPrefix is off xs t)
       | _ => return false
     if bad then logError m!"{n} states something else: {c.type}"

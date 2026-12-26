@@ -41,10 +41,10 @@ example : Probabilities [0x64, 0x96, 0xe8, 0xaa, 0x58, 0x0d, 0x10, 0xd0, 0x02, 0
 example : Weights 132 [0x43, 0x20, 0x10] [4, 3, 2, 0, 1] 3 := .direct (by decide) (by decide)
 /-- Weights in an FSE stream. -/
 example : Weights 8 [0xc0, 0x77, 0x8c, 0x6c, 0x72, 0xf9, 0xbf, 0xb8, 0x2a, 0x00] [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2, 2, 2, 1] 8 :=
-  .fse (L := 5) (c := [27, 2, 3]) (n := 2) (by decide) (by decide) (by decide)
+  .fse (L := 5) (c := [27, 2, 3]) (n := 2) (by decide) (by decide) (by decide) (by decide)
     (written (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by decide) (by decide +kernel) (by decide +kernel)
 /-- A state that needs no bits goes on when no bits are left. The `zstd` program reads these weights too. -/
 example : Weights 6 [0x41, 0xe4, 0x92, 0x07, 0x0f, 0x14, 0x00] [1, 1, 1, 1] 6 :=
-  .fse (L := 6) (c := [3, 55, 1, 1, 3, 1]) (n := 4) (by decide) (by decide) (by decide)
+  .fse (L := 6) (c := [3, 55, 1, 1, 3, 1]) (n := 4) (by decide) (by decide) (by decide) (by decide)
     (written (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by decide) (by decide +kernel) (by decide +kernel)
 end Zstd.Input

@@ -337,4 +337,14 @@ theorem behind_of {b r : Slice UInt8} {n : Int64} (h0 : 0 ≤ n.toInt) (h : n.to
   have := e k k1
   simp only [k1, k3, getElem!_pos] at this
   simp [this]
+theorem front_of {b r : Slice UInt8} {n : Int64} (h0 : 0 ≤ n.toInt) (h : n.toInt ≤ (b.data.size : Int)) (l : (r.data.size : Int) = n.toInt - Int64.toInt 0) (e : ∀ k : Nat, k < r.data.size → r.data[k]! = b.data[(Int64.toInt 0).toNat + k]!) : front b n r := by
+  change r.data.toList = b.data.toList.take n.toInt.toNat
+  rw [show Int64.toInt 0 = 0 from rfl] at l e
+  refine List.ext_getElem (by rw [List.length_take, Array.length_toList, Array.length_toList]; omega) fun k k1 k2 => ?_
+  have k1 : k < r.data.size := by simpa using k1
+  have k3 : k < b.data.size := by omega
+  have := e k k1
+  rw [show (0 : Int).toNat + k = k from Nat.zero_add k] at this
+  simp only [k1, k3, getElem!_pos] at this
+  simp [this]
 end huffgo

@@ -19,18 +19,9 @@ theorem idx8 (h0 : 0 ≤ i.toInt) (h : i.toInt < 255) : (conv (conv i : UInt8) :
   rw [conv8_i, conv8_i, UInt8.toNat_add, e, show (1 : UInt8).toNat = 1 from rfl]; omega
 
 /-! ### Numbers that Go goes on to -/
-theorem next_lt {i n : Int64} (h : i < n) : (i + 1).toInt = i.toInt + 1 := by
-  rw [Int64.lt_iff_toInt_lt] at h
-  have := n.toInt_lt; have := i.le_toInt
-  rw [Int64.toInt_add, show Int64.toInt 1 = 1 from rfl, Int.bmod_eq_of_le (by omega) (by omega)]
-theorem next16 (x : UInt16) : (conv x + 1 : Int64).toInt = x.toNat + 1 := by
-  have := x.toNat_lt
-  rw [next_int] <;> rw [conv16_i] <;> omega
 theorem ts_le (hv : valid d) : ((ts d).toNat : Int) ≤ 512 := by
   have := pow_le hv
   rw [size_nat hv]; omega
-theorem byte_lt (x : UInt8) : (conv x : Int64).toInt < 256 := by have := x.toNat_lt; rw [conv8_i]; omega
-
 /-! ### The first loop -/
 theorem loop_low {t : Slice UInt8} (x : xs.data[i.toInt.toNat]! = -1) (hv : valid d0) (b : begins d.norm xs) (ls : (xs.data.size : Int) = (d.symbolLen - 1).toNat) (q : same d0 d) (q' : same d0 v) (g : sums v a i) (l : lows v i h) (h0 : 0 ≤ i.toInt)
     (hi : i < xs.len) (ha : a'.data.size = a.data.size)

@@ -442,4 +442,9 @@ theorem Read.less {inp z : List Nat} {c : List Int} {used : Nat} (h : Read (inp 
 /-- The table of the copy goes past the input. -/
 theorem Read.past {inp z : List Nat} {c : List Int} {used : Nat} (h : Read (inp ++ z) log c used) (hu : inp.length < used) {log' codes : Nat} : No inp log' codes := fun L c' used' hp hl _ => by
   have := (h.1 L c' used' hp.more (by rw [List.length_append]; omega)).2.2; omega
+/-- The input has no table of these sizes with two codes or more. fse refuses those with one code, which have no weights. -/
+def Few (inp : List Nat) (log codes : Nat) : Prop := ∀ L c used, Probabilities inp L c used → used < inp.length → ¬ (L ≤ log ∧ 2 ≤ c.length ∧ c.length ≤ codes)
+theorem No.few {inp : List Nat} (h : No inp log codes) : Few inp log codes := fun L c used hp hu q => h L c used hp hu ⟨q.1, q.2.2⟩
+theorem Read.few {inp : List Nat} {c : List Int} {used L : Nat} (h : Read inp L c used) (h1 : c.length ≤ 1) : Few inp log codes := fun L c' used' hp hu q => by
+  obtain ⟨-, rfl, -⟩ := h.1 L c' used' hp hu; omega
 end Zstd.Input

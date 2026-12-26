@@ -1,18 +1,9 @@
-import zstdgo.lemmas
+import zstdgo.lemmasn
 import Bridge.TableFacts
 /-! zstd's `readNCount` and the assembly of `buildDtable` fit together: what the one checks is what the other's proof assumes. -/
 open Go2Lean Std.WP
 set_option experimental.vcgen true
 namespace zstdgo
-
-theorem Valid_of {a : Slice Int16} {n : UInt16} {l : UInt8} (h : valid a n l) : Zstd.Fse.Valid l.toNat ((a.data.toList.map Int16.toInt).take n.toNat) := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
-  rw [← List.map_take]
-  refine ⟨⟨h1, h2⟩, ?_, ?_⟩
-  · intro p hp
-    obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
-    exact h5 q hq
-  · rw [List.map_map]; exact h6
 
 /-- The checks of `readNCount`, and the lengths of Go's arrays, are all that the assembly asks for. -/
 theorem asmOk_of {d : fseDecoder} {x : symbolExt} (h : valid d.norm d.symbolLen d.actualTableLog) (hs : d.symbolLen.toNat ≤ 53) (hd : d.dt.data.size = 512)

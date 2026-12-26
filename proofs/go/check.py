@@ -15,7 +15,7 @@ import gaps
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='61e00232afcffdd2240deb06ed24b7e70eba29cc'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]+['Scratch.fseWeights'],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]+['Scratch.fseWeights'],'fsego':['load64'],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
 PACKAGES=list(TRUSTED)
 # The ones that stand for the assembly, which Bridge/Trusted.lean proves from the theorems about it.
 ASM=[f'{p}.{t}' for p in PACKAGES for t in TRUSTED[p] if t not in ('load32','load64','Decoder.decompress4X8bit','Scratch.fseWeights')]
@@ -24,9 +24,9 @@ AXIOMS={**{a+'.contract':STD for a in ASM},**{'zstdgo.'+n:STD for n in ('fillDta
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','load','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','load','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
  'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
- 'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','InputSpec','InputFacts','InputTest','WeightInput','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','lemmasn','main','join','lemmast','tables')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
+ 'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'huffgo.Scratch.fseWeights.contract':of('fsego','load64'),'fsego.Decompress.correct':of('fsego','load64'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','InputSpec','InputFacts','InputTest','Load','NumInt','Split','Step','StreamFacts','TurnsFacts','SpreadFacts','BackFacts','WeightTake','WeightRead','WeightInput','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','count','lemmasn','main','join','lemmast','tables')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable','weights')]+['fsego.'+m for m in ('fsego_gen','lemmas','lemmasn','ncount','table','lemmasb','reader','stream','lemmasd','decompress','lemmasw','main')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -183,6 +183,13 @@ MISTAKES={
  'the contract of executeSimple asks for 31 bytes behind the literals':('decgo/contracts.go','!useSafe ==> len(literals)+32 <=','!useSafe ==> len(literals)+31 <=','Bridge.Trusted',r'\+ 32 ≤'),
  'the contract of decodeSync asks for 31 bytes behind the literals':('decgo/contracts.go','(!useSafe ==> len(s.literals)+32 <=','(!useSafe ==> len(s.literals)+31 <=','Bridge.Trusted',r'\+ 32 ≤'),
  'the contract of encodeSeqs asks for one byte too few':('encgo/contracts.go','12*(seqIdx-stop)+16 <= len(buf)','12*(seqIdx-stop)+15 <= len(buf)','Bridge.Trusted',r'\+ 16 ≤'),
+ 'ReadTable takes compressed weights with a table log of 7':('huffgo/table.go','if in[0]&15+5 > 6 {','if in[0]&15+5 > 7 {','huffgo.readtable',r'^low6 |% 16 ≤ 1$'),
+ 'fse does not see that a state can need no bits':('fsego/fse.go','					s.zeroBits = true\n','					s.zeroBits = false\n','fsego.table',r'^small'),
+ 'fse gives the states of a symbol in the wrong order':('fsego/fse.go','symbolNext[symbol] = nextState + 1','symbolNext[symbol] = nextState','fsego.table',r'^built '),
+ 'fse starts the stream one bit too high':('fsego/reader.go','8 - uint8(highBits','7 - uint8(highBits','fsego.reader',r'^starts '),
+ 'fse fills 4 bytes where 3 are left':('fsego/reader.go','	if b.off > 4 {','	if b.off > 3 {','fsego.reader',r'.'),
+ 'fse forgets the last weight, which the other state has':('fsego/fse.go','			s.Out = append(s.Out, s2.final(s.decTable))\n			br.in = nil\n','			br.in = nil\n','fsego.decompress',r'^decoded '),
+ 'fse does not look whether the stream has the two first states':('fsego/fse.go','8*br.off < 2*uint(s.actualTableLog) {','8*br.off < uint(s.actualTableLog) {','fsego.decompress',r'^turning '),
 }
 SLOW={
  'readNCount lets the table for offsets have a log of 9':('zstdgo/fse.go','nbBits > tablelogAbsoluteMax || t == tableOffsets && nbBits > 8','nbBits > tablelogAbsoluteMax','zstdgo.main',r'^allowed '),
@@ -209,7 +216,7 @@ SOURCE={
 def planted(f,a,b):
     """What annotate.py says with a mistake in the shipped code, in a copy of it."""
     with tempfile.TemporaryDirectory() as T:
-        for d in ('zstd','huff0','internal/le'):
+        for d in ('zstd','huff0','fse','internal/le'):
             os.makedirs(f'{T}/{d}')
             for g in glob.glob(f'{PROOFS}/../{d}/*.go'): shutil.copy(g,f'{T}/{d}')
         for d in PACKAGES: os.makedirs(f'{T}/proofs/go/{d}')

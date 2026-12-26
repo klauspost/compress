@@ -100,7 +100,8 @@ theorem before.correct : before.spec := by
   vcgen [before]
   all_goals go_zeta
   all_goals z_ptr
-  all_goals (try zi)
+  all_goals (try simp only [len_int] at *)
+  all_goals first | exact front_of a! a! a! a! | zi
 go_spec before.correct
 theorem weights.correct : weights.spec := by
   intro w n

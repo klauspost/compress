@@ -6,6 +6,7 @@ import huffgo.dec
 import Bridge.Huff1
 import huffgo.dec4
 import huffgo.readtable
+import huffgo.weights
 import Bridge.Huff4
 import decgo.start
 import decgo.decode
@@ -40,6 +41,8 @@ end zstdgo
 #print axioms huffgo.loop4_amd64
 #print axioms huffgo.loop4_arm64
 #print axioms huffgo.ReadTable.correct
+#print axioms huffgo.Scratch.fseWeights.contract
+#print axioms fsego.Decompress.correct
 #print axioms decgo.sequenceDecs.initialize.correct
 #print axioms decgo.bitReader.init.correct
 #print axioms decgo.sequenceDecs.decode.correct

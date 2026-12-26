@@ -1,5 +1,5 @@
 import zstdgo.zstdgo_proofs
-import Bridge.Tac
+import Bridge.Split
 open Go2Lean Std.WP
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -198,7 +198,7 @@ theorem and3 (b : UInt32) : (b &&& 3).toNat = b.toNat % 4 := by rw [UInt32.toNat
 theorem shr2 (b : UInt32) : (b >>> 2).toNat = b.toNat / 4 := by rw [UInt32.toNat_shiftRight]; simp [Nat.shiftRight_eq_div_pow]
 
 theorem threes_succ {n0 n : UInt16} {c0 c : UInt64} {b0 b : UInt32} (h : threes n0 n c0 c b0 b) (hb : b &&& 3 = 3)
-    (hn : n0.toNat ≤ 1000) (hc : c0.toNat ≤ 1000000) : threes n0 (n + 3) c0 (c + 2) b0 (b >>> 2) ∧ (b >>> 2).toNat < b.toNat := by
+    (hn : n0.toNat ≤ 10000) (hc : c0.toNat ≤ 1000000) : threes n0 (n + 3) c0 (c + 2) b0 (b >>> 2) ∧ (b >>> 2).toNat < b.toNat := by
   have hf := threes_facts h
   obtain ⟨k, h1, h2, h3⟩ := h
   have hb' : b.toNat % 4 = 3 := by rw [← and3, hb]; rfl
@@ -227,14 +227,14 @@ theorem index_u8 (c : UInt16) : (conv (conv c : UInt8) : Int64).toInt = c.toNat 
   simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt8.ofInt, Int64.size]
   rw [Int.bmod_eq_of_le] <;> omega
 /-- How far the reader is from the last 4 bytes, in bits. -/
-theorem gap {b : byteReader} (h1 : 0 ≤ b.off.toInt) (h2 : 4 ≤ (b.b.data.size : Int) - b.off.toInt) (h3 : (b.b.data.size : Int) < 4611686018427387904) (h4 : (b.b.data.size : Int) - b.off.toInt ≤ 100) :
-    ((conv ((8 : Int64) * (b.b.len - 4 - b.off)) : UInt64).toNat : Int) = 8 * (b.b.data.size - 4 - b.off.toInt) ∧ (b.b.len - 4).toInt = b.b.data.size - 4 := by
+theorem gap {buf : Slice UInt8} {off : Int64} (h1 : 0 ≤ off.toInt) (h2 : 4 ≤ (buf.data.size : Int) - off.toInt) (h3 : (buf.data.size : Int) < 4611686018427387904) (h4 : (buf.data.size : Int) - off.toInt ≤ 100) :
+    ((conv ((8 : Int64) * (buf.len - 4 - off)) : UInt64).toNat : Int) = 8 * (buf.data.size - 4 - off.toInt) ∧ (buf.len - 4).toInt = buf.data.size - 4 := by
   have e8 : (8 : Int64).toInt = 8 := rfl
   have e4 : (4 : Int64).toInt = 4 := rfl
-  have a : (b.b.len - 4).toInt = b.b.data.size - 4 := by rw [Int64.toInt_sub, Slice.toInt_len, e4, Int.bmod_eq_of_le] <;> simp only [Slice.size] <;> omega
+  have a : (buf.len - 4).toInt = buf.data.size - 4 := by rw [Int64.toInt_sub, Slice.toInt_len, e4, Int.bmod_eq_of_le] <;> simp only [Slice.size] <;> omega
   refine ⟨?_, a⟩
-  have c : ((8 : Int64) * (b.b.len - 4 - b.off)).toInt = 8 * (b.b.data.size - 4 - b.off.toInt) := by
-    have d : (b.b.len - 4 - b.off).toInt = b.b.data.size - 4 - b.off.toInt := by rw [Int64.toInt_sub, a, Int.bmod_eq_of_le] <;> omega
+  have c : ((8 : Int64) * (buf.len - 4 - off)).toInt = 8 * (buf.data.size - 4 - off.toInt) := by
+    have d : (buf.len - 4 - off).toInt = buf.data.size - 4 - off.toInt := by rw [Int64.toInt_sub, a, Int.bmod_eq_of_le] <;> omega
     rw [Int64.toInt_mul, d, e8, Int.bmod_eq_of_le] <;> omega
   simp only [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt64.ofInt, c]
   simp
@@ -302,11 +302,11 @@ theorem use_init {x : UInt32} (h : (conv ((x &&& 15) + 5) : UInt64).toNat ≤ 9)
   have := width_start h5 h
   exact ⟨this.1, this.2.1, this.2.2, h5⟩
 /-- When the loop over 16 ones has ended, at most 7 pairs of ones follow. -/
-theorem use_few {b0 : UInt32} {n0 : UInt16} (h : ¬(b0 &&& 65535 = 65535 ∧ n0.toNat ≤ 255)) {n : UInt16} {c0 c : UInt64} {b : UInt32}
-    (ht : threes n0 n c0 c b0 b) (hn : n0.toNat ≤ 255) : c.toNat ≤ c0.toNat + 14 := by
+theorem use_few {b0 : UInt32} {n0 : UInt16} (h : ¬ b0 &&& 65535 = 65535) {n : UInt16} {c0 c : UInt64} {b : UInt32}
+    (ht : threes n0 n c0 c b0 b) : c.toNat ≤ c0.toNat + 14 := by
   obtain ⟨k, h1, h2, h3⟩ := ht
   suffices k ≤ 7 by omega
-  refine Nat.le_of_not_lt fun hk => h ⟨?_, hn⟩
+  refine Nat.le_of_not_lt fun hk => h ?_
   have e : 4 ^ k = 65536 * 4 ^ (k - 8) := by rw [show (65536 : Nat) = 4 ^ 8 from rfl, ← Nat.pow_add]; congr 1; omega
   have hp : 0 < 4 ^ (k - 8) := Nat.pow_pos (by omega)
   have : b0.toNat % 65536 = 65535 := by
@@ -330,18 +330,18 @@ theorem conv_u8 (c : UInt16) : (conv c : UInt8).toNat = c.toNat % 256 := by
 
 /-! The run of pairs of ones in the shipped code, without names for the values before the loop. -/
 theorem run_refl {c n : UInt16} {bc : UInt64} {b : UInt32} {buf : Slice UInt8} {off : Int64} (hb : ¬ (b &&& 65535 = 65535)) (hc : c.toNat ≤ n.toNat)
-    (hn : n.toNat ≤ 255) (hl : bc.toNat ≤ 7 ∨ (buf.data.size : Int) - off.toInt ≤ 5) (ht : bc.toNat ≤ 7 + 48 * c.toNat + 16 * n.toNat) :
+    (hn : n.toNat ≤ 2000) (hl : bc.toNat ≤ 7 ∨ (buf.data.size : Int) - off.toInt ≤ 5) (ht : bc.toNat ≤ 7 + 48 * c.toNat + 16 * n.toNat) :
     run c n bc b buf off := ⟨n, bc, b, threes_refl _ _ _, hb, hc, hn, hl, ht⟩
 theorem run_succ {c n : UInt16} {bc : UInt64} {b : UInt32} {buf : Slice UInt8} {off : Int64} (hb : b &&& 3 = 3) (h : run c n bc b buf off)
-    (hc : c.toNat ≤ 1000) : run c (n + 3) (bc + 2) (b >>> 2) buf off ∧ (b >>> 2).toNat < b.toNat := by
+    (hc : c.toNat ≤ 100000) : run c (n + 3) (bc + 2) (b >>> 2) buf off ∧ (b >>> 2).toNat < b.toNat := by
   obtain ⟨n0, bc0, b0, h1, h2, h3, h4, h5, h6⟩ := h
   have := threes_succ h1 hb (by omega) (by omega)
   exact ⟨⟨n0, bc0, b0, this.1, h2, h3, h4, h5, h6⟩, this.2⟩
 theorem use_run {c n : UInt16} {bc : UInt64} {b : UInt32} {buf : Slice UInt8} {off : Int64} (h : run c n bc b buf off) :
-    c.toNat ≤ n.toNat ∧ n.toNat ≤ 303 ∧ (bc.toNat ≤ 21 ∨ (buf.data.size : Int) - off.toInt ≤ 5) ∧ bc.toNat ≤ 7 + 64 * n.toNat := by
+    c.toNat ≤ n.toNat ∧ n.toNat ≤ 2048 ∧ (bc.toNat ≤ 21 ∨ (buf.data.size : Int) - off.toInt ≤ 5) ∧ bc.toNat ≤ 7 + 64 * n.toNat := by
   obtain ⟨n0, bc0, b0, h1, h2, h3, h4, h5, h6⟩ := h
   have a := threes_facts h1
-  have b := use_few (n0 := n0) (by intro h; exact h2 h.1) h1 (by omega)
+  have b := use_few h2 h1
   omega
 /-- After a loop whose body can return: it did not. -/
 theorem ret_none {α : Type} {o : Option α} (h : ¬ o.isSome = true) : o = none := by cases o <;> simp_all
@@ -414,7 +414,7 @@ elab "z_use " id:ident : tactic => do
           unless ← m.isAssigned do
             if ← isProp (← m.getType) then
               try withReducibleAndInstances m.assumption catch _ =>
-                let r ← evalTacticAt (← `(tactic| omega)) m
+                let r ← evalTacticAt (← `(tactic| first | z_omega | omega)) m
                 unless r.isEmpty do throwError "no"
         let pf ← instantiateMVars (mkAppN c ms)
         let new := (← instantiateMVars (← inferType pf)).headBeta
@@ -452,15 +452,6 @@ open Lean Elab Tactic Meta in
 elab "z_init" : tactic => do
   let ty ← instantiateMVars (← getMainTarget)
   if (ty.find? fun e => e.rawNatLit? == some 15).isSome then evalTactic (← `(tactic| (z_use use_init; (try dsimp only at *); z_ands)))
-
-open Lean Elab Tactic Meta in
-/-- Leave out each `a ∨ b` and `a → b` of the context, on which `omega` would split. -/
-elab "z_noors" : tactic => liftMetaTactic fun g => g.withContext do
-  let mut g := g
-  for d in (← getLCtx).decls.toList.filterMap id do
-    let ty ← instantiateMVars d.type
-    if !d.isImplementationDetail && (ty.isAppOfArity ``Or 2 || ty.isArrow || ty.isAppOf ``ite) then g ← g.tryClear d.fvarId
-  return [g]
 
 open Lean Elab Tactic Meta in
 /-- Keep each `a ∨ b`, and leave out the rest on which `omega` would split: `a → b`, `¬ a`, and subtraction of natural numbers. -/

@@ -272,12 +272,29 @@ func (d *Decoder) decompress4x_main_loop_asm(br []bitReaderShifted, dst []byte, 
 	return 0
 }
 
-// fseWeights stands for the call of fse.Decompress, which puts the weights into s.huffWeight, or returns more of them than it holds. Nothing is said of the weights.
+// fseWeights stands for the call of fse.Decompress, which puts the weights into s.huffWeight, or returns more of them than it holds. huffgo/weights.lean proves the contract.
 //
 //lean:trusted
-//lean:requires s != nil && len(s.huffWeight) == 256
+//lean:requires s != nil && len(s.huffWeight) == 256 && len(in) <= 127 && low6(in)
 //lean:ensures s != nil && len(s.huffWeight) == 256 && result0 >= 0
+//lean:ensures result1 == nil && result0 <= 255 ==> weighs(in, s.huffWeight, result0)
+//lean:ensures result1 != nil || result0 > 255 ==> weightless(in)
 func (s *Scratch) fseWeights(in []byte) (int, error) { s.huffWeight[0] = 0; return 0, nil }
+
+// low6 says that the 4 bits that in begins with, which are the log minus 5, are at most 1.
+//
+//lean:def Zstd.Huff.stream (in_.data.toList.map (·.toNat)) % 16 ≤ 1
+func low6(in_ []byte) bool { return true }
+
+// weighs says that in is a table and a stream for the first n weights of w, and for no others: RFC 8878, 4.2.1.2.
+//
+//lean:def Zstd.Input.Sole in_.data.size (in_.data.toList.map (·.toNat)) ((w.data.toList.map (·.toNat)).take n.toInt.toNat)
+func weighs(in_ []byte, w [256]byte, n int) bool { return true }
+
+// weightless says that it is not, for any weights.
+//
+//lean:def ∀ ws used, ¬ Zstd.Input.Weights in_.data.size (in_.data.toList.map (·.toNat)) ws used
+func weightless(in_ []byte) bool { return true }
 
 // tallied says that hist and seen have the weights w but the last ones, r.
 //
@@ -344,7 +361,7 @@ func halves(w [256]byte, src []byte, n uint8) bool { return true }
 //lean:def Zstd.Huff.Taken (src.data.toList.map (·.toNat)) ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (remain.data.toList.map (·.toNat))
 func taken(src []byte, s Scratch, remain []byte) bool { return true }
 
-// unfit says that src doesn't begin with the weights of a table, of 4 bits each.
+// unfit says that src doesn't begin with the weights of a table.
 //
 //lean:def Zstd.Huff.Bad (src.data.toList.map (·.toNat))
 func unfit(src []byte) bool { return true }
@@ -363,8 +380,13 @@ func behind(b []byte, n int, r []byte) bool { return true }
 // before is b[:n].
 //
 //lean:requires 0 <= n && n <= len(b)
-//lean:ensures len(result) == n
+//lean:ensures len(result) == n && front(b, n, result)
 func before(b []byte, n int) []byte { return slices.Clone(b[:n]) }
+
+// front says that r is b[:n].
+//
+//lean:def r.data.toList = b.data.toList.take n.toInt.toNat
+func front(b []byte, n int, r []byte) bool { return true }
 
 // weights is w[:n].
 //

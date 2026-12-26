@@ -14,7 +14,7 @@ BUILT=(None,'//go:build (amd64 || arm64) && !noasm && gc')
 class Package:
     """The code of a package in `dir`, for the package `name` here.
     cuts: (a piece of the code, what stands in its place, why)
-    loops: (a line of the code, the comments before it)
+    loops: (a line of the code, the comments before it), and a third part if several loops begin like that
     contracts: how a function begins, and the comments before it"""
     def __init__(p,name,dir,files,cuts,loops,contracts):
         p.name,p.dir,p.cuts,p.loops,p.contracts=name,dir,cuts,loops,contracts; p.used=set()
@@ -38,15 +38,15 @@ class Package:
         return p.cut(p.find(r'^(?://.*\n)*'+re.escape(x)+r'(?:.*\{\n(?:.*\n)*?\}|.*)$',x).group(0)+'\n')
     def fn(p,x):
         t=p.decl(x)
-        for a,c in p.loops:
-            if t.count('\n'+a+'\n')==1: t=t.replace('\n'+a+'\n','\n'+lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
+        for a,c,*each in p.loops:
+            if t.count('\n'+a+'\n')==1 or each and a in t: t=t.replace('\n'+a+'\n','\n'+lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
         if x in p.contracts:
             i=t.index(x); t=t[:i]+('//\n' if i else '')+lean(p.contracts[x])+t[i:]
         return t
     def piece(p,a,b):
         """The lines from a, with the comments of the loops, to the line before b."""
         t=p.cut(p.find('^'+re.escape(a)+r'(?:.*\n)*?(?='+re.escape(b)+')',a).group(0))
-        for a,c in p.loops:
+        for a,c,*_ in p.loops:
             if t.count(a+'\n')==1: t=t.replace(a+'\n',lean(c,re.match(r'\t*',a).group(0))+a+'\n'); p.used.add(a)
         return t
     def write(p,file,*parts):
@@ -339,7 +339,7 @@ READ='func ReadTable('
 S1='go2lean has one way to say which struct a result is: ReadTable writes to s, and does not return it too'
 S2='go2lean has no two names for the same memory: after, before and weights give copies of parts of a slice'
 S3='what ReadTable needs only for encoding, or to set up a Scratch, is left out'
-S4='the call of fse.Decompress is fseWeights, which is trusted and promises nothing of the weights'
+S4='the call of fse.Decompress is fseWeights, whose contract huffgo/weights.lean proves from the one of fse.Decompress'
 S5='the loops over the weights are a function of their own, histogram'
 S6='the loops that write an entry are a function of their own, fill'
 HCUTS+=[
@@ -684,15 +684,17 @@ ECUTS+=[
 ('			for range v {\n','			for r := range v {\n				_ = r\n','the invariant needs a name for the number of the round, which Go then has to use'),
 ]
 KEEP='s != nil && same(*old(s), *s) && sized(*s)'
-ELOOPS+=[
+# The loops of buildCTable, zstd's and fse's.
+def table(KEEP,gone): return [
 ('		for ui, v := range head(s.norm, s.symbolLen-1) {',f'invariant {KEEP} && sums(*s, cumul, ui) && lows(*s, ui, highThreshold)'),
 ('		for ui, v := range head(s.norm, s.symbolLen) {',f'invariant {KEEP} && going(*s, ui, 0, highThreshold, position) && free(*s, ui, 0, position)'),
 ('			for r := range v {',f'invariant {KEEP} && going(*s, ui, r, highThreshold, position) && free(*s, ui, r, position)'),
-('				for position > highThreshold {','''invariant gone(*s, ui, r, highThreshold, position)
+('				for position > highThreshold {','''invariant '''+gone+'''(*s, ui, r, highThreshold, position)
 decreases rest(*s, position)'''),
 ('		for u, v := range s.ct.tableSymbol {',f'invariant {KEEP} && spread(*s) && placed(*s, cumul, u)'),
 ('		for i, v := range head(s.norm, s.symbolLen) {',f'invariant {KEEP} && filed(*s) && entries(*s, i, total)'),
 ]
+ELOOPS+=table(KEEP,'gone')
 ECONTRACTS={
 'func tableStep(':'''requires tableSize <= 512
 ensures steps(tableSize, result)''',
@@ -721,3 +723,116 @@ f'''func encodeSeqs(seqs []seq, seq int, wrOut []byte, w bitState, {TT}, ofState
 ''')
 E.write('ctable.go','import (\n\t"errors"\n\t"fmt"\n\t"math/bits"\n)\n',*(E.decl(f'type {t} struct') for t in ('fseEncoder','cTable')),*map(E.fn,ECONTRACTS))
 E.done()
+
+# fse's Decompress, which decodes the weights of a Huffman table for huff0.
+ALIAS='go2lean has no two names for the same memory'
+FCUTS=[
+('func (s *Scratch) readNCount() error {\n','func (s *Scratch) readNCount(b *byteReader) error {\n',ALIAS+': the reader is a parameter, not a field of the Scratch'),
+('		b         = &s.br\n','',ALIAS+': the reader is a parameter, not a field of the Scratch'),
+('	s.allocDtable()\n	symbolNext := s.ct.stateTable[:256]\n','	s.decTable = make([]decSymbol, 1<<s.actualTableLog)\n	symbolNext := make([]uint16, 256)\n','the table and the scratch memory are new, where fse can use old memory: what it holds makes no difference to the proof'),
+('		for i, v := range s.norm[:s.symbolLen] {\n','		norm := head(s.norm, s.symbolLen)\n		for i, v := range norm {\n','go2lean has no range over a part of an array: the loop goes over a copy'),
+('		for ss, v := range s.norm[:s.symbolLen] {\n','		norm := head(s.norm, s.symbolLen)\n		for ss, v := range norm {\n','go2lean has no range over a part of an array: the loop goes over a copy'),
+('		for u, v := range s.decTable {\n			symbol := v.symbol\n','		for u := range s.decTable {\n			symbol := s.decTable[u].symbol\n','go2lean has no range over what the loop writes to: it reads the entry by its index'),
+('	br := &s.bits\n	if err := br.init(s.br.unread()); err != nil {\n','	br := new(bitReader)\n	if err := br.init(in); err != nil {\n',ALIAS+': the bit reader is a variable, not a field, and the stream is a parameter'),
+('func (s *Scratch) decompress() error {\n','func (s *Scratch) decompress(in []byte) error {\n',ALIAS+': the bit reader is a variable, not a field, and the stream is a parameter'),
+('	var tmp = s.ct.tableSymbol[:256]\n','	tmp := make([]byte, 256)\n','the table and the scratch memory are new, where fse can use old memory: what it holds makes no difference to the proof'),
+('	br    *bitReader\n	dt    []decSymbol\n','',ALIAS+': the two decoders get the reader and the table as parameters'),
+('	d.dt = dt\n	d.br = in\n','',ALIAS+': the two decoders get the reader and the table as parameters'),
+('	b.in = in\n','	b.in = slices.Clone(in)\n',MEM),
+('	b.value = binary.LittleEndian.Uint64(b.in[b.off-8:])\n','	b.value = load64(b.in, b.off-8)\n','the load is load64, which is trusted, as in the other readers'),
+]
+END='an invariant of go2lean holds at a break too, so the loop returns what stands behind it'
+FCUTS+=[(f'			s.Out = append(s.Out, {a}.final(), {b}.final())\n			break\n',f'			s.Out = append(s.Out, {a}.final(s.decTable), {b}.final(s.decTable))\n			return br.close()\n',END) for a,b in (('s1','s2'),('s2','s1'))]+[('	}\n	return br.close()\n}\n','	}\n}\n',END)]
+FCUTS+=[
+('	s, err := s.prepare(b)\n	if err != nil {\n		return nil, err\n	}\n	defer s.cleanup()\n','	br := &byteReader{b: slices.Clone(b)}\n','prepare is one line: the reader gets b. What else it does is for the size of the output and for encoding, and it can only complain of a TableLog, which huff0 does not set'),
+('	err = s.readNCount()\n','	err := s.readNCount(br)\n',ALIAS+': the reader is a parameter, not a field of the Scratch'),
+('	err = s.decompress()\n','	err = s.decompress(unread(*br))\n',ALIAS+': the bit reader is a variable, not a field, and the stream is a parameter'),
+]
+PASS=ALIAS+': the two decoders get the reader and the table as parameters'
+for d in ('s1','s2'):
+    FCUTS+=[(f'{d}.init(br, s.decTable, ',f'{d}.init(br, ',PASS)]
+    FCUTS+=[(f'		s.Out = append(s.Out, {d}.next())\n',f'		sym := {d}.next(br, s.decTable)\n		s.Out = append(s.Out, sym)\n','a call that changes the reader is a statement of its own: go2lean does not say which part of a statement is first')] if d=='s1' else [(f'		s.Out = append(s.Out, {d}.next())\n',f'		sym = {d}.next(br, s.decTable)\n		s.Out = append(s.Out, sym)\n','a call that changes the reader is a statement of its own: go2lean does not say which part of a statement is first')]
+    FCUTS+=[(f'{d}.{m}()',f'{d}.{m}({a})',PASS) for m,a in dict(next='br, s.decTable',nextFast='br, s.decTable',finished='br, s.decTable',final='s.decTable').items()]
+FCUTS+=[
+('func (d *decoder) init(in *bitReader, dt []decSymbol, tableLog uint8) {\n','func (d *decoder) init(br *bitReader, tableLog uint8) {\n',PASS),
+('	d.state = in.getBits(tableLog)\n','	d.state = br.getBits(tableLog)\n','go2lean cannot name the result of a parameter with the name in, which is a word of Lean'),
+('func (d *decoder) next() uint8 {\n	n := &d.dt[d.state]\n	lowBits := d.br.getBits','func (d *decoder) next(br *bitReader, dt []decSymbol) uint8 {\n	n := dt[d.state]\n	lowBits := br.getBits',PASS),
+('func (d *decoder) nextFast() uint8 {\n	n := d.dt[d.state]\n	lowBits := d.br.getBitsFast','func (d *decoder) nextFast(br *bitReader, dt []decSymbol) uint8 {\n	n := dt[d.state]\n	lowBits := br.getBitsFast',PASS),
+('func (d *decoder) finished() bool {\n	return d.br.finished() && d.dt[','func (d *decoder) finished(br *bitReader, dt []decSymbol) bool {\n	return br.finished() && dt[',PASS),
+('func (d *decoder) final() uint8 {\n	return d.dt[','func (d *decoder) final(dt []decSymbol) uint8 {\n	return dt[',PASS),
+]
+MAIN='invariant s != nil && br != nil && unchanged(*old(s), *s) && len(tmp) == 256 && turning(*old(s), in, tmp, off, s1, s2, *br)\ndecreases 256 - int(off)'
+FR4='b != nil && 0 <= b.off && len(b.b)-b.off >= 4 && len(b.b) <= 127'
+def held(n,prev='previous0'): return f'eq(old(b).b, b.b) && held(old(b).b, old(b.off), *s, charnum, {n}, gotTotal, remaining, {prev}, b.off, bitCount)'
+FLOOPS=[
+('	for remaining > 1 {',f'''invariant s != nil && {FR4}
+invariant 5 <= s.actualTableLog && s.actualTableLog <= 6 && len(s.norm) == 256 && apart(*old(s), *s)
+invariant width(threshold, nbBits) && threshold <= remaining && remaining < 2*threshold
+invariant 0 <= gotTotal && gotTotal+remaining <= 65
+invariant int(charnum)+int(remaining) <= 320 || previous0 && int(charnum)+int(remaining) <= 321
+invariant (bitCount <= 7 || len(b.b)-b.off == 4) && bitCount <= 7+64*uint(charnum)
+invariant {held('charnum')}
+invariant window(b.b, b.off, bitCount, bitStream)
+decreases 1000 - int(charnum)'''),
+('			for (bitStream & 0xFFFF) == 0xFFFF {',f'''invariant {FR4}
+invariant charnum <= n0 && spins(charnum, n0, b.b, b.off, bitStream) && (bitCount <= 7 || len(b.b)-b.off <= 5)
+invariant bitCount <= 7+48*uint(charnum)+16*uint(n0)
+invariant {held('n0')}
+invariant window(b.b, b.off, bitCount, bitStream)
+decreases (len(b.b)-b.off)*4294967296 + int(bitStream)'''),
+('			for (bitStream & 3) == 3 {',f'''invariant run(charnum, n0, bitCount, bitStream, b.b, b.off)
+invariant {held('n0')}
+invariant window(b.b, b.off, bitCount, bitStream)
+decreases bitStream'''),
+('			for charnum < n0 {',f'''invariant s != nil && 5 <= s.actualTableLog && s.actualTableLog <= 6 && charnum <= n0 && len(s.norm) == 256 && apart(*old(s), *s)
+invariant {held('n0','false')}
+decreases int(n0) - int(charnum)'''),
+('		for remaining < threshold {','''invariant width(threshold, nbBits) && remaining < 2*threshold
+decreases threshold'''),
+('		for i, v := range norm {','invariant s != nil && kept(*old(s), *s) && len(symbolNext) == 256 && lows(*s, i, highThreshold) && counts(*s, symbolNext, i) && small(*s, i)'),
+('		for ss, v := range norm {','invariant s != nil && kept(*old(s), *s) && going(*s, ss, 0, highThreshold, position) && smalls(*s)'),
+('			for i := 0; i < int(v); i++ {','invariant 0 <= i && (i == 0 || i <= int(v)) && s != nil && kept(*old(s), *s) && going(*s, ss, i, highThreshold, position) && smalls(*s)\ndecreases int(v) - i'),
+('				for position > highThreshold {','invariant gone(*s, ss, i, highThreshold, position)\ndecreases rest(*s, position)'),
+('		for u := range s.decTable {','invariant s != nil && kept(*old(s), *s) && built(*s, symbolNext, u) && smalls(*s)'),
+('	for b.off > 0 {','invariant b != nil && filling(*old(b), *b)\ndecreases b.off'),
+('		for br.off >= 8 {\n			br.fillFast()\n			tmp[off+0] = s1.nextFast(br, s.decTable)',MAIN),
+('		for br.off >= 8 {\n			br.fillFast()\n			tmp[off+0] = s1.next(br, s.decTable)',MAIN),
+('	for {','invariant s != nil && br != nil && same(*old(s), *s) && len(s.Out) < 255 && turned(*old(s), in, s.Out, s1, s2, *br)\ndecreases 1000 - len(s.Out)'),
+]
+FR='func (b *bitReader) '; FD='func (d *decoder) '
+FCONTRACTS={'func (s *Scratch) readNCount(':'''requires s != nil && len(s.norm) == 256
+requires b != nil && b.off == 0 && len(b.b) <= 127 && low6(b.b, b.off)
+ensures s != nil && b != nil && eq(old(b).b, b.b)
+ensures result == nil ==> valid(*s) && s.actualTableLog <= 6 && 2 <= s.symbolLen && apart(*old(s), *s)
+ensures result == nil ==> 0 <= b.off && b.off <= len(b.b) && read(old(b).b, old(b.off), *s, b.off)
+ensures result != nil && 4 <= len(old(b).b) ==> few(old(b).b, old(b.off))''','func (b *byteReader) advance(':'''requires b != nil && 0 <= b.off && b.off <= len(b.b) && n <= 1<<20 && len(b.b) <= 127
+ensures b != nil && moved(old(b.off), b.off, n) && eq(old(b).b, b.b)''','func (b byteReader) Uint32() ':'''requires 0 <= b.off && b.off <= len(b.b) && len(b.b)-b.off >= 4
+ensures word(b.b, b.off, result)''','func (b byteReader) remain() ':'''requires 0 <= b.off && b.off <= len(b.b)
+ensures result == len(b.b)-b.off''','func (s *Scratch) buildDtable(':'''requires s != nil && valid(*s)
+ensures s != nil && kept(*old(s), *s)
+ensures result == nil ==> table(*s)
+ensures result != nil ==> sole(*s)''','func highBits(':'requires val != 0 && val < 1<<16\nensures log2(val, n)','func tableStep(':'requires tableSize <= 512\nensures steps(tableSize, result)',FR+'init(':'''requires b != nil && len(in) < 1<<40
+ensures b != nil && (result == nil ==> starts(*b, in)) && (result != nil ==> empty(in))''',FR+'getBits(':'''requires b != nil && n <= 16 && reads(*b) && can(*b, n)
+ensures b != nil && got(*old(b), *b, n, result)''',FR+'getBitsFast(':'''requires b != nil && 1 <= n && n <= 16 && b.bitsRead < 64 && reads(*b) && can(*b, n)
+ensures b != nil && got(*old(b), *b, n, result)''',FR+'fillFast(':'''requires b != nil && reads(*b) && 4 <= b.off
+ensures b != nil && filled(*old(b), *b)''',FR+'fill(':'''requires b != nil && reads(*b)
+ensures b != nil && filled(*old(b), *b)''',FR+'fillFastStart(':'''requires b != nil && 8 <= b.off && within(*b)
+ensures b != nil && first64(*old(b), *b)''',FR+'finished(':'''requires b != nil
+ensures result == (b.bitsRead >= 64 && b.off == 0)''',FR+'close(':'''requires b != nil
+ensures b != nil && (result == nil) == (old(b).bitsRead <= 64)''',FD+'init(':'''requires d != nil && br != nil && tableLog <= 16 && reads(*br) && can(*br, tableLog)
+ensures d != nil && br != nil && got(*old(br), *br, tableLog, d.state)''',FD+'next(':'''requires d != nil && br != nil && int(d.state) < len(dt) && dt[d.state].nbBits <= 16 && reads(*br) && can(*br, dt[d.state].nbBits)
+ensures d != nil && br != nil && stepped(*old(d), *d, *old(br), *br, dt, result)''',FD+'nextFast(':'''requires d != nil && br != nil && int(d.state) < len(dt) && 1 <= dt[d.state].nbBits && dt[d.state].nbBits <= 16 && br.bitsRead < 64 && reads(*br) && can(*br, dt[d.state].nbBits)
+ensures d != nil && br != nil && stepped(*old(d), *d, *old(br), *br, dt, result)''',FD+'finished(':'''requires d != nil && br != nil && int(d.state) < len(dt)
+ensures result == (br.bitsRead >= 64 && br.off == 0 && dt[d.state].nbBits > 0)''',FD+'final(':'''requires d != nil && int(d.state) < len(dt)
+ensures result == dt[d.state].symbol''','func Decompress(':'''requires s != nil && len(s.norm) == 256 && s.DecompressLimit == 255 && len(b) <= 127 && low6(b, 0)
+ensures result1 == nil && len(result0) <= 255 ==> weighs(b, result0)
+ensures result1 != nil || 255 < len(result0) ==> weightless(b)''','func (s *Scratch) decompress(':'''requires s != nil && valid(*s) && table(*s) && s.actualTableLog <= 6 && len(s.Out) == 0 && s.DecompressLimit == 255 && len(in) < 1<<40
+ensures s != nil && (result == nil ==> decoded(*old(s), in, s.Out)) && (result != nil ==> nothing(*old(s), in))'''}
+F=Package('fsego','fse',['decompress.go','bitreader.go','bytereader.go','fse.go'],FCUTS,FLOOPS,FCONTRACTS)
+os.makedirs(os.path.join(HERE,'fsego'),exist_ok=True)
+F.write('fse.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(F.const,['tablelogAbsoluteMax','minTablelog','maxSymbolValue']))+'\n)\n',
+ '// Scratch has the fields of fse\'s that Decompress uses.\ntype Scratch struct {\n'+F.fields('Scratch',['norm','decTable','Out','DecompressLimit','symbolLen','actualTableLog','zeroBits'])+'\n}\n',
+ F.decl('type decSymbol struct'),F.decl('type decoder struct'),*map(F.fn,['func tableStep(','func (s *Scratch) readNCount(','func (s *Scratch) buildDtable(','func (d *decoder) init(','func (d *decoder) next(','func (d *decoder) nextFast(','func (d *decoder) finished(','func (d *decoder) final(','func (s *Scratch) decompress(','func Decompress(']))
+F.write('reader.go','import (\n\t"errors"\n\t"io"\n\t"math/bits"\n\t"slices"\n)\n',F.decl('type byteReader struct'),*map(F.fn,['func (b *byteReader) advance(','func (b byteReader) Uint32() ','func (b byteReader) remain() ']),
+ F.decl('type bitReader struct'),*map(F.fn,['func highBits(','func (b *bitReader) init(','func (b *bitReader) getBits(','func (b *bitReader) getBitsFast(','func (b *bitReader) fillFast(','func (b *bitReader) fill(','func (b *bitReader) fillFastStart(','func (b *bitReader) finished(','func (b *bitReader) close(']))
+F.done()

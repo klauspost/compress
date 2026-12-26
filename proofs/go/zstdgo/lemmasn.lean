@@ -5,6 +5,16 @@ open Zstd Zstd.Input
 set_option linter.unusedVariables false
 namespace zstdgo
 abbrev probs (s : fseDecoder) (n k : Nat) : List Int := (s.norm.data.toList.map (·.toInt)).take n ++ List.replicate k 0
+/-- A reader that has only these numbers: fse's readNCount fills in the same ones. -/
+@[reducible] def numbers (norm : Slice Int16) (n : UInt16) (log : UInt8) : fseDecoder := { norm := norm, symbolLen := n, actualTableLog := log }
+theorem Valid_of {a : Slice Int16} {n : UInt16} {l : UInt8} (h : valid a n l) : Zstd.Fse.Valid l.toNat ((a.data.toList.map Int16.toInt).take n.toNat) := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  rw [← List.map_take]
+  refine ⟨⟨h1, h2⟩, ?_, ?_⟩
+  · intro p hp
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hp
+    exact h5 q hq
+  · rw [List.map_map]; exact h6
 theorem and65535 (b : UInt32) : (b &&& 65535).toNat = b.toNat % 65536 := by rw [UInt32.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 16
 theorem and15 (b : UInt32) : (b &&& 15).toNat = b.toNat % 16 := by rw [UInt32.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 4
 theorem and31 (c : UInt64) : (c &&& 31).toNat = c.toNat % 32 := by rw [UInt64.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 5
@@ -84,7 +94,7 @@ theorem follows_start' {s : fseDecoder} (h : word buf off0 w) (h9 : (conv ((w &&
   rw [← a'']
   rcases this with h | h | h | h | h <;> subst h <;> decide
 theorem follows_ones (h : follows buf off0 s n n0 tot r prev off bc) (hw : window buf2 off bc b) (hs : same buf buf2) (hb : b &&& 65535 = 65535) (hprev : prev = true) (h0 : 0 ≤ off.toInt) (h0' : 0 ≤ off'.toInt)
-    (hm : bc.toNat ≤ 7 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn3 : n0.toNat ≤ 1000)
+    (hm : bc.toNat ≤ 7 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn3 : n0.toNat ≤ 10000)
     (hp : 8 * off'.toInt + bc'.toNat = 8 * off.toInt + bc.toNat + 16) : follows buf off0 s n (n0 + 24) tot r prev off' bc' := by
   subst hprev; cases hs
   have hn' : (n0 + 24).toNat = n0.toNat + 24 := by rw [UInt16.toNat_add]; simp; omega
@@ -95,7 +105,7 @@ theorem follows_ones (h : follows buf off0 s n n0 tot r prev off bc) (hw : windo
   rw [List.append_assoc, List.replicate_append_replicate] at this
   rwa [show (n0 + 24).toNat - n.toNat = n0.toNat - n.toNat + 3 * 8 by omega, show 8 * off'.toInt.toNat + bc'.toNat = 8 * off.toInt.toNat + bc.toNat + 2 * 8 by omega]
 theorem follows_three (h : follows buf off0 s n n0 tot r prev off bc) (hw : window buf2 off bc b) (hs : same buf buf2) (hb : b &&& 3 = 3) (hprev : prev = true) (h0 : 0 ≤ off.toInt)
-    (hm : bc.toNat ≤ 21 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn' : n0.toNat ≤ 1000) (hb' : bc.toNat ≤ 1000000) : follows buf off0 s n (n0 + 3) tot r prev off (bc + 2) := by
+    (hm : bc.toNat ≤ 21 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn' : n0.toNat ≤ 10000) (hb' : bc.toNat ≤ 1000000) : follows buf off0 s n (n0 + 3) tot r prev off (bc + 2) := by
   subst hprev; cases hs
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
   have e1 : (n0 + 3).toNat = n0.toNat + 3 := by rw [UInt16.toNat_add]; simp; omega
@@ -106,7 +116,7 @@ theorem follows_three (h : follows buf off0 s n n0 tot r prev off bc) (hw : wind
   rw [List.append_assoc, List.replicate_append_replicate] at this
   rwa [show (n0 + 3).toNat - n.toNat = n0.toNat - n.toNat + 3 by omega, e2]
 theorem follows_last (h : follows buf off0 s n n0 tot r prev off bc) (hw : window buf2 off bc b) (hs : same buf buf2) (hb : ¬ b &&& 3 = 3) (hprev : prev = true) (h0 : 0 ≤ off.toInt) (h0' : 0 ≤ off'.toInt)
-    (hm : bc.toNat ≤ 21 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn3 : n0.toNat ≤ 1000)
+    (hm : bc.toNat ≤ 21 ∨ (buf2.data.size : Int) - off.toInt ≤ 5) (hn : n.toNat ≤ n0.toNat) (hn3 : n0.toNat ≤ 10000)
     (hp : 8 * off'.toInt + bc'.toNat = 8 * off.toInt + bc.toNat + 2) : follows buf off0 s n (n0 + conv (b &&& 3)) tot r false off' bc' := by
   subst hprev; cases hs
   have hn' : (n0 + conv (b &&& 3)).toNat = n0.toNat + b.toNat % 4 := by rw [UInt16.toNat_add, conv_uint32_uint16, and3]; omega

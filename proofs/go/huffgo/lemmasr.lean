@@ -195,8 +195,8 @@ theorem last_log {T l : UInt32} (T0 : ¬ T = 0) (hl : log2 T l) (h : ¬ 11 < l +
 /-- What the first part of `ReadTable` has read from `w`: `u` is `w` without its first byte, the weights are in `v`, and `x` is what is left. Its first byte is `c`. -/
 structure From (c : UInt8) (w u x : Slice UInt8) (v : Scratch) : Prop where
   head : nb w = c.toNat :: nb u
-  direct : 128 ≤ c.toNat → (c.toNat - 127 + 1) / 2 ≤ u.data.size ∧ wsOf v = (Zstd.Huff.halves (nb u)).take (c.toNat - 127) ∧ nb x = (nb u).drop ((c.toNat - 127 + 1) / 2)
-  packed : c.toNat < 128 → nb x = (nb u).drop c.toNat
+  read : ∃ used, Zstd.Input.Weights c.toNat (nb u) (wsOf v) used ∧ nb x = (nb u).drop used
+  sole : ∀ ws used, Zstd.Input.Weights c.toNat (nb u) ws used → ws = wsOf v
   size : v.symbolLen.toNat ≤ 255 ∧ v.huffWeight.data.size = 256
 theorem behind.nb {b r : Slice UInt8} {n : Int64} (h : behind b n r) : nb r = (nb b).drop n.toInt.toNat := by
   have h : r.data.toList = b.data.toList.drop n.toInt.toNat := h
@@ -212,18 +212,23 @@ theorem half8 {c : UInt8} (h : 128 ≤ c.toNat) : (c - 127).toNat = c.toNat - 12
   have cl := c.toNat_lt
   have d : (c - 127).toNat = c.toNat - 127 := sub8 (k := 127) (by decide) (by omega)
   exact ⟨d, by rw [UInt8.toNat_div, UInt8.toNat_add, d, show UInt8.toNat 1 = 1 from rfl, show UInt8.toNat 2 = 2 from rfl]; omega⟩
-theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt8 → Prop} {D' E1 E2 : Slice UInt8 → Prop} {E' : Option Go2Lean.Err → Prop} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u)
+theorem front_nb {b r : Slice UInt8} {n : Int64} (h : front b n r) : nb r = (nb b).take n.toInt.toNat := by
+  have h : r.data.toList = b.data.toList.take n.toInt.toNat := h
+  show r.data.toList.map _ = _
+  rw [h, List.map_take]
+theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt8 → Prop} {E1 E2 : Slice UInt8 → Prop} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u)
     (h : (128 ≤ w.data[(Int64.toInt 0).toNat]! ∧ ¬ u.len < conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2) ∧ ∃ (s1 : Option Scratch) (n : UInt8),
           (((((¬ s1 = none ∧ ((s1.getD default).huffWeight.data.size : Int) = 256) ∧ C n) ∧ M n) ∧ halves (s1.getD default).huffWeight u n) ∧ ¬ n < w.data[(Int64.toInt 0).toNat]! - 127) ∧
           ∃ v1, s1 = some v1 ∧ ∃ a, (E1 a ∧ behind u (conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2)) a) ∧ x = a ∧
             v = { symbolLen := conv (w.data[(Int64.toInt 0).toNat]! - 127), actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } ∧ G) ∨
-      ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]! ∧ ¬ u.len < conv w.data[(Int64.toInt 0).toNat]! ∧ ∃ (_ : UInt8), C' ∧ ∃ a, D' a ∧ ∃ (a : Int64) (e : Option Go2Lean.Err) (b : Option Scratch), ((¬ b = none ∧ ((b.getD default).huffWeight.data.size : Int) = 256) ∧ 0 ≤ a.toInt) ∧ E' e ∧ ¬ 255 < a ∧
+      ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]! ∧ ¬ u.len < conv w.data[(Int64.toInt 0).toNat]! ∧ ∃ (_ : UInt8), C' ∧ ∃ a0, ((a0.data.size : Int) = (conv w.data[(Int64.toInt 0).toNat]! : Int64).toInt ∧ front u (conv w.data[(Int64.toInt 0).toNat]!) a0) ∧ ∃ (a : Int64) (e : Option Go2Lean.Err) (b : Option Scratch),
+          (((¬ b = none ∧ ((b.getD default).huffWeight.data.size : Int) = 256) ∧ 0 ≤ a.toInt) ∧ (e = none ∧ a.toInt ≤ 255 → weighs a0 (b.getD default).huffWeight a) ∧ (¬ e = none ∨ 255 < a.toInt → weightless a0)) ∧ ¬ e.isSome = true ∧ ¬ 255 < a ∧
           ∃ v1, b = some v1 ∧ ∃ a2, (E2 a2 ∧ behind u (conv w.data[(Int64.toInt 0).toNat]!) a2) ∧ x = a2 ∧ v = { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } ∧ H') : From w.data[(Int64.toInt 0).toNat]! w u x v := by
   have w0 : 0 < w.data.size := by rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h0; omega
   have hd := head_of w0 hb
   generalize w.data[(Int64.toInt 0).toNat]! = c at *
   have cl := c.toNat_lt
-  obtain ⟨c1, c2, s1, n, ⟨⟨⟨⟨⟨-, q⟩, -⟩, -⟩, ha⟩, hn⟩, v1, rfl, a, ⟨-, ba⟩, rfl, rfl, -⟩ | ⟨c1, c2, -, -, a0, -, a, e, b, ⟨⟨-, q⟩, q0⟩, -, q1, v1, rfl, a2, ⟨-, ba⟩, rfl, rfl, -⟩ := h
+  obtain ⟨c1, c2, s1, n, ⟨⟨⟨⟨⟨-, q⟩, -⟩, -⟩, ha⟩, hn⟩, v1, rfl, a, ⟨-, ba⟩, rfl, rfl, -⟩ | ⟨c1, c2, -, -, a0, ⟨z, f⟩, a, e, b, ⟨⟨⟨-, q⟩, q0⟩, good, -⟩, e0, q1, v1, rfl, a2, ⟨-, ba⟩, rfl, rfl, -⟩ := h
   · rw [Option.getD_some] at q ha
     rw [UInt8.le_iff_toNat_le, show UInt8.toNat 128 = 128 from rfl] at c1
     obtain ⟨d, d2⟩ := half8 c1
@@ -231,8 +236,10 @@ theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt
     rw [UInt8.lt_iff_toNat_lt, d] at hn
     have ha : ∀ k : Nat, k < n.toNat → (v1.huffWeight.data[k]!).toNat = (Zstd.Huff.halves (nb u)).getD k 0 := ha
     have S : (conv (c - 127) : UInt16).toNat = c.toNat - 127 := by rw [conv8_16, d]
-    refine ⟨hd, fun _ => ⟨by omega, ?_, by rw [ba.nb, conv8_i, d2]; rfl⟩, fun q => by omega, ⟨by dsimp only; rw [S]; omega, by dsimp only; omega⟩⟩
-    show (nb v1.huffWeight).take (conv (c - 127) : UInt16).toNat = _
+    suffices E : (nb v1.huffWeight).take (conv (c - 127) : UInt16).toNat = (Zstd.Huff.halves (nb u)).take (c.toNat - 127) by
+      refine ⟨hd, ⟨(c.toNat - 127 + 1) / 2, ?_, by rw [ba.nb, conv8_i, d2]; rfl⟩, fun ws used w => (weights_direct w c1).2.1.trans E.symm, ⟨by dsimp only; rw [S]; omega, by dsimp only; omega⟩⟩
+      change Zstd.Input.Weights _ _ ((nb v1.huffWeight).take (conv (c - 127) : UInt16).toNat) _
+      rw [E]; exact .direct c1 (by rw [nb_len]; omega)
     rw [S]
     have hl := halves_length (nb u)
     rw [nb_len] at hl
@@ -244,43 +251,95 @@ theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt
   · rw [Option.getD_some] at q
     rw [UInt8.le_iff_toNat_le, show UInt8.toNat 128 = 128 from rfl] at c1
     rw [Int64.lt_iff_toInt_lt, show Int64.toInt 255 = 255 from rfl] at q1
-    refine ⟨hd, fun q => by omega, fun _ => by rw [ba.nb, conv8_i]; rfl, ⟨?_, by dsimp only; omega⟩⟩
-    dsimp only; rw [convi_16 q0 (by omega)]; omega
+    have e0 : e = none := by cases e with | none => rfl | some => exact absurd rfl e0
+    have good := good ⟨e0, by omega⟩
+    rw [Option.getD_some] at good
+    have good : Zstd.Input.Sole a0.data.size (nb a0) ((nb v1.huffWeight).take a.toInt.toNat) := good
+    rw [Int64.lt_iff_toInt_lt, len_int, conv8_i] at c2
+    rw [conv8_i] at z
+    rw [front_nb f, conv8_i, show a0.data.size = c.toNat by omega, show ((c.toNat : Nat) : Int).toNat = c.toNat from rfl] at good
+    have cn : (conv a : UInt16).toNat = a.toInt.toNat := convi_16 q0 (by omega)
+    have E : wsOf { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } = (nb v1.huffWeight).take a.toInt.toNat := by rw [← cn]
+    refine ⟨hd, ⟨c.toNat, by rw [E]; exact (Zstd.Input.weights_take (by omega) (by rw [nb_len]; omega)).2 good.1, by rw [ba.nb, conv8_i]; rfl⟩,
+      fun ws used w => by rw [E]; exact good.2 ws used ((Zstd.Input.weights_take (by omega) (by rw [nb_len]; omega)).1 w), ⟨by dsimp only; omega, by dsimp only; omega⟩⟩
 /-! ### What an error says -/
 theorem unfit_small {w : Slice UInt8} (h : w.len ≤ 1) : unfit w := by
   rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h
-  intro c tl ws x used e hc hw
-  have := (weights_direct hw hc).1
-  have := congrArg List.length e
-  rw [nb_len, List.length_cons] at this
-  omega
-theorem unfit_low {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (h : ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]!) : unfit w := by
+  intro c tl ws x used e hw
+  have l := congrArg List.length e
+  rw [nb_len, List.length_cons] at l
+  by_cases hc : 128 ≤ c
+  · have := (weights_direct hw hc).1; omega
+  · have := Zstd.Input.weights_fits (by omega) hw; omega
+/-- The first byte is `c`, and what is behind it has no weights. -/
+theorem unfit_none {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (h : ∀ ws used, ¬ Zstd.Input.Weights (w.data[(Int64.toInt 0).toNat]!).toNat (nb u) ws used) : unfit w := by
   rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h0
-  rw [UInt8.le_iff_toNat_le, show UInt8.toNat 128 = 128 from rfl] at h
-  intro c tl ws x used e hc hw
-  have e : nb w = c :: tl := e
-  rw [head_of (by omega) hb] at e
-  have := (List.cons.inj e).1
-  omega
-theorem unfit_short {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (h : u.len < conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2)) : unfit w := by
-  rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h0
-  intro c tl ws x used e hc hw
+  intro c tl ws x used e hw
   have e : nb w = c :: tl := e
   rw [head_of (by omega) hb] at e
   obtain ⟨e1, e2⟩ := List.cons.inj e
-  have := (weights_direct hw hc).1
-  rw [Int64.lt_iff_toInt_lt, len_int, conv8_i, (half8 (by omega)).2] at h
-  rw [← e2, nb_len] at this
-  omega
+  subst e1 e2; exact absurd hw (h ws used)
+theorem unfit_short {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (hc : 128 ≤ w.data[(Int64.toInt 0).toNat]!) (h : u.len < conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2)) : unfit w :=
+  unfit_none h0 hb fun ws used hw => by
+    rw [UInt8.le_iff_toNat_le, show UInt8.toNat 128 = 128 from rfl] at hc
+    have := (weights_direct hw hc).1
+    rw [Int64.lt_iff_toInt_lt, len_int, conv8_i, (half8 (by omega)).2] at h
+    rw [nb_len] at this
+    omega
+theorem low_byte {c : UInt8} (h : ¬ 128 ≤ c) : c.toNat < 128 := by rw [UInt8.le_iff_toNat_le, show UInt8.toNat 128 = 128 from rfl] at h; omega
+theorem unfit_cut {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (hc : ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]!) (h : u.len < conv w.data[(Int64.toInt 0).toNat]!) : unfit w :=
+  unfit_none h0 hb fun ws used hw => by
+    have := (Zstd.Input.weights_fits (low_byte hc) hw).2.1
+    rw [Int64.lt_iff_toInt_lt, len_int, conv8_i] at h
+    rw [nb_len] at this
+    omega
+theorem stream_mod {u : Slice UInt8} (h : 0 < u.data.size) : Zstd.Huff.stream (nb u) % 16 = (u.data[(Int64.toInt 0).toNat]!).toNat % 16 := by
+  rw [show (Int64.toInt 0).toNat = 0 from rfl, ← nb_get h]
+  match e : nb u with
+  | [] => have := congrArg List.length e; rw [nb_len, List.length_nil] at this; omega
+  | a :: l => simp only [Zstd.Huff.stream, List.getD_cons_zero]; omega
+theorem nibble {c : UInt8} : ((c &&& 15) + 5).toNat = c.toNat % 16 + 5 := by
+  rw [UInt8.toNat_add, UInt8.toNat_and, show UInt8.toNat 15 = 2 ^ 4 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod, show UInt8.toNat 5 = 5 from rfl]; omega
+theorem stream_take {l : List Nat} {n : Nat} (h : 0 < n) : Zstd.Huff.stream (l.take n) % 16 = Zstd.Huff.stream l % 16 := by
+  match l, n with
+  | [], _ => simp
+  | a :: l, n + 1 => simp only [List.take_succ_cons, Zstd.Huff.stream]; omega
+theorem unfit_big {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (hc : ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]!) (h : 6 < (u.data[(Int64.toInt 0).toNat]! &&& 15) + 5) : unfit w :=
+  unfit_none h0 hb fun ws used hw => by
+    have f := Zstd.Input.weights_fits (low_byte hc) hw
+    have := Zstd.Input.weights_log (fun b hb => nb_lt b hb) (low_byte hc) hw
+    rw [stream_take f.1, stream_mod (by have := f.2.1; rw [nb_len] at this; omega)] at this
+    rw [UInt8.lt_iff_toNat_lt, nibble, show UInt8.toNat 6 = 6 from rfl] at h; omega
+theorem first_in {w u : Slice UInt8} (h0 : ¬ w.len ≤ 1) (z : (u.data.size : Int) = (w.data.size : Int) - Int64.toInt 1) : 0 < u.data.size := by
+  rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h0
+  rw [show Int64.toInt 1 = 1 from rfl] at z; omega
+theorem cut_127 {c : UInt8} {r : Slice UInt8} (hc : ¬ 128 ≤ c) (z : (r.data.size : Int) = (conv c : Int64).toInt) : (r.data.size : Int) ≤ 127 := by
+  have := low_byte hc; rw [conv8_i] at z; omega
+theorem low6_ok {c : UInt8} {u r : Slice UInt8} (f : front u (conv c) r) (h : ¬ 6 < (u.data[(Int64.toInt 0).toNat]! &&& 15) + 5) (hu : 0 < u.data.size) : low6 r := by
+  change Zstd.Huff.stream (nb r) % 16 ≤ 1
+  rw [front_nb f]
+  rw [UInt8.lt_iff_toNat_lt, nibble, show UInt8.toNat 6 = 6 from rfl] at h
+  by_cases q : 0 < (conv c : Int64).toInt.toNat
+  · rw [stream_take q, stream_mod hu]; omega
+  · rw [show (conv c : Int64).toInt.toNat = 0 by omega]; simp [Zstd.Huff.stream]
+theorem unfit_fse {w u r : Slice UInt8} (h0 : ¬ w.len ≤ 1) (hb : behind w 1 u) (hc : ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]!) (hs : ¬ u.len < conv w.data[(Int64.toInt 0).toNat]!)
+    (z : (r.data.size : Int) = (conv w.data[(Int64.toInt 0).toNat]! : Int64).toInt) (f : front u (conv w.data[(Int64.toInt 0).toNat]!) r) {e : Option Go2Lean.Err} {n : Int64} (g : ¬ e = none ∨ 255 < n.toInt → weightless r)
+    (h : e.isSome = true ∨ 255 < n) : unfit w :=
+  unfit_none h0 hb fun ws used hw => by
+    have c := low_byte hc
+    rw [Int64.lt_iff_toInt_lt, len_int, conv8_i] at hs
+    rw [conv8_i] at z
+    have h : ∀ ws used, ¬ Zstd.Input.Weights r.data.size (nb r) ws used := g (h.imp (fun q => by rintro rfl; cases q) (fun q => by rw [Int64.lt_iff_toInt_lt] at q; exact q))
+    rw [front_nb f, conv8_i, show r.data.size = (w.data[(Int64.toInt 0).toNat]!).toNat by omega] at h
+    exact h ws used ((Zstd.Input.weights_take c (by rw [nb_len]; omega)).1 hw)
 /-- The weights are those that Go has, and no last one makes a table of them. -/
 theorem unfit_of {c0 : UInt8} {w u x xs : Slice UInt8} {v : Scratch} (F : From c0 w u x v) (f : firsts v.huffWeight v.symbolLen xs) (no : ∀ x, ¬ Codes (nb xs ++ [x])) : unfit w := by
-  intro c tl ws l used e hc hw
+  intro c tl ws l used e hw
   have e : nb w = c :: tl := e
   rw [F.head] at e
   obtain ⟨e1, e2⟩ := List.cons.inj e
-  have a := (weights_direct hw hc).2.1
-  rw [← e1, ← e2, ← (F.direct (by omega)).2.1, show wsOf v = nb xs from f.nb.symm] at a
-  rw [a]; exact no l
+  rw [← e1, ← e2] at hw
+  rw [F.sole ws used hw, show wsOf v = nb xs from f.nb.symm]; exact no l
 theorem counted.sum {xs : Slice UInt8} {R : Slice UInt32} {T : UInt32} {b : UInt8} (c : counted xs R T b) (le : ∀ w ∈ nb xs, w < 16) : (∀ x, x < 16 → (R.data[x]!).toNat = cnt (nb xs) x) ∧ T.toNat = acc (cnt (nb xs)) 15 ∧ b.toNat < 16 := by
   obtain ⟨-, c2, c3, -, c5⟩ := c
   have md : (nb xs).map (· % 16) = nb xs := by
@@ -390,12 +449,10 @@ theorem taken_start {c0 : UInt8} {A v : Scratch} {n : UInt16} {l : UInt8} {w u x
   obtain ⟨t1, -, t3, -⟩ := t
   obtain ⟨-, g1, g2⟩ := g
   have e : wsOf A = nb xs ++ [y] := by rw [← g1]; unfold wsOf; rw [t1, t3]
-  refine ⟨_, _, F.head, (show Codes (wsOf A) by rw [e]; exact g2), fun h => ?_, fun h => F.packed h⟩
-  obtain ⟨a, b, c⟩ := F.direct h
-  refine ⟨_, ?_, c⟩
+  obtain ⟨used, r1, r2⟩ := F.read
+  refine ⟨_, _, used, F.head, (show Codes (wsOf A) by rw [e]; exact g2), ?_, r2⟩
   change Zstd.Input.Weights _ (nb u) (wsOf A).dropLast _
-  rw [e, List.dropLast_concat, f.nb, show (nb v.huffWeight).take v.symbolLen.toNat = wsOf v from rfl, b]
-  exact .direct h (by rw [nb_len]; exact a)
+  rw [e, List.dropLast_concat, f.nb]; exact r1
 theorem fits_in {x : UInt8} {a : Slice UInt8} (h : ¬ a.len < conv x) : (conv x : Int64).toInt ≤ (a.data.size : Int) := by
   rw [Int64.lt_iff_toInt_lt, len_int] at h; omega
 theorem ne_zero {T : UInt32} (h : ¬ T = 0) : ¬ ((T.toNat : Nat) : Int) = 0 := fun q => h (UInt32.toNat_inj.1 (Int.ofNat_inj.1 q))

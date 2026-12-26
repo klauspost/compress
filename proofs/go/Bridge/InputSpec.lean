@@ -57,8 +57,9 @@ inductive Weights (h : Nat) (inp : List Nat) : (ws : List Nat) → (used : Nat) 
   /-- 4 bits each, the first in the upper half of a byte. -/
   | direct : 128 ≤ h → (h - 127 + 1) / 2 ≤ inp.length →
       Weights h inp ((inp.flatMap fun b => [b / 16, b % 16]).take (h - 127)) ((h - 127 + 1) / 2)
-  /-- A table with at most `2^6` cells, and a stream for it, in `h` bytes. -/
-  | fse {L c n ws} : h < 128 → h ≤ inp.length → L ≤ 6 → Probabilities (inp.take h) L c n →
+  /-- A table with at most `2^6` cells, and a stream for it, in `h` bytes. RFC 8878, 4.1.1: a table never has more than 256 codes. A weight is at most 11,
+  so the codes behind it have no use. Go reads a table that has them; other readers can refuse it. -/
+  | fse {L c n ws} : h < 128 → h ≤ inp.length → L ≤ 6 → c.length ≤ 256 → Probabilities (inp.take h) L c n →
       ((inp.take h).drop n).getLast?.getD 0 ≠ 0 → 2 * L ≤ (backward ((inp.take h).drop n)).length →
       (let bs := backward ((inp.take h).drop n); turns (cell L c) (value L bs) (value L (bs.drop L)) (bs.drop (2 * L)) 255 = some ws) →
       Weights h inp ws h

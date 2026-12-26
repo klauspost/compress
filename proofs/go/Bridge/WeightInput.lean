@@ -1,14 +1,15 @@
 import Bridge.InputSpec
 import Bridge.WeightFacts
+import Bridge.WeightTake
 /-! What huff0's `ReadTable` reads: the weights that `InputSpec` says are written, and none if they don't make a table. -/
 namespace Zstd.Huff
 open Zstd.Input
 /-- The weights of all symbols make a table. The last weight isn't in the input: it is not 0, and fills the table. Some code has all `L` bits. -/
 def Codes (ws : List Nat) : Prop := ∃ L, Whole L ws ∧ 1 ∈ ws ∧ ws.getLast?.getD 0 ≠ 0
-/-- `ws` are the weights that `inp` begins with, and the last one, and `rest` is what comes behind them. For compressed weights this says only where they end. -/
-def Taken (inp ws rest : List Nat) : Prop := ∃ h tl, inp = h :: tl ∧ Codes ws ∧ (128 ≤ h → ∃ used, Weights h tl ws.dropLast used ∧ rest = tl.drop used) ∧ (h < 128 → rest = tl.drop h)
-/-- `inp` doesn't begin with the weights of a table, of 4 bits each. -/
-def Bad (inp : List Nat) : Prop := ∀ h tl ws last used, inp = h :: tl → 128 ≤ h → Weights h tl ws used → ¬ Codes (ws ++ [last])
+/-- `ws` are the weights that `inp` begins with, and the last one, and `rest` is what comes behind them. -/
+def Taken (inp ws rest : List Nat) : Prop := ∃ h tl used, inp = h :: tl ∧ Codes ws ∧ Weights h tl ws.dropLast used ∧ rest = tl.drop used
+/-- `inp` doesn't begin with the weights of a table. -/
+def Bad (inp : List Nat) : Prop := ∀ h tl ws last used, inp = h :: tl → Weights h tl ws used → ¬ Codes (ws ++ [last])
 
 /-- Two weights from each byte. -/
 abbrev halves (inp : List Nat) : List Nat := inp.flatMap fun b => [b / 16, b % 16]

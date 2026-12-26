@@ -59,7 +59,8 @@ elab "z_all " t:tacticSeq : tactic => do
     let pf ← instantiateMVars (mkMVar g)
     if pf.hasExprMVar then return .error #[← addMessageContextFull m!"unfinished: {← g.getTag}"]
     let r ← Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) pf false
-    try return .ok (r, ← made base r.value #[]) catch e => return .error #[m!"unfinished: {← g.getTag}\n{e.toMessageData}"]
+    -- `omega` writes equal parts again and again: kept once each, a proof is a tenth of the size.
+    try return .ok (ShareCommon.shareCommon' (r, ← made base r.value #[])) catch e => return .error #[m!"unfinished: {← g.getTag}\n{e.toMessageData}"]
   let start (g : MVarId) : TacticM (Task (Except Exception _)) := do
     let a : TermElabM _ := one g (← read) |>.run' (← get)
     let a : MetaM _ := a.run' (← readThe Term.Context) (← getThe Term.State)

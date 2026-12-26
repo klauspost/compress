@@ -1,5 +1,5 @@
 import encgo.lemmasd
-import Bridge.Tac
+import Bridge.Split
 open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
@@ -19,8 +19,8 @@ theorem highBit.correct : highBit.spec := by
   all_goals z_ptr
   all_goals first
     | (exfalso; c_num)
-    | with_reducible exact log_low a! a!
-    | with_reducible exact log_high (UInt32.not_le.1 a!) a!
+    | (show UInt32.toNat _ = _; with_reducible exact log_low a! a!)
+    | (show UInt32.toNat _ = _; with_reducible exact log_high (UInt32.not_le.1 a!) a!)
     | (rw [conv8_i]; with_reducible exact Int.natCast_nonneg _)
     | (refine Int.lt_of_lt_of_le (byte_lt _) ?_; rw [Go2Lean.Bits.len8tab.size_eq]; decide)
 go_spec highBit.correct
@@ -29,7 +29,7 @@ theorem tableStep.correct : tableStep.spec := by
   vcgen [tableStep]
   all_goals go_zeta
   all_goals z_ptr
-  first | exact steps_of a! | skip
+  first | exact step_nat a! | skip
 go_spec tableStep.correct
 theorem head.correct : head.spec := by
   intro a n
@@ -53,53 +53,6 @@ theorem fseEncoder.allocCtable.correct : fseEncoder.allocCtable.spec := by
     | (rename_i hs _ _ _ _ _; exact sized_of a! a! a! a!)
 go_spec fseEncoder.allocCtable.correct
 
-open Lean Elab Tactic Meta in
-/-- Take apart each `a ∨ b`, `∃ x, p` and `a ∧ b` of the context. -/
-elab "z_split" : tactic => do
-  for _ in [0:300] do
-    let mut done := true
-    for g in ← getGoals do
-      let h ← g.withContext do
-        for d in ← getLCtx do
-          if d.isImplementationDetail then continue
-          let ty ← instantiateMVars d.type
-          if ty.isAppOfArity ``And 2 || ty.isAppOfArity ``Or 2 || ty.isAppOfArity ``Exists 2 then return some d.fvarId
-        return none
-      if let some h := h then
-        done := false
-        let r ← g.cases h
-        let gs := (← getGoals).filter (· != g)
-        setGoals (r.toList.map (·.mvarId) ++ gs)
-    if done then return
-
-open Lean Elab Tactic Meta in
-/-- `z_get c h` gives the name `h` to the first hypothesis that `c` makes. -/
-elab "z_get " c:ident n:ident : tactic => do
-  let cn ← Lean.Elab.realizeGlobalConstNoOverloadWithInfo c
-  let f ← withMainContext do
-    for d in ← getLCtx do
-      if d.isImplementationDetail then continue
-      if (← instantiateMVars d.type).isAppOf cn then return d.fvarId
-    throwError "z_get: no {cn}"
-  liftMetaTactic fun g => return [← g.rename f n.getId]
-
-open Lean Elab Tactic Meta in
-/-- `z_add t` adds `t h` for each hypothesis `h` that `t` takes. -/
-elab "z_add " t:term : tactic => withMainContext do
-  let mut new := #[]
-  for d in ← getLCtx do
-    if d.isImplementationDetail then continue
-    let s ← saveState
-    try
-      let f ← elabTerm t none
-      let e ← mkAppM' f #[d.toExpr]
-      let ty ← instantiateMVars (← inferType e)
-      if ty.hasExprMVar then s.restore else new := new.push (← instantiateMVars e, ty)
-    catch _ => s.restore
-  for (e, ty) in new do
-    liftMetaTactic fun g => do
-      let g ← g.assert `h ty e
-      return [(← g.intro1).2]
 macro "b_facts" : tactic => `(tactic| (
   z_get valid hv
   z_add (valid_same hv)
