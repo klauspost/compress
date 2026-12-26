@@ -92,7 +92,8 @@ theorem after.correct : after.spec := by
   vcgen [after]
   all_goals go_zeta
   all_goals z_ptr
-  all_goals (try zi)
+  all_goals (try simp only [len_int] at *)
+  all_goals first | exact behind_of a! a! a! a! | zi
 go_spec after.correct
 theorem before.correct : before.spec := by
   intro b n

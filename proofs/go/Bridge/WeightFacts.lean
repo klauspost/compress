@@ -124,8 +124,8 @@ theorem acc_lt {R : Nat → Nat} {b n : Nat} (h : ∀ r, R r ≤ b) : acc R n �
     have := Nat.mul_le_mul_right (2 ^ n) (h (n + 1))
     rw [acc, Nat.pow_succ]; have e : b * (2 ^ n * 2) = b * 2 ^ n * 2 := by rw [Nat.mul_assoc]
     omega
-/-- Four histograms `h` and the bits `seen` have the weights `p`. -/
-def Tallied (p : List Nat) (h : Nat → Nat → Nat) (seen : Nat) : Prop := (∀ r, r < 16 → h 0 r + h 1 r + h 2 r + h 3 r = cnt (p.map (· % 16)) r) ∧ ∀ v ∈ p, v ≤ seen
+/-- Four histograms `h` and the bits `seen` have the weights `p`. No bit of `seen` is above those of the weights. -/
+def Tallied (p : List Nat) (h : Nat → Nat → Nat) (seen : Nat) : Prop := (∀ r, r < 16 → h 0 r + h 1 r + h 2 r + h 3 r = cnt (p.map (· % 16)) r) ∧ (∀ v ∈ p, v ≤ seen) ∧ ((∀ v ∈ p, v < 16) → seen < 16)
 /-- The last weight fills the table up to a power of 2. -/
 theorem whole_of {ws : List Nat} {T L lw : Nat} (ht : T = acc (cnt ws) 15) (z : ∀ r, 11 < r → r ≤ 15 → cnt ws r = 0) (le : ∀ w ∈ ws, w ≤ 15) (h0 : T ≠ 0) (hL : L = T.log2 + 1) (h11 : L ≤ 11)
     (hr : lw = (2 ^ L - T).log2 + 1) (hp : 2 ^ (2 ^ L - T).log2 = 2 ^ L - T) (two : 2 ≤ cnt (ws ++ [lw]) 1) : Whole L (ws ++ [lw]) ∧ lw ≤ L := by

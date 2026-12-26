@@ -425,17 +425,22 @@ elab "z_use " id:ident : tactic => do
           return [g']
     catch _ => s.restore
 
+theorem conv_bits (x : UInt32) : (conv x : Int32).toBitVec.toNat = x.toNat := by
+  have := x.toNat_lt; simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, Int32.ofInt]; first | rfl | omega
 open Lean Elab Tactic Meta in
-/-- Forget how the bits were read: name each value of `bitStream` that a count is taken from. -/
+/-- Name each value of `bitStream` that a count is taken from, and keep only that it is the same number. -/
 elab "z_bits" : tactic => do
   for _ in [0:5] do
     let done ← withMainContext do
-      let isBits (e : Expr) := e.isAppOf ``conv && !e.hasLooseBVars && (e.getAppArgs.toList.take 2 == [mkConst ``UInt32, mkConst ``Int32]) && !e.appArg!.isFVar
+      let isBits (e : Expr) := e.isAppOfArity ``conv 5 && !e.hasLooseBVars && (e.getAppArgs.toList.take 2 == [mkConst ``UInt32, mkConst ``Int32])
       let mut found : Option Expr := (← instantiateMVars (← getMainTarget)).find? isBits
       for d in ← getLCtx do
         if found.isNone && !d.isImplementationDetail then found := (← instantiateMVars d.type).find? isBits
       let some e := found | return true
       liftMetaTactic fun g => do
+        let pf ← mkAppM ``conv_bits #[e.appArg!]
+        let (_, g) ← (← g.assert `hx (← inferType pf) pf).intro1P
+        g.withContext do
         let hs := (← getLCtx).foldl (init := #[]) fun a d => if d.isImplementationDetail then a else a.push d.fvarId
         let (_, _, g') ← g.generalizeHyp #[{ expr := e, xName? := `x }] hs
         return [g']

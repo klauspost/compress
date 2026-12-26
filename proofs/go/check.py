@@ -25,7 +25,7 @@ AXIOMS={**{a+'.contract':STD for a in ASM},**{'zstdgo.'+n:STD for n in ('fillDta
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
  'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
  'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','main','join','lemmast','tables')]+\
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','InputSpec','InputFacts','InputTest','WeightInput','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','lemmasn','main','join','lemmast','tables')]+\
  ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
@@ -160,6 +160,9 @@ MISTAKES={
  'ReadTable gives codes one bit too many':('huffgo/table.go','uint16(s.actualTableLog+1-w)','uint16(s.actualTableLog+2-w)','huffgo.readtable',r'^laid '),
  'ReadTable gives every entry the symbol 0':('huffgo/table.go','(uint16(n) << 8)','(uint16(n) >> 8)','huffgo.readtable',r'^laid '),
  'ReadTable writes all symbols of a weight to the same entries':('huffgo/table.go','		rankStats[w] += length\n','','huffgo.readtable',r'^laid '),
+ 'ReadTable takes the two weights of a byte the wrong way round':('huffgo/table.go','			s.huffWeight[n] = v >> 4\n			s.huffWeight[n+1] = v & 15\n','			s.huffWeight[n] = v & 15\n			s.huffWeight[n+1] = v >> 4\n','huffgo.readtable',r'^halves '),
+ 'ReadTable says that the input goes on one byte too early':('huffgo/table.go','		s.symbolLen = uint16(oSize)\n		in = after(in, int(iSize))\n','		s.symbolLen = uint16(oSize)\n		in = after(in, int(iSize)-1)\n','huffgo.readtable',r'^taken '),
+ 'ReadTable refuses a table with two codes of the longest length':('huffgo/table.go','(rankStats[1] < 2)','(rankStats[1] < 3)','huffgo.readtable',r'^unfit '),
  'the reader of the sequences starts one bit too high':('decgo/start.go','8 - uint8(highBits','7 - uint8(highBits','decgo.start',r'^begins '),
  'fill leaves less than 32 bits':('decgo/start.go','b.bitsRead < 32','b.bitsRead < 40','decgo.start',r'^filled '),
  'fill loads 4 bytes where 3 are left':('decgo/start.go','b.cursor >= 4','b.cursor >= 3','decgo.start',r'^0 ≤ \(b.*cursor - 4\)\.toInt$'),
@@ -185,6 +188,8 @@ SLOW={
  'readNCount lets the table for offsets have a log of 9':('zstdgo/fse.go','nbBits > tablelogAbsoluteMax || t == tableOffsets && nbBits > 8','nbBits > tablelogAbsoluteMax','zstdgo.main',r'^allowed '),
  'the copy of a short input has 3 bytes, so the calls never end':('zstdgo/fse.go','var buf [4]byte','var buf [3]byte','zstdgo.main',r'^False$'),
  'readNCount reads 4 bytes where 3 are left':('zstdgo/fse.go','r-int(bitCount>>3) >= 4 {\n				b.adv','r-int(bitCount>>3) >= 3 {\n				b.adv','zstdgo.main',r'4 ≤ .*b\.data\.size - .*off\.toInt$'),
+ 'readNCount says that the input goes on one byte too late':('zstdgo/fse.go','	b.advance((bitCount + 7) >> 3)\n','	b.advance((bitCount + 8) >> 3)\n','zstdgo.main',r'^read '),
+ 'readNCount refuses a table for literal lengths with a log of 9':('zstdgo/fse.go','t == tableOffsets && nbBits > 8','nbBits > 8','zstdgo.main',r'^refused '),
  'readNCount does not check the sum':('zstdgo/fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
  'readNCount does not check the number of symbols':('zstdgo/fse.go','	if s.symbolLen > maxSymbol+1 {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n','','zstdgo.main',r'toNat ≤ 53$'),
 }

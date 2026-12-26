@@ -8,7 +8,7 @@ namespace huffgo
 local macro "a!" : term => `((by with_reducible assumption))
 /-- Numbers, once each conversion is gone. -/
 local macro "zc" : tactic => `(tactic| ((try simp only [Go2Lean.natCast_eq_cast, conv8_i, conv16_i, conv32_i, i12, i13, i14, i15, i2048, Int.toNat_natCast, show UInt16.toNat 1 = 1 from rfl] at *) <;> zi))
-attribute [local irreducible] made laid ranked counted firsts all fours log2
+attribute [local irreducible] made laid ranked counted firsts all fours log2 halves taken unfit behind
 set_option maxHeartbeats 4000000 in
 theorem ReadTable.correct : ReadTable.spec := by
   intro w s
@@ -18,9 +18,25 @@ theorem ReadTable.correct : ReadTable.spec := by
   z_all
     z_ptr
     all_goals (try with_reducible assumption)
-    all_goals (try (z_or Scratch.mk hz; have Z := len_ok hz))
-    all_goals (try obtain ⟨Z1, Z2⟩ := Z)
+    all_goals (try (z_or Scratch.mk hz; have Z := from_ok a! a! hz))
+    all_goals (try obtain ⟨Z1, Z2⟩ := Z.size)
     all_goals first
+      -- the errors
+      | with_reducible exact unfit_small a!
+      | with_reducible exact unfit_low a! a! a!
+      | with_reducible exact unfit_short a! a! a!
+      | with_reducible exact unfit_high Z a! a! a!
+      | with_reducible exact unfit_zero Z a! a!
+      | with_reducible exact unfit_log Z a! a! a! a!
+      | with_reducible exact unfit_rest Z a! a! a! a! a! a! a!
+      | with_reducible exact unfit_min Z a! a! a! a! a! a! a! a!
+      -- the weights that it has read
+      | with_reducible exact halves_start
+      | exact (rfl : Int.tmod ((UInt8.toNat 0 : Nat) : Int) 2 = 0)
+      | with_reducible exact even_step a! a! a! a!
+      | with_reducible exact halves_step a! a! a! a! a! a! a! a! a!
+      | with_reducible exact taken_dt a!
+      | with_reducible exact taken_start Z a! (ranked_start ⟨Z1, Z2⟩ a! a! (no_high a! a!) a! a! a! a! a! a! a! a! a! a! (two_of a! a!)) (table_of a!)
       -- the loops at the end
       | with_reducible exact laid_end a! a! a!
       | with_reducible exact laid_skip a! a! a! a! a!

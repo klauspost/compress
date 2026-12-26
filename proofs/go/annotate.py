@@ -100,15 +100,22 @@ invariant filled(s.norm, charnum, gotTotal)
 invariant width(threshold, nbBits) && threshold <= remaining && remaining < 2*threshold
 invariant 0 <= gotTotal && gotTotal+remaining <= 513
 invariant (bitCount <= 7 || len(b.b)-b.off == 4) && bitCount <= 7+64*uint(charnum)
+invariant same(old(b).b, b.b) && follows(old(b).b, old(b.off), *s, charnum, charnum, gotTotal, remaining, previous0, b.off, bitCount)
+invariant window(b.b, b.off, bitCount, bitStream)
 decreases 256 - int(charnum)'''),
 ('			for (bitStream & 0xFFFF) == 0xFFFF {',f'''invariant {R}
 invariant charnum <= n0 && n0 <= 255 && (bitCount <= 7 || len(b.b)-b.off <= 5)
 invariant bitCount <= 7+48*uint(charnum)+16*uint(n0)
+invariant same(old(b).b, b.b) && follows(old(b).b, old(b.off), *s, charnum, n0, gotTotal, remaining, previous0, b.off, bitCount)
+invariant window(b.b, b.off, bitCount, bitStream)
 decreases 300 - int(n0)'''),
 ('			for (bitStream & 3) == 3 {','''invariant run(charnum, n0, bitCount, bitStream, b.b, b.off)
+invariant follows(old(b).b, old(b.off), *s, charnum, n0, gotTotal, remaining, previous0, b.off, bitCount)
+invariant window(b.b, b.off, bitCount, bitStream)
 decreases bitStream'''),
 ('			for charnum < n0 {','''invariant s != nil && 5 <= s.actualTableLog && s.actualTableLog <= 9 && charnum <= n0 && len(s.dt) == 512 && allowed(t, s.actualTableLog)
 invariant filled(s.norm, charnum, gotTotal)
+invariant follows(old(b).b, old(b.off), *s, charnum, n0, gotTotal, remaining, false, b.off, bitCount)
 decreases int(n0) - int(charnum)'''),
 ('		for remaining < threshold {','''invariant width(threshold, nbBits) && remaining < 2*threshold
 decreases threshold'''),
@@ -123,15 +130,19 @@ decreases 4-(len(b.b)-b.off)
 ensures result == nil ==> b != nil && 0 <= b.off
 ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)
 ensures result == nil ==> s.symbolLen <= 53 && known(t, s.symbolLen)
-ensures result == nil ==> s != nil && len(s.dt) == 512 && allowed(t, s.actualTableLog)''',
+ensures result == nil ==> s != nil && len(s.dt) == 512 && allowed(t, s.actualTableLog)
+ensures result == nil ==> read(old(b).b, old(b.off), *s, b.off)
+ensures result != nil ==> refused(t, old(b).b, old(b.off))''',
 'func (s *fseDecoder) buildDtable(':'''requires s != nil && ext != nil && full(*ext) && len(s.dt) == 512 && valid(s.norm, s.symbolLen, s.actualTableLog)
 ensures result == nil ==> table(*s, *ext) && most(*s, *ext)
 ensures old(s).symbolLen <= 53 ==> result == nil
 ensures result == nil ==> s != nil && kept(*old(s), *s) && len(s.dt) == 512''',
 'func (b *byteReader) advance(':'''requires b != nil && 0 <= b.off && b.off <= len(b.b) && n <= 1<<20 && len(b.b) < 1<<62
-ensures b != nil && moved(old(b.off), b.off, n) && len(b.b) == len(old(b).b)''',
-'func (b byteReader) Uint32() ':'requires 0 <= b.off && b.off <= len(b.b)',
-'func (b byteReader) Uint32NC() ':'requires 0 <= b.off && b.off <= len(b.b) && len(b.b)-b.off >= 4',
+ensures b != nil && moved(old(b.off), b.off, n) && len(b.b) == len(old(b).b) && same(old(b).b, b.b)''',
+'func (b byteReader) Uint32() ':'''requires 0 <= b.off && b.off <= len(b.b)
+ensures 4 <= len(b.b)-b.off ==> word(b.b, b.off, result)''',
+'func (b byteReader) Uint32NC() ':'''requires 0 <= b.off && b.off <= len(b.b) && len(b.b)-b.off >= 4
+ensures word(b.b, b.off, result)''',
 'func (b byteReader) remain() ':'''requires 0 <= b.off && b.off <= len(b.b)
 ensures result == len(b.b)-b.off''',
 }
@@ -418,14 +429,15 @@ decreases 16 - i'''),
 ('			for i := 0; i < len(single); i += 4 {','''invariant 0 <= i && i%4 == 0 && len(single) == len(old(single)) && repeats(single, d, i)
 decreases len(single) - i'''),
 ('			for i := range single {','invariant len(single) == len(old(single)) && repeats(single, d, i)'),
-('		for n := uint8(0); n < oSize; n += 2 {','''invariant s != nil && len(s.huffWeight) == 256 && n <= oSize+1
+('		for n := uint8(0); n < oSize; n += 2 {','''invariant s != nil && len(s.huffWeight) == 256 && n <= oSize+1 && n%2 == 0 && halves(s.huffWeight, in, n)
 decreases int(oSize) + 2 - int(n)'''),
 ('		for n := uint8(1); n < s.actualTableLog+1; n++ {','''invariant s != nil && 1 <= n && n <= s.actualTableLog+1 && ranked(*s, rankStats, n, nextRankStart)
 decreases 300 - int(n)'''),
-('	for n, w := range ws {','invariant s != nil && len(s.huffWeight) == 256 && s.symbolLen <= 256 && firsts(s.huffWeight, s.symbolLen, ws) && laid(*s, rankStats, n)'),
+('	for n, w := range ws {','invariant s != nil && len(s.huffWeight) == 256 && s.symbolLen <= 256 && firsts(s.huffWeight, s.symbolLen, ws) && laid(*s, rankStats, n) && taken(old(in), *s, in)'),
 ]
 HCONTRACTS[READ]='''requires s != nil && len(s.huffWeight) == 256 && len(in) < 1<<48
-ensures err == nil ==> s != nil && made(*s)'''
+ensures err == nil ==> s != nil && made(*s) && taken(in, *s, remain)
+ensures err != nil ==> unfit(in)'''
 H=Package('huffgo','huff0',['bitreader.go','huff0.go','decompress.go','decompress_asm.go'],HCUTS,HLOOPS,HCONTRACTS)
 H.write('bitreader.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math/bits"\n\t"slices"\n)\n',H.decl('type bitReaderShifted struct'),*(H.fn(x) for x in HCONTRACTS if x not in (DEC,DEC4,READ)))
 H.write('decompress.go','import (\n\t"errors"\n\t"fmt"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(H.const,['tableLogMax','fallback8BitSize','fastSymbols','fast8bSymbols','fast4bSymbols']))+'\n)\n\nvar '+H.find(r'^\t(ErrMaxDecodedSizeExceeded = .*)$','ErrMaxDecodedSizeExceeded').group(1)+'\n',

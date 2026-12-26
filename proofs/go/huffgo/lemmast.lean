@@ -75,12 +75,15 @@ theorem add_small {i : Int64} {k : Int} {n : Int64} (hk : 0 ≤ k ∧ k ≤ 4) (
 abbrev hn (h : Slice (Slice UInt32)) : Nat → Nat → Nat := fun j x => ((h.data[j]!).data[x]!).toNat
 /-- The histograms have the weights `p`. -/
 def Tl (p : List Nat) (h : Slice (Slice UInt32)) (seen : UInt8) : Prop := Tallied p (hn h) seen.toNat ∧ h.data.size = 4 ∧ ∀ j, j < 4 → (h.data[j]!).data.size = 16
+theorem or_le (a b : UInt8) : a.toNat ≤ (a ||| b).toNat ∧ b.toNat ≤ (a ||| b).toNat := by
+  rw [UInt8.toNat_or]; exact ⟨Nat.left_le_or, Nat.right_le_or⟩
 /-- One more weight, in histogram `j`. -/
-theorem Tl.add {p : List Nat} {h h' : Slice (Slice UInt32)} {a : Slice UInt32} {s s' : UInt8} {j x v : Nat} (t : Tl p h s) (hp : p.length ≤ 255) (hj : j < 4) (hx : x = v % 16) (hv : v ≤ s'.toNat) (hs : s.toNat ≤ s'.toNat)
+theorem Tl.add {p : List Nat} {h h' : Slice (Slice UInt32)} {a : Slice UInt32} {s b : UInt8} {j x : Nat} (t : Tl p h s) (hp : p.length ≤ 255) (hj : j < 4) (hx : x = b.toNat % 16)
     (l1 : h'.data.size = h.data.size) (e1 : ∀ k : Nat, h'.data[k]! = if k = j then a else h.data[k]!) (l2 : a.data.size = (h.data[j]!).data.size) (e2 : ∀ k : Nat, a.data[k]! = if k = x then (h.data[j]!).data[x]! + 1 else (h.data[j]!).data[k]!) :
-    Tl (p ++ [v]) h' s' := by
-  obtain ⟨⟨t1, t2⟩, t3, t4⟩ := t
-  refine ⟨⟨fun r hr => ?_, fun w hw => ?_⟩, l1.trans t3, fun k hk => ?_⟩
+    Tl (p ++ [b.toNat]) h' (s ||| b) := by
+  obtain ⟨⟨t1, t2, t5⟩, t3, t4⟩ := t
+  obtain ⟨hs, hv⟩ := or_le s b
+  refine ⟨⟨fun r hr => ?_, fun w hw => ?_, fun q => ?_⟩, l1.trans t3, fun k hk => ?_⟩
   · have g := t1 r hr
     have c := cnt_le (a := p.map (· % 16)) (r := r)
     rw [List.length_map] at c
@@ -107,20 +110,20 @@ theorem Tl.add {p : List Nat} {h h' : Slice (Slice UInt32)} {a : Slice UInt32} {
   · rcases List.mem_append.1 hw with q | q
     · exact Nat.le_trans (t2 w q) hs
     · rw [List.mem_singleton.1 q]; exact hv
+  · rw [UInt8.toNat_or]
+    exact Nat.or_lt_two_pow (n := 4) (t5 fun v hv => q v (List.mem_append_left _ hv)) (q _ (List.mem_append_right _ (List.mem_singleton.2 rfl)))
   · rw [e1]; split
     · rename_i q; rw [l2, t4 j hj]
     · exact t4 k hk
 theorem and15 (x : UInt8) : (conv (x &&& 15) : Int64).toInt.toNat = x.toNat % 16 := by
   rw [conv8_i, Int.toNat_natCast, UInt8.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 4
-theorem or_le (a b : UInt8) : a.toNat ≤ (a ||| b).toNat ∧ b.toNat ≤ (a ||| b).toNat := by
-  rw [UInt8.toNat_or]; exact ⟨Nat.left_le_or, Nat.right_le_or⟩
 theorem tallied.pr {w r : Slice UInt8} {h : Slice (Slice UInt32)} {s : UInt8} (g : tallied w h s r) : ∃ p, nb w = p ++ nb r ∧ Tl p h s := g
 theorem tallies.pr {w r : Slice UInt8} {h : Slice (Slice UInt32)} {s : UInt8} {n : Int64} (g : tallies w h s r n) : ∃ p, nb w = p ++ nb r ∧ Tl (p ++ (nb r).take n.toInt.toNat) h s := g
 theorem four_get {p1 p2} {j : Nat} (hj : j < 4) : (Slice.ofList (List.replicate 4 (Slice.ofList (List.replicate 16 (0 : UInt32)) p1)) p2).data[j]! = Slice.ofList (List.replicate 16 0) p1 := by
   have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 := by omega
   rcases this with rfl | rfl | rfl | rfl <;> rfl
 theorem tl_zero {p1 p2} : Tl [] (Slice.ofList (List.replicate 4 (Slice.ofList (List.replicate 16 0) p1)) p2) 0 := by
-  refine ⟨⟨fun r hr => ?_, fun v hv => absurd hv (List.not_mem_nil)⟩, rfl, fun j hj => by rw [four_get hj]; rfl⟩
+  refine ⟨⟨fun r hr => ?_, fun v hv => absurd hv (List.not_mem_nil), fun _ => by decide⟩, rfl, fun j hj => by rw [four_get hj]; rfl⟩
   have : ∀ j, j < 4 → hn (Slice.ofList (List.replicate 4 (Slice.ofList (List.replicate 16 0) p1)) p2) j r = 0 := by
     intro j hj; unfold hn; rw [four_get hj]; simp only [Slice.ofList]; rw [getElem!_pos _ _ (by simpa using hr)]
     exact (by decide : ∀ r : Fin 16, ((List.replicate 16 (0 : UInt32))[r]).toNat = 0) ⟨r, hr⟩
@@ -147,7 +150,7 @@ theorem tallies_step {w r : Slice UInt8} {h h' : Slice (Slice UInt32)} {a : Slic
   rw [e, show (i.toInt + 1).toNat = i.toInt.toNat + 1 by omega, List.take_succ_eq_append_getElem hl, ← List.append_assoc]
   have v : (nb r)[i.toInt.toNat] = (r.data[i.toInt.toNat]!).toNat := by rw [← nb_get (by omega), List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]; rfl
   rw [v]
-  exact h2.add (by rw [List.length_append, List.length_take, nb_len]; omega) (by decide) (and15 _) (or_le ..).2 (or_le ..).1 l1 e1 l2 e2
+  exact h2.add (by rw [List.length_append, List.length_take, nb_len]; omega) (by decide) (and15 _) l1 e1 l2 e2
 theorem get_four {l : List Nat} {a b c d m : Nat} (h : 4 + m < ([a] ++ ([b] ++ ([c] ++ ([d] ++ l)))).length) (h' : m < l.length) : ([a] ++ ([b] ++ ([c] ++ ([d] ++ l))))[4 + m] = l[m] := by
   rw [List.getElem_eq_iff, show 4 + m = m + 1 + 1 + 1 + 1 by omega]
   simp [h']
@@ -168,16 +171,11 @@ theorem tallied_step {w r r' : Slice UInt8} {h h1 h2 h3 h4 : Slice (Slice UInt32
   rw [show (Int64.toInt 0).toNat = 0 from rfl] at *; rw [show (Int64.toInt 1).toNat = 1 from rfl] at *; rw [show (Int64.toInt 2).toNat = 2 from rfl] at *; rw [show (Int64.toInt 3).toNat = 3 from rfl] at *
   have lw := congrArg List.length q1
   rw [nb_len, List.length_append, nb_len] at lw
-  generalize hS : s ||| (r.data[0]! ||| r.data[1]! ||| r.data[2]! ||| r.data[3]!) = S
-  have S0 : s.toNat ≤ S.toNat := by rw [← hS]; exact (or_le ..).1
-  have Sr : (r.data[0]! ||| r.data[1]! ||| r.data[2]! ||| r.data[3]!).toNat ≤ S.toNat := by rw [← hS]; exact (or_le ..).2
-  have b3 := (or_le (r.data[0]! ||| r.data[1]! ||| r.data[2]!) r.data[3]!)
-  have b2 := (or_le (r.data[0]! ||| r.data[1]!) r.data[2]!)
-  have b1 := (or_le r.data[0]! r.data[1]!)
-  have t1 := q2.add (s' := S) (by omega) (by decide) (and15 _) (by omega) S0 l1 e1 m1 f1
-  have t2 := t1.add (s' := S) (by simp; omega) (by decide) (and15 _) (by omega) (Nat.le_refl _) l2 e2 m2 f2
-  have t3 := t2.add (s' := S) (by simp; omega) (by decide) (and15 _) (by omega) (Nat.le_refl _) l3 e3 m3 f3
-  have t4 := t3.add (s' := S) (by simp; omega) (by decide) (and15 _) (by omega) (Nat.le_refl _) l4 e4 m4 f4
+  rw [← UInt8.or_assoc, ← UInt8.or_assoc, ← UInt8.or_assoc]
+  have t1 := q2.add (by omega) (by decide) (and15 _) l1 e1 m1 f1
+  have t2 := t1.add (by simp; omega) (by decide) (and15 _) l2 e2 m2 f2
+  have t3 := t2.add (by simp; omega) (by decide) (and15 _) l3 e3 m3 f3
+  have t4 := t3.add (by simp; omega) (by decide) (and15 _) l4 e4 m4 f4
   refine ⟨_, ?_, t4⟩
   change nb w = _ ++ nb r'
   rw [q1, List.append_assoc, List.append_assoc, List.append_assoc, List.append_assoc]
@@ -327,6 +325,16 @@ theorem firsts_of {w a : Slice UInt8} {n : UInt16} (hw : (w.data.size : Int) = 2
   have := e k k1
   rw [show (Int64.toInt 0).toNat + k = k from Nat.zero_add k] at this
   have k3 : k < w.data.size := by omega
+  simp only [k1, k3, getElem!_pos] at this
+  simp [this]
+/-! ### `after` -/
+theorem behind_of {b r : Slice UInt8} {n : Int64} (h0 : 0 ≤ n.toInt) (h : n.toInt ≤ (b.data.size : Int)) (l : (r.data.size : Int) = b.data.size - n.toInt) (e : ∀ k : Nat, k < r.data.size → r.data[k]! = b.data[n.toInt.toNat + k]!) : behind b n r := by
+  change r.data.toList = b.data.toList.drop n.toInt.toNat
+  generalize hm : n.toInt.toNat = m at *
+  refine List.ext_getElem (by rw [List.length_drop, Array.length_toList, Array.length_toList]; omega) fun k k1 k2 => ?_
+  have k1 : k < r.data.size := by simpa using k1
+  have k3 : m + k < b.data.size := by omega
+  have := e k k1
   simp only [k1, k3, getElem!_pos] at this
   simp [this]
 end huffgo

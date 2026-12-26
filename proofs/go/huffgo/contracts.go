@@ -4,6 +4,7 @@
 //lean:import Bridge.HuffLoop
 //lean:import Bridge.HuffLoop4
 //lean:import Bridge.WeightFacts
+//lean:import Bridge.WeightInput
 package huffgo
 
 import "slices"
@@ -298,9 +299,9 @@ func added(hist [4][16]uint32, r [16]uint32, n int) bool { return true }
 //lean:def t.toNat = Zstd.Huff.acc (fun x => (r.data[x]!).toNat) (n.toInt.toNat - 1)
 func totalled(r [16]uint32, n int, t uint32) bool { return true }
 
-// counted says that r has how often each weight comes, that t is how many entries they fill, and that no weight is above seen.
+// counted says that r has how often each weight comes, that t is how many entries they fill, that no weight is above seen, and that no bit of seen is above those of the weights.
 //
-//lean:def r.data.size = 16 ∧ (∀ x, x < 16 → (r.data[x]!).toNat = Zstd.Huff.cnt ((w.data.toList.map (·.toNat)).map (· % 16)) x) ∧ t.toNat = Zstd.Huff.acc (fun x => (r.data[x]!).toNat) 15 ∧ ∀ v ∈ w.data.toList.map (·.toNat), v ≤ seen.toNat
+//lean:def r.data.size = 16 ∧ (∀ x, x < 16 → (r.data[x]!).toNat = Zstd.Huff.cnt ((w.data.toList.map (·.toNat)).map (· % 16)) x) ∧ t.toNat = Zstd.Huff.acc (fun x => (r.data[x]!).toNat) 15 ∧ (∀ v ∈ w.data.toList.map (·.toNat), v ≤ seen.toNat) ∧ ((∀ v ∈ w.data.toList.map (·.toNat), v < 16) → seen.toNat < 16)
 func counted(w []byte, r [16]uint32, t uint32, seen uint8) bool { return true }
 
 // repeats says that the first n entries are d.
@@ -333,11 +334,31 @@ func laid(s Scratch, r [16]uint32, n int) bool { return true }
 //lean:def valid ⟨s.dt, s.actualTableLog⟩ ∧ codes ⟨s.dt, s.actualTableLog⟩ ∧ Zstd.Huff.Whole s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) ∧ Zstd.Huff.Entries s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (fun x => (s.dt.single.data.toList.map (·.entry.toNat)).getD x 0)
 func made(s Scratch) bool { return true }
 
+// halves says that the first n weights are those that src has, two in a byte.
+//
+//lean:def ∀ k : Nat, k < n.toNat → (w.data[k]!).toNat = (Zstd.Huff.halves (src.data.toList.map (·.toNat))).getD k 0
+func halves(w [256]byte, src []byte, n uint8) bool { return true }
+
+// taken says that the weights in s are those that src begins with, with the last one, and that remain is what comes behind them.
+//
+//lean:def Zstd.Huff.Taken (src.data.toList.map (·.toNat)) ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (remain.data.toList.map (·.toNat))
+func taken(src []byte, s Scratch, remain []byte) bool { return true }
+
+// unfit says that src doesn't begin with the weights of a table, of 4 bits each.
+//
+//lean:def Zstd.Huff.Bad (src.data.toList.map (·.toNat))
+func unfit(src []byte) bool { return true }
+
 // after is b[n:].
 //
 //lean:requires 0 <= n && n <= len(b)
-//lean:ensures len(result) == len(b)-n
+//lean:ensures len(result) == len(b)-n && behind(b, n, result)
 func after(b []byte, n int) []byte { return slices.Clone(b[n:]) }
+
+// behind says that r is b[n:].
+//
+//lean:def r.data.toList = b.data.toList.drop n.toInt.toNat
+func behind(b []byte, n int, r []byte) bool { return true }
 
 // before is b[:n].
 //

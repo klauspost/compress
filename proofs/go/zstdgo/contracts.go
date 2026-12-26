@@ -2,6 +2,7 @@
 //
 //lean:import Bridge.Spec
 //lean:import Bridge.StartSpec
+//lean:import Bridge.InputFacts
 package zstdgo
 
 // asmOk is what the assembly asks for: Vars.Ok of the assembly proofs.
@@ -71,6 +72,8 @@ func (s *fseDecoder) fillDtable(ext *symbolExt) error {
 //lean:requires b != nil && 0 <= b.off && b.off <= len(b.b) && len(b.b) < 1<<62
 //lean:requires t <= 2 && rows(t, *ext)
 //lean:ensures result == nil ==> s != nil && good(t, *s)
+//lean:ensures result == nil ==> read(old(b).b, old(b.off), *s, b.off)
+//lean:ensures result != nil ==> refused(t, old(b).b, old(b.off))
 func (s *fseDecoder) readAndBuild(b *byteReader, t tableIndex, ext *symbolExt) error {
 	if err := s.readNCount(b, t); err != nil {
 		return err
@@ -108,6 +111,39 @@ func run(charnum, n uint16, count uint, bits uint32, buf []byte, off int) bool {
 //
 //lean:def to_.toInt = from_.toInt + n.toNat
 func moved(from_, to_ int, n uint) bool { return to_ == from_+int(n) }
+
+// same says that a and b are the same bytes.
+//
+//lean:def a = b
+func same(a, b []byte) bool { return true }
+
+// word says that x is the 4 bytes from off on.
+//
+//lean:def x.toNat = Zstd.Huff.stream (buf.data.toList.map (·.toNat)) / 2 ^ (8 * off.toInt.toNat) % 2 ^ 32
+func word(buf []byte, off int, x uint32) bool { return true }
+
+// window says that bits is what those 4 bytes have from bit count on, if at least a byte follows.
+//
+//lean:def 8 * off.toInt.toNat + count.toNat + 8 ≤ 8 * buf.data.size → bits.toNat = Zstd.Huff.stream (buf.data.toList.map (·.toNat)) / 2 ^ (8 * off.toInt.toNat) % 2 ^ 32 / 2 ^ count.toNat
+func window(buf []byte, off int, count uint, bits uint32) bool { return true }
+
+// follows says that the input from off0 on begins with a table exactly if that begins with the first charnum probabilities of s and then zeros up to n,
+// and its rest is what the input has from bit count of the byte off on.
+//
+//lean:def Zstd.Input.Follows (Zstd.Huff.stream (buf.data.toList.map (·.toNat))) (8 * buf.data.size - 8) s.actualTableLog.toNat (8 * off0.toInt.toNat + 4) ((s.norm.data.toList.map (·.toInt)).take charnum.toNat ++ List.replicate (n.toNat - charnum.toNat) 0) remaining.toInt.toNat (8 * off.toInt.toNat + count.toNat) previous0 ∧ Zstd.Huff.stream (buf.data.toList.map (·.toNat)) / 2 ^ (8 * off0.toInt.toNat) % 16 = s.actualTableLog.toNat - 5 ∧ total.toInt + remaining.toInt = 2 ^ s.actualTableLog.toNat + 1 ∧ (previous0 = true → 1 < remaining.toInt) ∧ 8 * off0.toInt.toNat + 4 ≤ 8 * off.toInt.toNat + count.toNat
+func follows(buf []byte, off0 int, s fseDecoder, charnum, n uint16, total, remaining int32, previous0 bool, off int, count uint) bool {
+	return true
+}
+
+// read says that the bytes from off0 to off are a table with the probabilities of s, and that there is no other. That is sure if a byte follows it.
+//
+//lean:def Zstd.Input.Read ((buf.data.toList.map (·.toNat)).drop off0.toInt.toNat) s.actualTableLog.toNat ((s.norm.data.toList.map (·.toInt)).take s.symbolLen.toNat) (off.toInt.toNat - off0.toInt.toNat)
+func read(buf []byte, off0 int, s fseDecoder, off int) bool { return true }
+
+// refused says that no table that the format allows is there, with a byte behind it.
+//
+//lean:def Zstd.Input.No ((buf.data.toList.map (·.toNat)).drop off0.toInt.toNat) (if Zstd.Dec.part t.toNat = .off then 8 else 9) (Zstd.Dec.codes (Zstd.Dec.part t.toNat))
+func refused(t tableIndex, buf []byte, off0 int) bool { return true }
 
 // packed says that r has the four parts.
 //

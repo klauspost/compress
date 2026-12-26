@@ -149,11 +149,18 @@ theorem good_of {t : UInt8} {d e : fseDecoder} {x : symbolExt} (v : valid d.norm
   refine ⟨q, by rw [l]; exact hq, ?_⟩
   rw [m pos]
   exact congrArg Zstd.Seq.Cell.extra (r _ _ hq)
+/-- `buildDtable` leaves what was read. -/
+theorem read_kept {l : Slice UInt8} {i j : Int64} {d e : fseDecoder} (k : kept d e) (h : read l i d j) : read l i e j := by
+  obtain ⟨k1, k2, k3⟩ := k
+  unfold read at *
+  rw [k1, k2, k3]; exact h
 theorem fseDecoder.readAndBuild.of (h : fseDecoder.readNCount.spec) : fseDecoder.readAndBuild.spec := by
   intro s b t ext
   vcgen [fseDecoder.readAndBuild, h]
   all_goals first
     | (simp_all; done)
     | (rename_i _ d _ _ _ _ _ _ _
-       refine good_of (d := d.getD default) (x := ext.getD default) ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | (simp_all; done) | skip)
+       first
+         | (refine good_of (d := d.getD default) (x := ext.getD default) ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | (simp_all; done) | skip)
+         | (refine read_kept (d := d.getD default) ?_ ?_ <;> first | (simp_all; done) | skip))
 end zstdgo
