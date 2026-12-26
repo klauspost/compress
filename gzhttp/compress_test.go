@@ -3524,12 +3524,47 @@ func TestWriteCommitsStatus(t *testing.T) {
 type statusRecordingWriter struct {
 	*httptest.ResponseRecorder
 	statuses []int
+	hints    http.Header
 }
 
 func (w *statusRecordingWriter) WriteHeader(code int) {
 	w.statuses = append(w.statuses, code)
+	if code == http.StatusEarlyHints {
+		w.hints = w.Header().Clone()
+	}
 	if code >= 200 {
 		w.ResponseRecorder.WriteHeader(code)
+	}
+}
+
+func TestNoCompressionEarlyHints(t *testing.T) {
+	for _, encoding := range []string{"gzip", "identity"} {
+		t.Run(encoding, func(t *testing.T) {
+			handler := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if encoding == "gzip" {
+					w.Header().Set(HeaderNoCompression, "1")
+				}
+				w.Header().Set("Link", "</style.css>; rel=preload")
+				w.WriteHeader(http.StatusEarlyHints)
+				if encoding == "identity" {
+					w.Header().Set(HeaderNoCompression, "1")
+				}
+				w.Write(testBody)
+			}))
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set(acceptEncoding, encoding)
+			w := &statusRecordingWriter{ResponseRecorder: httptest.NewRecorder()}
+			handler.ServeHTTP(w, req)
+
+			assertEqual(t, "</style.css>; rel=preload", w.hints.Get("Link"))
+			_, ok := w.hints[HeaderNoCompression]
+			assertEqual(t, false, ok)
+			res := w.Result()
+			_, ok = res.Header[HeaderNoCompression]
+			assertEqual(t, false, ok)
+			assertEqual(t, "", res.Header.Get(contentEncoding))
+			assertEqual(t, testBody, w.Body.Bytes())
+		})
 	}
 }
 

@@ -462,6 +462,16 @@ func (w *GzipResponseWriter) startPlain() error {
 	return err
 }
 
+// Keep the compression decision for the final response out of 1xx headers.
+func writeInformationalHeader(w http.ResponseWriter, code int) {
+	h := w.Header()
+	if values, ok := h[HeaderNoCompression]; ok {
+		delete(h, HeaderNoCompression)
+		defer func() { h[HeaderNoCompression] = values }()
+	}
+	w.WriteHeader(code)
+}
+
 // WriteHeader just saves the response code until close or GZIP effective writes.
 // In the specific case of 1xx status codes, WriteHeader is directly calling the wrapped ResponseWriter.
 func (w *GzipResponseWriter) WriteHeader(code int) {
@@ -470,7 +480,7 @@ func (w *GzipResponseWriter) WriteHeader(code int) {
 	}
 	// Handle informational headers
 	if code >= 100 && code <= 199 {
-		w.ResponseWriter.WriteHeader(code)
+		writeInformationalHeader(w.ResponseWriter, code)
 		return
 	}
 
@@ -1615,6 +1625,10 @@ func (n *NoGzipResponseWriter) Write(bytes []byte) (int, error) {
 
 func (n *NoGzipResponseWriter) WriteHeader(statusCode int) {
 	if !n.hdrCleaned {
+		if statusCode >= 100 && statusCode <= 199 && statusCode != http.StatusSwitchingProtocols {
+			writeInformationalHeader(n.ResponseWriter, statusCode)
+			return
+		}
 		n.ResponseWriter.Header().Del(HeaderNoCompression)
 		n.hdrCleaned = true
 	}
