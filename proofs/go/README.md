@@ -151,7 +151,9 @@ and adds contracts and loop invariants as comments.
   11 functions. `Bridge/Trusted.lean` proves each contract, `X.contract`, from the theorems about the assembly and one
   assumption, `X.IsAsm`: that the call begins with Go's values in memory, at the pointers and sizes that the
   `At…` and `Holds…` in the files of `Bridge/` say, in objects that do not overlap, and that it returns what the
-  code leaves there. The words of a contract need no such trust: a wrong one would have no proof.
+  code leaves there. It says this only if the input, the tables, the sequences, the history and the literals are in memory as they
+  were, and the proof of the contract shows that they are, from the machine code. So that no assembly function changes them is
+  proved. The words of a contract need no such trust: a wrong one would have no proof.
 - Nothing here proves an `IsAsm`. So it is trusted, and not proved, that the Go code that fills in the context
   passes the right pointers, that what they point to does not overlap, and that `decodeAsm`, `executeSimpleAsm`
   and `decodeSyncAsm`, which choose the function for the processor, take the one that their last arguments ask for.
