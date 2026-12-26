@@ -1128,6 +1128,18 @@ var contentTypeTests = []struct {
 		expectedGzip:         true,
 	},
 	{
+		name:                 "MIME match ignores charset case",
+		contentType:          "text/plain; charset=UTF-8",
+		acceptedContentTypes: []string{"text/plain; charset=utf-8"},
+		expectedGzip:         true,
+	},
+	{
+		name:                 "MIME match preserves boundary case",
+		contentType:          "multipart/mixed; boundary=Part",
+		acceptedContentTypes: []string{"multipart/mixed; boundary=part"},
+		expectedGzip:         false,
+	},
+	{
 		name:                 "MIME match with other directives requires all directives be equal, missing charset",
 		contentType:          "application/json",
 		acceptedContentTypes: []string{"application/json; charset=ascii"},
