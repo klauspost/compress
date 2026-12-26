@@ -87,6 +87,17 @@ and the state before it. `encgo/ctable.lean` and `Bridge/CodeFacts.lean` prove t
 involved. Such tables are what the loop in `encode` needs, for codes with a probability above 0, not too many
 extra bits, and a first state that is in the table: `fits_of` in `Bridge/FitFacts.lean`.
 
+**Making a Huffman code.** huff0's `buildCTableLog` chooses the code from how often each symbol comes. Given 2 to 256 symbols of which the last
+and at least one other are used, counts that add up to at most 2^19 - 2, and a limit of 1 to 11 bits that is enough for that many used symbols:
+
+- Exactly the symbols that are used have a code. The lengths are those of a complete code, and none is above the limit.
+- `actualTableLog` is the length of the longest.
+- The code of each symbol is the one that a decoder has for it, by RFC 8878, 4.2.1.
+- It returns no error, and does not change the histogram.
+
+`Chosen` in `Bridge/TreeSpec.lean` says this. Nothing is claimed of how short the codes are: a code that is right but compresses badly would pass. No assembly is
+involved. `treego/tree.lean` proves it, with `sort.lean` for `huffSort` and `height.lean` for `setMaxHeight`.
+
 **Writing a Huffman table.** huff0's `appendHeader` writes the lengths of a table's codes in front of a block, as
 weights. Given 2 to 256 symbols, codes of at most 11 bits, and `dst` below 2^45 bytes:
 
@@ -99,8 +110,8 @@ weights. Given 2 to 256 symbols, codes of at most 11 bits, and `dst` below 2^45 
 refuse more than Go does: compressed weights have at most 12 codes and 64 states, use at least two codes, and end exactly
 where their stream does. A half byte that is left over is 0. If the lengths are those of a complete
 code, and the last symbol has a code, then a decoder can take only one list of weights from the header, whatever
-follows it, and gets the same lengths from them: `readBack` in `Bridge/WrittenFacts.lean`. That huff0's
-`buildCTable` makes such a code is not proved.
+follows it, and gets the same lengths from them: `readBack` in `Bridge/WrittenFacts.lean`. `buildCTableLog`
+makes such a code.
 
 This is about fse's `Compress` only as `appendHeader` calls it: with at most 255 weights, their histogram,
 and a `TableLog` of 6. Nothing is claimed for other callers. It leaves its input as it was. If it returns an error, nothing is said
@@ -148,10 +159,11 @@ and adds contracts and loop invariants as comments.
   memory. There are three such pairs in `appendHeader` and fse's `Compress`. For the input and the reader's copy of it, `Compress`'s contract says that the reader still has the
   input at the end. For the histogram, and for the output and that of the bit writer, `annotate.py` stops if there is anything new where the two are the same memory;
   and `compress` changes nothing in the `Scratch`.
-- That the output of fse, and the `dst` of `appendHeader`, share no memory with the arrays in huff0's `Scratch`.
-- The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `fsego/`, `decgo/`, `encgo/` and `fencgo/`;
+- That the output of fse, and the `dst` of `appendHeader`, share no memory with the arrays in huff0's `Scratch`, and that its `cTable` and `nodes` share none with each other,
+  and `nodes` has room for 513, as `prepare` gives it.
+- The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `fsego/`, `decgo/`, `encgo/`, `fencgo/` and `treego/`;
   `Spec.lean`, `InputSpec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean`, `EncSpec.lean`,
-  `StartSpec.lean`, `CodeSpec.lean`, `WeightSpec.lean`, `WrittenSpec.lean`, `Sole` in `WeightTake.lean`, and `Codes`, `Taken` and `Bad` in `WeightInput.lean`, in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
+  `StartSpec.lean`, `CodeSpec.lean`, `WeightSpec.lean`, `WrittenSpec.lean`, `TreeSpec.lean`, `Asked` in `TreeState.lean`, `Sole` in `WeightTake.lean`, and `Codes`, `Taken` and `Bad` in `WeightInput.lean`, in `Bridge/`; `proofs/Zstd/Dec/Cell.lean`; and `Fse.lean`, `Huff.lean`, `Seq.lean`, `Exec.lean` and
   `Enc.lean` in `proofs/Zstd/Spec/`.
 
 ## What is left out or changed
@@ -239,6 +251,14 @@ In `appendHeader`, which is in `fencgo/` with other names for huff0's types:
 - The histogram and the weights that fse gets are copies, which `SetHistogram` and `setWeights` put back. In huff0 they are the same memory.
 - What it adds goes to a copy of `dst`.
 
+In `buildCTableLog`, `huffSort` and `setMaxHeight`, which are in `treego/`:
+
+- `nodes`, `huffNode` and `huffNode0` are written out as `s.nodes`, which begins at its second element here. The first, which stands behind the index -1, is a variable.
+- The nodes and the table are new memory, where huff0 can use old memory.
+- Loops over a part of an array go over a copy of that part, and the last loop goes over a copy of the table.
+- Some conditions of loops have what `count` and `nbBits` return in the place of the call, and the search for a rank in `setMaxHeight` is a function,
+  `nearest`. Otherwise go2lean does not say how these loops ended.
+
 ## What is not proved
 
 - That `ReadTable`'s table for encoding is right.
@@ -248,7 +268,7 @@ In `appendHeader`, which is in `fencgo/` with other names for huff0's types:
 - That `buildCTable` gets valid probabilities with one for each code that a block uses (`genCodes`, `chooseComp`
   and `normalizeCount`), that `setBits` adds the right number of extra bits to its tables, that `cState.init`
   finds a first state in them, `setRLE`, and the rest of `encode`.
-- That huff0 makes a complete code for `appendHeader`, and writes its streams with that code; the headers of blocks and frames; and that the
+- That huff0 calls `buildCTableLog` with the right histogram, and `appendHeader` with the table that it made, and writes its streams with that code; the headers of blocks and frames; and that the
   matches that the encoder finds are right.
 - The Go code around the xxhash functions.
 
@@ -258,8 +278,8 @@ CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
 `Decompress4X` and `restoreFromAsm`, thirteen in `decode` and `executeSimple`, fourteen in `decodeSyncSimple`, seven in the
 loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, ten in
-`ReadTable`, seven in compressed weights, twelve in `appendHeader` and fse's `Compress`, and six in `initialize` and the reader. Lean must reject each
+`ReadTable`, seven in compressed weights, twelve in `appendHeader` and fse's `Compress`, six in `buildCTableLog`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants eleven in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
+It also plants twelve in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.
 `--all-mistakes` adds nine in `readNCount`, which take much longer.

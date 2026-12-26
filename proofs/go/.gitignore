@@ -29,3 +29,6 @@
 /fencgo/header.go
 /fencgo/fencgo_gen.lean
 /fencgo/fencgo_proofs.lean
+/treego/tree.go
+/treego/treego_gen.lean
+/treego/treego_proofs.lean

@@ -1047,3 +1047,111 @@ W.write('header.go','import (\n\t"errors"\n\t"slices"\n)\n','const '+AP.const('t
  huff(AP.decl('type cTable ')),huff(AP.decl('type cTableEntry struct')),*map(W.fn,['func (s *Scratch) Histogram(','func (s *Scratch) HistogramFinished(']),huff(AP.fn('func (c cTable) appendHeader(')))
 AP.done()
 W.done()
+
+# huff0's buildCTableLog, which makes the codes of a Huffman table.
+NODES='go2lean has no two names for the same memory: nodes and huffNode are s.nodes, which begins at its second element here; the first is the variable barrier, and at reads either'
+NEAR='''			for ; nBitsToDecrease > 1; nBitsToDecrease-- {
+				highPos := rankLast[nBitsToDecrease]
+				lowPos := rankLast[nBitsToDecrease-1]
+				if highPos == noSymbol {
+					continue
+				}
+				if lowPos == noSymbol {
+					break
+				}
+				highTotal := huffNode[highPos].count()
+				lowTotal := 2 * huffNode[lowPos].count()
+				if highTotal <= lowTotal {
+					break
+				}
+			}
+'''
+ASSIGN='''	for n, val := range t {
+		nbits := val.nBits & 15
+		v := valPerRank[nbits]
+		t[n].val = v
+		valPerRank[nbits] = v + 1
+	}
+
+	return nil
+}
+'''
+ENDS='go2lean says how a loop ended only if its condition calls nothing: this is what the call returns'
+PART='go2lean has no range over a part of an array: counts gives a copy of it'
+TREECUTS=[
+('	type rankPos struct {\n		base    uint32\n		current uint32\n	}\n\n','','go2lean has no types inside functions'),
+('	nodes := s.nodes[:huffNodesLen+1]\n	s.nodes = nodes\n	nodes = nodes[1 : huffNodesLen+1]\n','	s.nodes = room(huffNodesLen)\n',NODES),
+(NEAR,'			nBitsToDecrease = nearest(s.nodes, rankLast, nBitsToDecrease)\n','the search for a rank is a function: go2lean says how a loop with a return ended, and not one with a break'),
+('		const noSymbol = 0xF0F0F0F0\n','','nearest needs this constant too'),
+('prev := nodes[','prev := s.nodes[',NODES),('			prev = nodes[','			prev = s.nodes[',NODES),('			nodes[pos&','			s.nodes[pos&',NODES),('		nodes[pos&','		s.nodes[pos&',NODES),
+('	huffNode := s.nodes[1 : huffNodesLen+1]\n	//huffNode = huffNode[: huffNodesLen]\n','',NODES),
+('''	huffNode := s.nodes[1 : huffNodesLen+1]
+
+	// This overlays the slice above, but allows "-1" index lookups.
+	// Different from reference implementation.
+	huffNode0 := s.nodes[0 : huffNodesLen+1]
+''','	var barrier nodeElt\n',NODES),
+('	huffNode0[0].setCount(','	barrier.setCount(',NODES),('huffNode0[lowS+1].count()','at(s.nodes, barrier, lowS)',NODES),('huffNode0[lowN+1].count()','at(s.nodes, barrier, lowN)',NODES),
+('huffNode0[n1+1]','s.nodes[n1]',NODES),('huffNode0[n2+1]','s.nodes[n2]',NODES),
+('	for _, v := range huffNode[:nonNullRank+1] {\n		nbPerRank[v.nbBits()]++\n','	for i := range int(nonNullRank) + 1 {\n		nbPerRank[s.nodes[i].nbBits()]++\n','go2lean has no range over a part of a slice here'),
+('	for _, v := range huffNode[:nonNullRank+1] {\n		s.cTable[v.symbol()].nBits = v.nbBits()\n','	for i := range int(nonNullRank) + 1 {\n		s.cTable[s.nodes[i].symbol()].nBits = s.nodes[i].nbBits()\n','go2lean has no range over a part of a slice here'),
+('		huffNode[n].setNbBits(huffNode[huffNode[n].parent()].nbBits() + 1)\n','		up := huffNode[n].parent()\n		huffNode[n].setNbBits(huffNode[up].nbBits() + 1)\n','go2lean has no call inside an index here'),
+('for huffNode[nonNullRank].count() == 0 {','for uint32(huffNode[nonNullRank]) == 0 {',ENDS),('c > prev.count() {','c > uint32(prev) {',ENDS),
+('for huffNode[n].nbBits() > maxNbBits','for uint8(huffNode[n]>>56) > maxNbBits',ENDS),('for huffNode[n].nbBits() == maxNbBits','for uint8(huffNode[n]>>56) == maxNbBits',ENDS),
+('huffNode[','s.nodes[',NODES),
+('	for _, v := range s.count[:s.symbolLen] {\n','	for i, v := range counts(s.count, s.symbolLen) {\n		_ = i\n',PART),('	for n, c := range s.count[:s.symbolLen] {','	for n, c := range counts(s.count, s.symbolLen) {',PART),
+('	for n := range rank[:maxBitLength] {','	for n := range maxBitLength {','go2lean has no range over a part of an array'),('	for i := range rankLast[:] {','	for i := range rankLast {','go2lean has no range over a part of an array'),
+('''	if cap(s.cTable) < maxSymbolValue+1 {
+		s.cTable = make([]cTableEntry, s.symbolLen, maxSymbolValue+1)
+	} else {
+		s.cTable = s.cTable[:s.symbolLen]
+		for i := range s.cTable {
+			s.cTable[i] = cTableEntry{}
+		}
+	}
+''','	s.cTable = make([]cTableEntry, s.symbolLen)\n','go2lean has no capacity: the table is new memory'),
+('	t := s.cTable[:s.symbolLen]\n'+ASSIGN,'	t := slices.Clone(s.cTable)\n'+ASSIGN.replace('t[n].val','s.cTable[n].val'),'t is s.cTable, which go2lean does not allow: the loop goes over a copy, of which it reads each element before the element is written'),
+]
+K='s != nil && kept(*old(s), *s) && '
+E='s != nil && emptied(*old(s), *s) && '
+TREELOOPS=[
+('	for i, v := range counts(s.count, s.symbolLen) {','invariant '+K+'len(s.nodes) == 512 && tallied(*s, rank, i)'),
+('	for n := maxBitLength; n > 0; n-- {','invariant '+K+'len(s.nodes) == 512 && 0 <= n && summed(*s, rank, n)\ndecreases n'),
+('	for n := range maxBitLength {','invariant '+K+'len(s.nodes) == 512 && copied(*s, rank, n)'),
+('	for n, c := range counts(s.count, s.symbolLen) {','invariant '+K+'sorting(*s, rank, n)'),
+('		for pos > rank[r].base && c > uint32(prev) {','invariant '+K+'moving(*s, rank, n, c, r, pos, prev)\ndecreases pos'),
+('	for uint8(s.nodes[n]>>56) > maxNbBits {','invariant '+K+'relined(*old(s), *s) && cutting(*old(s), *s, lastNonNull, n, totalCost)\ndecreases n'),
+('	for uint8(s.nodes[n]>>56) == maxNbBits {','invariant skipping(*s, lastNonNull, n)\ndecreases n'),
+('		for i := range rankLast {','invariant blank(rankLast, i)'),
+('			for pos := int(n); pos >= 0; pos-- {','invariant finding(*s, rankLast, lastNonNull, currentNbBits, pos)\ndecreases pos + 1'),
+('		for totalCost > 0 {','invariant '+K+'relined(*old(s), *s) && paying(*s, rankLast, lastNonNull, n, totalCost)\ndecreases totalCost'),
+('			for (nBitsToDecrease <= tableLogMax) && (rankLast[nBitsToDecrease] == noSymbol) {','invariant seeking(rankLast, nBitsToDecrease, totalCost)\ndecreases 13 - int(nBitsToDecrease)'),
+('		for totalCost < 0 { /* Sometimes, cost correction overshoot */','invariant '+K+'relined(*old(s), *s) && totalCost <= 0 && paying(*s, rankLast, lastNonNull, n, totalCost)\ndecreases -totalCost'),
+('				for uint8(s.nodes[n]>>56) == maxNbBits {','invariant skipping(*s, lastNonNull, n)\ndecreases n'),
+('	for uint32(s.nodes[nonNullRank]) == 0 {','invariant '+E+'ending(*s, nonNullRank)\ndecreases nonNullRank'),
+('	for n := nodeNb; n <= nodeRoot; n++ {','invariant '+E+'filling(*s, nonNullRank, nodeNb, lowS, lowN, n)\ndecreases int(nodeRoot) + 1 - int(n)'),
+('	for nodeNb <= nodeRoot {','invariant '+E+'growing(*s, nonNullRank, nodeNb, lowS, lowN, nodeRoot)\ndecreases int(nodeRoot) + 1 - int(nodeNb)'),
+('	for n := nodeRoot - 1; n >= startNode; n-- {','invariant '+E+'falling(*s, nonNullRank, n)\ndecreases int(n)'),
+('	for n := uint16(0); n <= nonNullRank; n++ {','invariant '+E+'landing(*s, nonNullRank, n)\ndecreases int(nonNullRank) + 1 - int(n)'),
+('	for i := range int(nonNullRank) + 1 {\n		nbPerRank[s.nodes[i].nbBits()]++','invariant ranking(*s, nbPerRank, i)'),
+('		for n := maxNbBits; n > 0; n-- {','invariant starting(*s, nonNullRank, valPerRank, n, min)\ndecreases n'),
+('	for i := range int(nonNullRank) + 1 {\n		s.cTable[s.nodes[i].symbol()].nBits = s.nodes[i].nbBits()','invariant s != nil && coding(*old(s), *s) && limited(*s, nonNullRank) && started(*s, nonNullRank, valPerRank) && given(*s, i)'),
+('	for n, val := range t {','invariant s != nil && coding(*old(s), *s) && limited(*s, nonNullRank) && valued(*s, nonNullRank, t, valPerRank, n)'),
+]
+TREECONTRACTS={
+'func highBit32(':'requires val != 0\nensures isLog(val, n)',
+'func makeNodeElt(':'ensures isNode(result, count, symbol)',
+**{f'func (e *nodeElt) {m}(':f'requires e != nil\nensures {p}(*e, result)' for m,p in (('count','isCount'),('parent','isParent'),('symbol','isSymbol'),('nbBits','isBits'))},
+**{f'func (e *nodeElt) {m}(':f'requires e != nil{r}\nensures e != nil && {p}(*old(e), *e, {x})' for m,r,p,x in (('setCount','','putCount','c'),('setParent',' && 0 <= p','putParent','p'),('setNbBits','','putBits','n'))},
+'func (s *Scratch) huffSort(':'requires s != nil && asked(*s)\nensures s != nil && kept(*old(s), *s) && sorted(*s)',
+'func (s *Scratch) setMaxHeight(':'requires s != nil && uneven(*s, lastNonNull)\nensures s != nil && kept(*old(s), *s) && levelled(*old(s), *s, lastNonNull, result)',
+'func (s *Scratch) buildCTableLog(':'requires s != nil && asked(*s)\nensures result == nil && s != nil && coding(*old(s), *s) && coded(*s)',
+}
+T=Package('treego','huff0',['compress.go','huff0.go'],TREECUTS,TREELOOPS,TREECONTRACTS)
+near=re.sub('^\t\t','',NEAR,flags=re.M).replace('break','return nBitsToDecrease').replace('huffNode[','nodes[')
+T.write('tree.go','import (\n\t"fmt"\n\t"math/bits"\n\t"slices"\n)\n','const (\n'+T.find(r'^\tmaxSymbolValue = \d+$','the constant maxSymbolValue').group(0)+'\n'+'\n'.join(map(T.const,['tableLogMax','huffNodesLen','huffNodesMask']))+'\n\tnoSymbol = 0xF0F0F0F0\n)\n',
+ T.decl('type cTableEntry struct'),'type rankPos struct {\n\tbase    uint32\n\tcurrent uint32\n}\n','// Scratch has the fields of huff0\'s that buildCTableLog uses.\ntype Scratch struct {\n'+T.fields('Scratch',['count','symbolLen','actualTableLog','cTable','nodes']).replace(' cTable //',' []cTableEntry //')+'\n}\n',
+ T.fn('func highBit32('),T.decl('type nodeElt '),*map(T.fn,['func makeNodeElt(',*('func (e *nodeElt) '+m+'(' for m in ('count','parent','symbol','nbBits','setCount','setParent','setNbBits')),'func (s *Scratch) huffSort(','func (s *Scratch) setMaxHeight(','func (s *Scratch) buildCTableLog(']),
+ '// nearest is the loop of setMaxHeight that looks for the rank to give up bits.\n//\n'+lean('requires 1 <= nBitsToDecrease && nBitsToDecrease <= 12 && ranked(nodes, rankLast)\nensures picked(rankLast, nBitsToDecrease, result)')+'func nearest(nodes []nodeElt, rankLast [tableLogMax + 2]uint32, nBitsToDecrease uint8) uint8 {\n'
+ +lean('invariant 1 <= nBitsToDecrease && nBitsToDecrease <= old(nBitsToDecrease)\ndecreases nBitsToDecrease','\t')+near+'	return nBitsToDecrease\n}\n')
+T.done()
