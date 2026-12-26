@@ -202,7 +202,7 @@ SLOW={
  'readNCount does not check the sum':('zstdgo/fse.go','	if gotTotal != 1<<s.actualTableLog {\n		return fmt.Errorf("corruption detected (total %d != %d)", gotTotal, 1<<s.actualTableLog)\n	}\n','','zstdgo.main',r'valid .*norm .*'),
  'readNCount does not check the number of symbols':('zstdgo/fse.go','	if s.symbolLen > maxSymbol+1 {\n		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)\n	}\n','','zstdgo.main',r'toNat ≤ 53$'),
 }
-# name: (a file of zstd or huff0, its code, what is there instead). The others change the copies that annotate.py makes; it must stop at these.
+# name: (a file of zstd, huff0 or fse, its code, what is there instead). The others change the copies that annotate.py makes; it must stop at these.
 SOURCE={
  'ReadTable writes the entries of a symbol to the wrong place':('huff0/decompress.go','s.dt.single[*rank : *rank+length]','s.dt.single[*rank&^1 : *rank&^1+length]'),
  'ReadTable changes an entry after it has made it':('huff0/decompress.go','\t\tsingle := s.dt.single[*rank : *rank+length]\n','\t\tsingle := s.dt.single[*rank : *rank+length]\n\t\td.entry ^= 0x100\n'),
@@ -212,6 +212,7 @@ SOURCE={
  'Decompress1X fills in the context before the reader is ready for the assembly':('huff0/decompress_asm.go','\t\tbr.prepareForAsm()\n\t\tctx := decompress1xContext{\n','\t\tctx := decompress1xContext{\n\t\t\tpeekBits: 0,\n\t\t}\n\t\tbr.prepareForAsm()\n\t\tctx = decompress1xContext{\n'),
  'Decompress4X takes the number of symbols before the assembly has run':('huff0/decompress_asm.go','\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b','\t\tdecoded = ctx.decoded\n\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b'),
  'the assembly of buildDtable gets the wrong probabilities':('zstd/fse_decoder_asm.go','&s.norm[0]','&s.norm[1]'),
+ 'fse.Decompress skips the first byte of its input':('fse/fse.go','\ts.br.init(in)\n','\ts.br.init(in[1:])\n'),
 }
 def planted(f,a,b):
     """What annotate.py says with a mistake in the shipped code, in a copy of it."""

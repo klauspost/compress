@@ -58,7 +58,8 @@ class Package:
         if '-v' in sys.argv:
             for w in dict.fromkeys(w for _,_,w in p.cuts): print(f'{p.name}, changed:',w)
 
-# The Go code that go2lean does not see and the proofs trust: it fills in a context for the assembly, chooses the function for the processor, or loads.
+# The Go code that go2lean does not see and the proofs trust: it fills in a context for the assembly, chooses the function for the processor, loads,
+# or is a function that a cut leaves out.
 # A change of it stops here, so that somebody reads it: see "What is trusted" in README.md. The numbers are hashes of the file's //go:build line and the code without its doc comment.
 TRUSTED={
  'zstd/fse_decoder_asm.go':{'type buildDtableAsmContext struct':'74be6e6abc9b5160','func (s *fseDecoder) fillDtable(':'760311d975895044'},
@@ -71,6 +72,10 @@ TRUSTED={
  'huff0/decompress_asm.go':{'type decompress1xContext struct':'d5ad5cbe692f396b','type decompress4xContext struct':'9548e852c555dce0'},
  'huff0/decompress_amd64.go':{'func decompress1x_4b_main_loop_asm(':'4883e2519019d2db','func decompress1x_8b_main_loop_asm(':'e15325bd334b9c14','func decompress1x_main_loop_asm(':'0e717b356be04af6','func decompress4x_4b_main_loop_asm(':'44489a1eb7bfb094','func decompress4x_8b_main_loop_asm(':'bf47945fe3a39b59','func decompress4x_main_loop_asm(':'813e7c458a84bea7'},
  'huff0/decompress_arm64.go':{'func decompress1x_4b_main_loop_asm(':'d34b973032c10040','func decompress1x_8b_main_loop_asm(':'0c9099fc2d69c3c9','func decompress1x_main_loop_asm(':'7d2f41d96b03eee3','func decompress4x_4b_main_loop_asm(':'1669ac812cb8f4ec','func decompress4x_8b_main_loop_asm(':'6326755fcef4c705','func decompress4x_main_loop_asm(':'173b395acc034cee'},
+ 'fse/fse.go':{'func (s *Scratch) prepare(':'b598a9f3fa319f67','func (s *Scratch) cleanup(':'a5a5758e0ecf1768'},
+ 'fse/bytereader.go':{'func (b *byteReader) init(':'db408caf995f04a3','func (b byteReader) unread(':'826707e66cd8d195'},
+ 'fse/decompress.go':{'func (s *Scratch) allocDtable(':'9c83e58d74b89f4b'},
+ 'huff0/huff0.go':{'func (s *Scratch) prepare(':'1682476c735f6b41'},
  'internal/le/unsafe_enabled.go':{'func Load32[':'f983e059d082ec75','func Load64[':'351d7993697fec86'},
  'internal/le/unsafe_disabled.go':{'func Load32[':'e509ef218815b4c3','func Load64[':'3bc704f2b0b6eb44'},
 }
@@ -744,7 +749,7 @@ FCUTS=[
 END='an invariant of go2lean holds at a break too, so the loop returns what stands behind it'
 FCUTS+=[(f'			s.Out = append(s.Out, {a}.final(), {b}.final())\n			break\n',f'			s.Out = append(s.Out, {a}.final(s.decTable), {b}.final(s.decTable))\n			return br.close()\n',END) for a,b in (('s1','s2'),('s2','s1'))]+[('	}\n	return br.close()\n}\n','	}\n}\n',END)]
 FCUTS+=[
-('	s, err := s.prepare(b)\n	if err != nil {\n		return nil, err\n	}\n	defer s.cleanup()\n','	br := &byteReader{b: slices.Clone(b)}\n','prepare is one line: the reader gets b. What else it does is for the size of the output and for encoding, and it can only complain of a TableLog, which huff0 does not set'),
+('	s, err := s.prepare(b)\n	if err != nil {\n		return nil, err\n	}\n	defer s.cleanup()\n','	br := &byteReader{b: slices.Clone(b)}\n','prepare is one line: the reader gets b. What else it does is for the size of the output and for encoding, and it can only complain of a TableLog above 12, where huff0 sets none or 6'),
 ('	err = s.readNCount()\n','	err := s.readNCount(br)\n',ALIAS+': the reader is a parameter, not a field of the Scratch'),
 ('	err = s.decompress()\n','	err = s.decompress(unread(*br))\n',ALIAS+': the bit reader is a variable, not a field, and the stream is a parameter'),
 ]

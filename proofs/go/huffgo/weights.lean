@@ -3,10 +3,24 @@ import fsego.main
 /-! The contract of `fseWeights`, which stands for `ReadTable`'s call of `fse.Decompress`, from what is proved of `fse.Decompress`. -/
 open Go2Lean Std.WP
 namespace huffgo
-/-- **Trusted**: `fseWeights` is `fse.Decompress` with a `Scratch` whose limit is 255 and whose output begins empty in `s.huffWeight`. Up to 255 weights have room there. -/
-def Scratch.fseWeights.IsCall : Prop := ∀ (s : Scratch) (x : Slice UInt8), s.huffWeight.data.size = 256 → ∃ f : fsego.Scratch, f.norm.data.size = 256 ∧ f.DecompressLimit.toInt = 255 ∧
-  ∀ out err f', fsego.Decompress x (some f) = .ok (out, err, f') → ∃ n s', Scratch.fseWeights (some s) x = .ok (n, err, some s') ∧ n.toInt = out.data.size ∧ s'.huffWeight.data.size = 256 ∧
+/-- `g` is `fse.Decompress` with a `Scratch` whose limit is 255 and whose output begins empty in `s.huffWeight`. Up to 255 weights have room there. -/
+def Scratch.fseWeights.IsCallOf (g : Option Scratch → Slice UInt8 → GoM (Int64 × Option Go2Lean.Err × Option Scratch)) : Prop := ∀ (s : Scratch) (x : Slice UInt8), s.huffWeight.data.size = 256 → ∃ f : fsego.Scratch, f.norm.data.size = 256 ∧ f.DecompressLimit.toInt = 255 ∧
+  ∀ out err f', fsego.Decompress x (some f) = .ok (out, err, f') → ∃ n s', g (some s) x = .ok (n, err, some s') ∧ n.toInt = out.data.size ∧ s'.huffWeight.data.size = 256 ∧
     (out.data.size ≤ 255 → s'.huffWeight.data.toList.take out.data.size = out.data.toList)
+/-- **Trusted**: `ReadTable`'s call is one. -/
+def Scratch.fseWeights.IsCall : Prop := IsCallOf Scratch.fseWeights
+/-- That asks for nothing impossible: some function is one, which puts zeros behind the output. -/
+theorem Scratch.fseWeights.possible : ∃ g, IsCallOf g := by
+  let pad (l : List UInt8) := (l ++ List.replicate 256 0).take 256
+  have len (l) : (pad l).length = 256 := by show (List.take 256 (l ++ List.replicate 256 0)).length = 256; rw [List.length_take, List.length_append, List.length_replicate]; omega
+  let f0 : fsego.Scratch := { DecompressLimit := 255 }
+  refine ⟨fun s x => match s, fsego.Decompress x (some f0) with
+    | some s, .ok (out, err, _) => .ok (Int64.ofNat out.data.size, err, some { s with huffWeight := Slice.mk (pad out.data.toList).toArray (by rw [List.size_toArray, len]; decide) })
+    | _, _ => default, fun s x _ => ⟨f0, ?_, by decide, fun out err f' h => ⟨_, _, by simp only [h]; rfl, Int64.toInt_ofNat_of_lt out.size_lt, ?_, fun h => ?_⟩⟩⟩
+  · show (List.replicate 256 (0 : Int16)).toArray.size = 256; rw [List.size_toArray, List.length_replicate]
+  · show (pad out.data.toList).toArray.size = 256; rw [List.size_toArray, len]
+  · show (pad out.data.toList).take _ = _
+    simp only [pad]; rw [List.take_take, Nat.min_eq_left (by omega), ← Array.length_toList, List.take_left]
 theorem Scratch.fseWeights.contract (h : IsCall) : spec := by
   refine fun s x => Go2Lean.Std.triple_of fun ⟨⟨⟨hs, h256⟩, hx⟩, low⟩ => ?_
   rcases s with _ | s; · exact absurd rfl hs
