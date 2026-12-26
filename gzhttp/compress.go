@@ -813,7 +813,15 @@ func (pct parsedContentType) equals(mediaType string, params map[string]string) 
 		return false
 	}
 	for k, v := range pct.params {
-		if w, ok := params[k]; !ok || v != w {
+		w, ok := params[k]
+		if !ok {
+			return false
+		}
+		// Charset names are case-insensitive (RFC 9110, section 8.3.2).
+		if k == "charset" && asciiEqualFold(v, w) {
+			continue
+		}
+		if v != w {
 			return false
 		}
 	}
@@ -1133,8 +1141,8 @@ func EnableGzip(enable bool) option {
 // the Content-Type header to before compressing. If none
 // match, the response will be returned as-is.
 //
-// Content types are compared in a case-insensitive, whitespace-ignored
-// manner.
+// Media types, parameter names and charset values are compared without
+// regard to case. Other parameter values must match exactly.
 //
 // A MIME type without any other directive will match a content type
 // that has the same MIME type, regardless of that content type's other
@@ -1167,8 +1175,8 @@ func ContentTypes(types []string) option {
 // the Content-Type header to before compressing. If none
 // match, the response will be compressed.
 //
-// Content types are compared in a case-insensitive, whitespace-ignored
-// manner.
+// Media types, parameter names and charset values are compared without
+// regard to case. Other parameter values must match exactly.
 //
 // A MIME type without any other directive will match a content type
 // that has the same MIME type, regardless of that content type's other
