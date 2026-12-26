@@ -3002,6 +3002,49 @@ func TestDecoderResetWithOptionsAppliesToDecodeAll(t *testing.T) {
 	})
 }
 
+// A frame that claims 1<<63 bytes is above any limit, also the highest one that
+// WithDecoderMaxMemory accepts.
+func TestDecoderMaxMemoryHighest(t *testing.T) {
+	enc, err := NewWriter(nil, WithEncoderConcurrency(1), WithEncoderCRC(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	want := bytes.Repeat([]byte("zstandard "), 1000)
+	valid := enc.EncodeAll(want, nil)
+	var h Header
+	if err := h.Decode(valid); err != nil {
+		t.Fatal(err)
+	}
+	// Not single segment, 8 bytes of content size, 1 MiB window.
+	claim := func(size uint64) []byte {
+		b := append([]byte(frameMagic), 3<<6, 10<<3)
+		b = binary.LittleEndian.AppendUint64(b, size)
+		return append(b, valid[h.HeaderSize:]...)
+	}
+	dec, err := NewReader(nil, WithDecoderConcurrency(1), WithDecoderMaxMemory(1<<63))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	for _, tc := range []struct {
+		size uint64
+		err  error
+	}{
+		{uint64(len(want)), nil},
+		{1<<63 - 1, ErrFrameSizeMismatch},
+		{1 << 63, ErrDecoderSizeExceeded},
+	} {
+		got, err := dec.DecodeAll(claim(tc.size), nil)
+		if !errors.Is(err, tc.err) {
+			t.Errorf("size %d: got error %v, want %v", tc.size, err, tc.err)
+		}
+		if err == nil && !bytes.Equal(got, want) {
+			t.Errorf("size %d: wrong output", tc.size)
+		}
+	}
+}
+
 func TestDecoderResetWithOptionsAppliesToReusedAsyncStream(t *testing.T) {
 	makeFrame := func(window byte) []byte {
 		var compressed bytes.Buffer
