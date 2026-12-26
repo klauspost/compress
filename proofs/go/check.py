@@ -131,7 +131,7 @@ MISTAKES={
  'decodeSync forgets the slack for the last block of a frame':('decgo/sync.go','outCap-len(s.out)-compressedBlockOverAlloc < min','outCap-len(s.out) < min','decgo.sync',r'^¬.* - s\.out\.len - 32 < min '),
  'decodeSync forgets the slack that the literals need':('decgo/sync.go','s.litCap < len(s.literals)+compressedBlockOverAlloc','s.litCap < len(s.literals)','decgo.sync',r'^¬s\.litCap < s\.literals\.len \+ 32$'),
  'decodeSync does not add the dictionary to the window':('decgo/sync.go','		windowSize += len(s.dict)\n','','decgo.sync',r'^(written|rejected) '),
- 'decodeSync does not give the dictionary to the assembly':('decgo/sync.go','		hist = s.dict\n','','decgo.sync',r'^(written|rejected) '),
+ 'decodeSync does not give the dictionary to the assembly':('decgo/sync.go','		hist = slices.Clone(s.dict)\n','','decgo.sync',r'^(written|rejected) '),
  'decodeSync takes a dictionary when there is history':('decgo/sync.go','len(hist) == 0 && len(s.out)','len(s.out)','decgo.sync',r'^hist\.len = 0$'),
  'decodeSync takes the slack away when it caps the output':('decgo/sync.go','			maxOut += compressedBlockOverAlloc\n','			maxOut += 0 * compressedBlockOverAlloc\n','decgo.sync',r'^(written|rejected) '),
  'decodeSync does not start the size at 0':('decgo/sync.go','	s.seqSize = 0\n','','decgo.sync',r'^s\.seqSize\.toInt = 0$'),

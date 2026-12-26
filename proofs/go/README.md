@@ -171,6 +171,8 @@ In `decode`, `executeSimple` and `decodeSyncSimple`:
   `outCap` is the least that Go guarantees.
 - `executeSimple` puts the longer output in new memory, where zstd reslices the old. So does
   `decodeSyncSimple`.
+- In `decodeSyncSimple`, `hist` is a copy of the dictionary, not the dictionary itself. Nothing writes to
+  either: the proof of the assembly says so for its part.
 - The debug output is left out.
 
 Of `encode`, only the loop that calls the assembly is here, as a function `encodeSeqs`: its parameters
