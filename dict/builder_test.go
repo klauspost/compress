@@ -162,13 +162,11 @@ func jsonRecords(rng *rand.Rand, n int) [][]byte {
 	return records
 }
 
-// Building twice from the same input gives the same dictionary,
-// whatever the order the builder's maps are iterated in.
+// Building twice from the same input gives the same dictionary.
 func TestBuildDictDeterministic(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	records := jsonRecords(rng, 100)
-	// Different values at the same place in equal shares of the samples
-	// tie as followers on both count and offset.
+	// Different values at the same place in equal shares of the samples tie on count.
 	tied := make([][]byte, 100)
 	for i := range tied {
 		tied[i] = fmt.Appendf(nil, "commonprefix_%s_suffixcommon_%08x", strings.Repeat(string(rune('A'+i%4)), 16), rng.Uint32())
@@ -195,6 +193,67 @@ func TestBuildDictDeterministic(t *testing.T) {
 						}
 					}
 				})
+			}
+		}
+	}
+}
+
+// The samples are random bytes followed by one of 40 parts, and all the parts fit in the dictionary.
+func TestBuildDictFindsSharedContent(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	random := func(n int) []byte {
+		b := make([]byte, n)
+		rng.Read(b)
+		return b
+	}
+	parts := make([][]byte, 40)
+	for i := range parts {
+		parts[i] = random(64)
+	}
+	records := make([][]byte, 2000)
+	for i := range records {
+		records[i] = append(random(16), parts[rng.Intn(len(parts))]...)
+	}
+	samples, others := records[:1000], records[1000:]
+	compressed := func(history []byte) (n int) {
+		enc, err := zstd.NewWriter(nil, zstd.WithEncoderDictRaw(1, history))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer enc.Close()
+		for _, b := range others {
+			n += len(enc.EncodeAll(b, nil))
+		}
+		return n
+	}
+	ideal := bytes.Join(parts, nil)
+	want := compressed(ideal)
+	for _, hb := range []int{4, 5, 6, 7, 8} {
+		d, err := BuildRawDict(samples, Options{MaxDictSize: len(ideal), HashBytes: hb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := compressed(d); got > want+want/10 {
+			t.Errorf("HashBytes %d: compressed to %d bytes, want close to %d", hb, got, want)
+		}
+	}
+}
+
+func TestBuildDictKeepsRepeats(t *testing.T) {
+	for _, shared := range []string{strings.Repeat("A", 40), strings.Repeat("HOT_", 10)} {
+		rng := rand.New(rand.NewSource(1))
+		var samples [][]byte
+		for range 20 {
+			b := make([]byte, 200)
+			rng.Read(b)
+			samples = append(samples, append([]byte(shared), b...))
+		}
+		for hashBytes := 4; hashBytes <= 8; hashBytes++ {
+			d, err := BuildRawDict(samples, Options{MaxDictSize: 1024, HashBytes: hashBytes})
+			if err != nil {
+				t.Errorf("%q, HashBytes %d: %v", shared, hashBytes, err)
+			} else if !bytes.Contains(d, []byte(shared)) {
+				t.Errorf("%q, HashBytes %d: not in dictionary %q", shared, hashBytes, d)
 			}
 		}
 	}
