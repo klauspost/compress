@@ -98,7 +98,6 @@ roots = [
   "fencgo.compress",
   "fencgo.count",
   "fencgo.fencgo_gen",
-  "fencgo.fencgo_proofs",
   "fencgo.header",
   "fencgo.lemmasb",
   "fencgo.lemmasc",
