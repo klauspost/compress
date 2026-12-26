@@ -2,12 +2,10 @@
 
 This is an *experimental* dictionary builder for Zstandard, S2, LZ4, deflate and more.
 
-This diverges from the Zstandard dictionary builder, and may have some failure scenarios for very small or uniform inputs.
+It uses the COVER algorithm, like the Zstandard dictionary builder: the dictionary is filled with the segments that have most content in common with the other samples.
+The segment length is chosen by compressing some of the samples with dictionaries built from the others.
 
-Dictionaries returned should all be valid, but if very little data is supplied, it may not be able to generate a dictionary.
-
-With a large, diverse sample set, it will generate a dictionary that can compete with the Zstandard dictionary builder,
-but for very similar data it will not be able to generate a dictionary that is as good.
+Dictionaries returned should all be valid, but if the samples have little in common, or are all identical, it may not be able to generate a dictionary.
 
 Feedback is welcome.
 

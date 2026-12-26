@@ -170,31 +170,40 @@ func TestBuildDictHomogeneousCorpusValidOffsets(t *testing.T) {
 	}
 }
 
-func TestBuildDictFullyMatchableCorpusReturnsError(t *testing.T) {
-	block := bytes.Repeat([]byte("ABCDABCDABCDABCD"), 64)
-	var contents [][]byte
-	var history []byte
-	for range 32 {
-		contents = append(contents, block)
-		history = append(history, block...)
-	}
-
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("BuildDict panicked for fully matchable corpus: %v", r)
-		}
-	}()
-	_, err := BuildDict(BuildDictOptions{
-		ID:       1,
-		Contents: contents,
-		History:  history,
-		Level:    SpeedDefault,
-	})
-	if err == nil {
-		t.Fatal("BuildDict succeeded for corpus with no literals; want error")
-	}
-	if !strings.Contains(err.Error(), "0 literals") {
-		t.Fatalf("BuildDict error = %v, want mention 0 literals", err)
+func TestBuildDictFullyMatchableCorpus(t *testing.T) {
+	for _, pattern := range []string{"ABCDABCDABCDABCD", "AAAAAAAAAAAAAAAA"} {
+		t.Run(pattern[:4], func(t *testing.T) {
+			block := bytes.Repeat([]byte(pattern), 64)
+			var contents [][]byte
+			var history []byte
+			for range 32 {
+				contents = append(contents, block)
+				history = append(history, block...)
+			}
+			dict, err := BuildDict(BuildDictOptions{
+				ID:       1,
+				Contents: contents,
+				History:  history,
+				Level:    SpeedDefault,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			enc, err := NewWriter(nil, WithEncoderDict(dict), WithEncoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer enc.Close()
+			dec, err := NewReader(nil, WithDecoderDicts(dict), WithDecoderConcurrency(1))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dec.Close()
+			literals := []byte(strings.Repeat("ABDCBADC", 16) + "not in the history")
+			for _, src := range [][]byte{block, literals} {
+				roundTrip(t, dec, enc.EncodeAll(src, nil), src)
+			}
+		})
 	}
 }
 
