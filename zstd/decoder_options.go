@@ -7,6 +7,7 @@ package zstd
 import (
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"runtime"
 )
@@ -97,7 +98,8 @@ func WithDecoderMaxMemory(n uint64) DOption {
 		if n > 1<<63 {
 			return errors.New("WithDecoderMaxmemory must be less than 1 << 63")
 		}
-		o.maxDecodedSize = n
+		// Sizes up to the limit must fit in an int64.
+		o.maxDecodedSize = min(n, math.MaxInt64)
 		return nil
 	}
 }
