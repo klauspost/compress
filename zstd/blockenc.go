@@ -399,12 +399,12 @@ func (b *blockEnc) encodeLits(lits []byte, raw bool) error {
 	} else {
 		err = huff0.ErrIncompressible
 	}
-	if err == nil && len(out)+5 >= len(lits) {
+	if err == nil && len(out)+6 >= len(lits) {
 		// If we are close, we may still be worse than raw: the header takes
 		// up to 5 bytes, and the block 1 more for the sequence count.
 		var lh literalsHeader
 		lh.setSizes(len(out), len(lits), single)
-		if len(out)+lh.size() >= len(lits) {
+		if len(out)+lh.size()+1 >= len(lits) {
 			err = huff0.ErrIncompressible
 			b.dropUnwrittenTable(reUsed)
 		}
