@@ -212,4 +212,4 @@ loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 It also plants eight in the code of zstd and huff0 itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.
-`--all-mistakes` adds seven in `readNCount`, which take much longer.
+`--all-mistakes` adds eight in `readNCount`, which take much longer.

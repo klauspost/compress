@@ -127,7 +127,7 @@ CONTRACTS={
 requires b != nil && 0 <= b.off && b.off <= len(b.b) && len(b.b) < 1<<62
 requires t <= 2
 decreases 4-(len(b.b)-b.off)
-ensures result == nil ==> b != nil && 0 <= b.off
+ensures result == nil ==> b != nil && 0 <= b.off && b.off <= len(b.b)
 ensures result == nil ==> valid(s.norm, s.symbolLen, s.actualTableLog)
 ensures result == nil ==> s.symbolLen <= 53 && known(t, s.symbolLen)
 ensures result == nil ==> s != nil && len(s.dt) == 512 && allowed(t, s.actualTableLog)

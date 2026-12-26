@@ -163,4 +163,5 @@ theorem fseDecoder.readAndBuild.of (h : fseDecoder.readNCount.spec) : fseDecoder
        first
          | (refine good_of (d := d.getD default) (x := ext.getD default) ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | (simp_all; done) | skip)
          | (refine read_kept (d := d.getD default) ?_ ?_ <;> first | (simp_all; done) | skip))
+    | skip
 end zstdgo

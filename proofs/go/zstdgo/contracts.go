@@ -72,6 +72,7 @@ func (s *fseDecoder) fillDtable(ext *symbolExt) error {
 //lean:requires b != nil && 0 <= b.off && b.off <= len(b.b) && len(b.b) < 1<<62
 //lean:requires t <= 2 && rows(t, *ext)
 //lean:ensures result == nil ==> s != nil && good(t, *s)
+//lean:ensures result == nil ==> b != nil && 0 <= b.off && b.off <= len(b.b)
 //lean:ensures result == nil ==> read(old(b).b, old(b.off), *s, b.off)
 //lean:ensures result != nil ==> refused(t, old(b).b, old(b.off))
 func (s *fseDecoder) readAndBuild(b *byteReader, t tableIndex, ext *symbolExt) error {
