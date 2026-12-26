@@ -391,7 +391,9 @@ func BuildDict(o BuildDictOptions) ([]byte, error) {
 		return nil, fmt.Errorf("%d blocks, %d sequences found", nUsed, seqs)
 	}
 	if litTotal == 0 {
-		return nil, errors.New("0 literals found")
+		// The history covers all contents. Expect literals like the history.
+		addValues(&remain, hist)
+		litTotal = len(hist)
 	}
 	if debug {
 		println("Sequences:", seqs, "Blocks:", nUsed, "Literals:", litTotal)
