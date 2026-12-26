@@ -159,6 +159,9 @@ and adds contracts and loop invariants as comments.
   memory. There are three such pairs in `appendHeader` and fse's `Compress`. For the input and the reader's copy of it, `Compress`'s contract says that the reader still has the
   input at the end. For the histogram, and for the output and that of the bit writer, `annotate.py` stops if there is anything new where the two are the same memory;
   and `compress` changes nothing in the `Scratch`.
+  A contract speaks only of the start and the end, so a change that is undone in between would get past it. That is why `annotate.py` also has, for each function that uses
+  shared memory where the model has a copy, the names of that memory and a hash of the lines that say them (`SHARED`). It stops when one of these lines changes or a new one
+  comes, so that somebody reads them again. That such a change is right is not proved.
 - That the output of fse, and the `dst` of `appendHeader`, share no memory with the arrays in huff0's `Scratch`, and that its `cTable` and `nodes` share none with each other,
   and `nodes` has room for 513, as `prepare` gives it.
 - The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `fsego/`, `decgo/`, `encgo/`, `fencgo/` and `treego/`;
@@ -280,6 +283,6 @@ four around the call in `buildDtable`, seven in `Decompress1X` and its bit reade
 loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, ten in
 `ReadTable`, seven in compressed weights, twelve in `appendHeader` and fse's `Compress`, six in `buildCTableLog`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants twelve in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
+It also plants fourteen in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.
 `--all-mistakes` adds nine in `readNCount`, which take much longer.

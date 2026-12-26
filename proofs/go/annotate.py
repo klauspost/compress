@@ -86,6 +86,48 @@ for f,xs in TRUSTED.items():
         if len(m)!=1: die(f,'has',len(m),'of',x)
         if (got:=hashlib.sha256((tag+m[0]).encode()).hexdigest()[:16])!=h: die(f'{f}: "{x}" or the //go:build line of the file has changed, and the proofs trust them. Read them with "What is trusted" in README.md. If they are right, the number in annotate.py is now {got}.')
 
+# In these functions Go has more than one name for the same memory, and a cut gives the model a copy for one of them. The model does not see that a write to one changes the other, not
+# even for a moment. So here are the names, and a hash of the lines that use them, without comments. A new line stops here, or a change of one, so that somebody reads them again.
+SHARED={
+ 'zstd/bitreader.go':{'func (b *bitReader) init(':('in','90633a08c10648e7')},
+ 'zstd/fse_decoder.go':{'func (s *fseState) init(':('br|dt','148eab155b974ce0')},
+ 'zstd/seqdec.go':{'func (s *sequenceDec) init(':('br|fse|dt','7fc13b24ac2ad186'),
+  'func (s *sequenceDecs) initialize(':('br|hist|out','ac35716e4f582dcc')},
+ 'zstd/seqdec_asm.go':{'func (s *sequenceDecs) decode(':('br|in|dt','deab54fd113561b4'),
+  'func (s *sequenceDecs) executeSimple(':('out|hist|literals','382b11eb0ae524d6'),
+  'func (s *sequenceDecs) decodeSyncSimple(':('br|in|dt|out|hist|dict|literals','fb4d86775cf8d8b8')},
+ 'zstd/fse_encoder.go':{'func (s *fseEncoder) buildCTable(':('ct|norm','0699dffb8ca07faf')},
+ 'zstd/blockenc.go':{'func (b *blockEnc) encodeBlock(':('buf|wr\\.out','17f7a7efb562d8e1')},
+ 'huff0/bitreader.go':{'func (b *bitReaderShifted) init(':('in','20b212c389c23d93')},
+ 'huff0/decompress_asm.go':{'func (d *Decoder) Decompress1X(':('src|in','b3e66c668f715bc8'),
+  'func (d *Decoder) Decompress4X(':('src|in','e565e8081809210a')},
+ 'huff0/decompress.go':{'func ReadTable(':('in|huffWeight|hw|w|b|fse','7dbeaaaedd995f9d')},
+ 'huff0/huff0.go':{'func (c cTable) appendHeader(':('dst|op|hist|huffWeight|b|fse','1d0651c6fad5f00e')},
+ 'huff0/compress.go':{'func (s *Scratch) buildCTableLog(':('count|nodes|cTable|t','7520027361212c10'),
+  'func (s *Scratch) huffSort(':('count|nodes','10e500c3c78e7533'),
+  'func (s *Scratch) setMaxHeight(':('count|nodes','b363781bb4259643')},
+ 'fse/bitreader.go':{'func (b *bitReader) init(':('in','8fc074a8582f4b57')},
+ 'fse/decompress.go':{'func Decompress(':('b|br|Out','fb3add00c7e01738'),
+  'func (s *Scratch) decompress(':('br|bits|in|tableSymbol','47437ebef9feeee6')},
+ 'fse/compress.go':{'func Compress(':('br|Out|bw|count','149115847bc95ae0'),
+  'func (s *Scratch) compress(':('br|Out','7b02d8622ef2692f'),
+  'func (s *Scratch) writeCount(':('br|Out|count|norm','e90f24e467cd62d8'),
+  'func (s *Scratch) buildCTable(':('br|Out|count|ct|norm','0699dffb8ca07faf'),
+  'func (s *Scratch) normalizeCount(':('br|Out|count','d62db3ef78e449f8'),
+  'func (s *Scratch) normalizeCount2(':('br|Out|count','a3a5d2af41abbca9'),
+  'func (s *Scratch) optimalTableLog(':('br|Out|count','a377548286e30a17'),
+  'func (s *Scratch) minTableLog(':('br|Out|count','5a232156d74da969'),
+  'func (s *Scratch) countSimple(':('br|Out|count','26f1eb0688508c43'),
+  'func (s *Scratch) allocCtable(':('br|Out|count|ct','ab0eb5336462eabf')},
+}
+for f,xs in SHARED.items():
+    s=open(os.path.join(ROOT,f)).read()
+    for x,(names,h) in xs.items():
+        m=re.findall('^'+re.escape(x)+r'(?:.*\n)*?\}$',s,re.M)
+        if len(m)!=1: die(f,'has',len(m),'of',x)
+        t='\n'.join(l for l in (re.sub(r'\s*//.*','',l).strip() for l in m[0].split('\n')) if re.search(rf'\b(?:{names})\b',l))
+        if (got:=hashlib.sha256(t.encode()).hexdigest()[:16])!=h: die(f'{f}: the lines of "{x}" that say {names} have changed. They share memory, which the proofs do not see. Read them with "What is trusted" in README.md. If they are right, the number in annotate.py is now {got}.')
+
 # zstd's readNCount and buildDtable.
 CUTS=[
 ('	return s.buildDtable(&symbolExtX[t])\n','	return nil\n',"go2lean has no address of an element of a package's variable: readAndBuild makes this call, and gets the address as a parameter"),

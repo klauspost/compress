@@ -234,6 +234,8 @@ SOURCE={
  'appendHeader changes the histogram after it has given it to fse':('huff0/huff0.go','\t\tb, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n\t\tif err == nil && len(b) < int(symbolLen>>1) {\n','\t\thist[0] = 0\n\t\tb, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n\t\tif err == nil && len(b) < int(symbolLen>>1) {\n'),
  'buildCTableLog changes a code after it has made it':('huff0/compress.go','		valPerRank[nbits] = v + 1\n	}\n','		valPerRank[nbits] = v + 1\n	}\n	t[0].nBits = 1\n'),
  'fse.Compress changes its output through the bit writer':('fse/compress.go','\ts.Out = s.bw.out\n','\ts.Out = s.bw.out\n\ts.bw.out[0]++\n'),
+ 'fse.Compress changes its input while it writes the stream, and changes it back':('fse/compress.go','\terr = s.compress(in)\n','\tx := s.br.b[0]\n\ts.br.b[0] = s.br.b[1]\n\terr = s.compress(in)\n\ts.br.b[0] = x\n'),
+ 'executeSimple changes its output through another name':('zstd/seqdec_asm.go','\ts.out = out\n','\tif t > 0 {\n\t\ts.out[0]++\n\t}\n\ts.out = out\n'),
  'fse.Decompress skips the first byte of its input':('fse/fse.go','\ts.br.init(in)\n','\ts.br.init(in[1:])\n'),
 }
 def planted(f,a,b):
