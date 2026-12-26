@@ -23,3 +23,9 @@
 /encgo/ctable.go
 /encgo/encgo_gen.lean
 /encgo/encgo_proofs.lean
+/fencgo/compress.go
+/fencgo/writer.go
+/fencgo/table.go
+/fencgo/header.go
+/fencgo/fencgo_gen.lean
+/fencgo/fencgo_proofs.lean

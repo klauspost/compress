@@ -81,7 +81,7 @@ func encodes(d fseEncoder) bool { return true }
 
 // sums says that cumul has the first cell of each symbol up to number i.
 //
-//lean:def cumul.data.size = 256 ∧ ∀ j, j ≤ i.toInt.toNat → (cumul.data[j]!).toInt = Zstd.Fse.first ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) j
+//lean:def 256 ≤ cumul.data.size ∧ ∀ j, j ≤ i.toInt.toNat → (cumul.data[j]!).toInt = Zstd.Fse.first ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) j
 func sums(d fseEncoder, cumul [256]int16, i int) bool { return true }
 
 // lows says that those of the first i symbols that have a probability below 1 are in the table.
@@ -116,7 +116,7 @@ func spread(d fseEncoder) bool { return true }
 
 // placed says that the first u cells are in the state table, sorted by symbol.
 //
-//lean:def cumul.data.size = 256 ∧ Zstd.Enc.Placed d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) u.toInt.toNat (cumul.data.toList.map (·.toInt)) (d.ct.stateTable.data.toList.map (·.toNat))
+//lean:def 256 ≤ cumul.data.size ∧ Zstd.Enc.Placed d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) u.toInt.toNat (cumul.data.toList.map (·.toInt)) (d.ct.stateTable.data.toList.map (·.toNat))
 func placed(d fseEncoder, cumul [256]int16, u int) bool { return true }
 
 // filed says it of all cells.

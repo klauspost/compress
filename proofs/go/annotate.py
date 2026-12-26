@@ -841,3 +841,209 @@ F.write('fse.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math"\n\t"slices"\n)
 F.write('reader.go','import (\n\t"errors"\n\t"io"\n\t"math/bits"\n\t"slices"\n)\n',F.decl('type byteReader struct'),*map(F.fn,['func (b *byteReader) advance(','func (b byteReader) Uint32() ','func (b byteReader) remain() ']),
  F.decl('type bitReader struct'),*map(F.fn,['func highBits(','func (b *bitReader) init(','func (b *bitReader) getBits(','func (b *bitReader) getBitsFast(','func (b *bitReader) fillFast(','func (b *bitReader) fill(','func (b *bitReader) fillFastStart(','func (b *bitReader) finished(','func (b *bitReader) close(']))
 F.done()
+
+# fse's Compress, which encodes the weights of a Huffman table for huff0.
+ALIAS='go2lean has no two names for the same memory'
+BWP=ALIAS+': the bit writer is a variable, not a field, and the two states get it and the tables as parameters'
+OLD='go2lean has no capacity: the memory is new, and its contract says nothing of what is in it'
+WCUTS=[
+('''	s, err := s.prepare(in)
+	if err != nil {
+		return nil, err
+	}
+	defer s.cleanup()
+''','	s.br = byteReader{b: slices.Clone(in)}\n','prepare is one line: the reader gets a copy of in. What else it does is for the size of the output, for decoding, and for a Scratch without a histogram or a TableLog'),
+('	err = s.normalizeCount()\n','	err := s.normalizeCount()\n','prepare is one line: the reader gets a copy of in. What else it does is for the size of the output, for decoding, and for a Scratch without a histogram or a TableLog'),
+('''	if false {
+		err = s.validateNorm()
+		if err != nil {
+			return nil, err
+		}
+	}
+
+''','','what Go never runs is left out'),
+('	err = s.compress(in)\n','	bw := new(bitWriter)\n	err = s.compress(in, bw)\n',BWP),('	s.Out = s.bw.out\n','	s.Out = slices.Clone(bw.out)\n',BWP),
+('func (s *Scratch) compress(src []byte) error {\n','func (s *Scratch) compress(src []byte, bw *bitWriter) error {\n',BWP),
+('	tt := s.ct.symbolTT[:256]\n	s.bw.reset(s.Out)\n','	bw.reset(slices.Clone(s.Out))\n',BWP),
+('	bw         *bitWriter\n	stateTable []uint16\n','',BWP),
+('func (c *cState) init(bw *bitWriter, ct *cTable, tableLog uint8, first symbolTransform) {\n	c.bw = bw\n	c.stateTable = ct.stateTable\n\n','func (c *cState) init(stateTable []uint16, first symbolTransform) {\n',BWP),
+('func (c *cState) encode(symbolTT','func (c *cState) encode(bw *bitWriter, stateTable []uint16, symbolTT',BWP),('func (c *cState) encodeZero(symbolTT','func (c *cState) encodeZero(bw *bitWriter, stateTable []uint16, symbolTT',BWP),
+('func (c *cState) flush(tableLog','func (c *cState) flush(bw *bitWriter, tableLog',BWP),
+('	c.bw.','	bw.',BWP),('	c.state = c.stateTable[','	c.state = stateTable[',BWP),('	s.bw.','	bw.',BWP),('init(&s.bw, &s.ct, s.actualTableLog, tt[','init(s.ct.stateTable, s.ct.symbolTT[',BWP),
+('.encode(tt[','.encode(bw, s.ct.stateTable, s.ct.symbolTT[',BWP),('.encodeZero(tt[','.encodeZero(bw, s.ct.stateTable, s.ct.symbolTT[',BWP),('.flush(s.actualTableLog)','.flush(bw, s.actualTableLog)',BWP),
+('''	if cap(s.Out) < maxHeaderSize {
+		s.Out = make([]byte, 0, s.br.remain()+maxHeaderSize)
+	}
+''','',OLD),
+('	out := s.Out[:maxHeaderSize]\n','	out := room(maxHeaderSize)\n',OLD),
+]
+HEADS='go2lean has no range over a part of an array: the loop goes over a copy'
+WCUTS+=[
+('for i, cnt := range s.count[:s.symbolLen] {','for i, cnt := range headCount(s.count, s.symbolLen) {',HEADS),
+('range s.norm[:s.symbolLen-1] {','range head(s.norm, s.symbolLen-1) {',HEADS),('range s.norm[:s.symbolLen] {','range head(s.norm, s.symbolLen) {',HEADS),
+]
+AL2=ALIAS+': buildCTable says s.ct.tableSymbol, s.ct.stateTable and s.ct.symbolTT for its tableSymbol, table and symbolTT'
+WCUTS+=[('// If existing tables a re big enough, they are simply re-used.\n','',OLD),
+('''	// get tableSymbol that is big enough.
+	if cap(s.ct.tableSymbol) < tableSize {
+		s.ct.tableSymbol = make([]byte, tableSize)
+	}
+	s.ct.tableSymbol = s.ct.tableSymbol[:tableSize]
+
+''','	s.ct.tableSymbol = make([]byte, tableSize)\n',OLD),
+('''	if cap(s.ct.stateTable) < ctSize {
+		s.ct.stateTable = make([]uint16, ctSize)
+	}
+	s.ct.stateTable = s.ct.stateTable[:ctSize]
+
+	if cap(s.ct.symbolTT) < 256 {
+		s.ct.symbolTT = make([]symbolTransform, 256)
+	}
+	s.ct.symbolTT = s.ct.symbolTT[:256]
+''','	s.ct.stateTable = make([]uint16, ctSize)\n	s.ct.symbolTT = make([]symbolTransform, 256)\n',OLD),
+('	s.allocCtable()\n	tableSymbol := s.ct.tableSymbol[:tableSize]\n','	s.allocCtable()\n',AL2),('	// Build table\n	table := s.ct.stateTable\n','	// Build table\n',AL2),
+('		total := int16(0)\n		symbolTT := s.ct.symbolTT[:s.symbolLen]\n','		total := int16(0)\n',AL2),
+('	tableSymbol[highThreshold] =','	s.ct.tableSymbol[highThreshold] =',AL2),('	tableSymbol[position] =','	s.ct.tableSymbol[position] =',AL2),
+('range tableSymbol {','range s.ct.tableSymbol {',AL2),('	table[cumul[v]] =','	s.ct.stateTable[cumul[v]] =',AL2),('	symbolTT[i].','	s.ct.symbolTT[i].',AL2),
+('			for range v {\n','			for r := range v {\n				_ = r\n','the invariant needs a name for the number of the round, which Go then has to use'),
+]
+WCUTS+=[
+('	for i := range nbBytes {\n','	for i := uint8(0); i < nbBytes; i++ {\n','go2lean has no range over a uint8'),
+('	b.out = out\n','	b.out = slices.Clone(out)\n',ALIAS),
+]
+WCUTS+=[('	for i, v := range s.count[:] {\n','	for i, v := range s.count {\n','go2lean has no slice of an array here')]
+# What holds while the zeros behind a zero are written: those before start are, those up to charnum are not.
+OWED='''invariant counting(*s, start, remaining, true, bitStream, bitCount, out, outP) && space(*s, start, remaining, true, bitCount, outP)
+invariant 1 <= bitCount && bitCount+uint(charnum) <= uint(start)+28 && roomy(*s, out) && zeros(*s, start, charnum)'''
+HC='for i, cnt := range headCount(s.count, s.symbolLen) {\n'
+WLOOPS=[('	'+HC+'		// already handled','invariant s != nil && uncounted(*old(s), *s) && first1(*s, i, stillToDistribute, largest, largestP)'),
+('	'+HC+'		if cnt == 0 {','invariant s != nil && uncounted(*old(s), *s) && rare(*s, i, distributed, total, lowOne)'),
+('		'+HC+'			if (s.norm[i] == notYetAssigned) && (cnt <= lowOne) {','invariant s != nil && uncounted(*old(s), *s) && half(*s, distributed, total) && enough(total, lowOne, toDistribute, i)'),
+('	'+HC+'		if s.norm[i] == notYetAssigned {','invariant s != nil && uncounted(*old(s), *s) && rest1(*s, i, distributed, total, mid, rStep, tmpTotal)'),
+('	for i := uint8(0); i < nbBytes; i++ {',"""invariant b != nil && b.bitContainer == old(b).bitContainer && aligning(*old(b), b.out, i) && i <= nbBytes
+decreases int(nbBytes) - int(i)"""),
+('		for ; len(src) >= 4; src = src[:len(src)-4] {','''invariant s != nil && bw != nil && clean(*bw) && bw.nBits <= 63 && pre(src, old(src)) && int(len(src))%4 == 0 && held(*s, old(src), src, c1.state, c2.state, *bw)
+decreases len(src)''',True),
+('	for remaining > 1 {','''invariant counting(*s, charnum, remaining, previous0, bitStream, bitCount, out, outP) && space(*s, charnum, remaining, previous0, bitCount, outP)
+invariant 1 <= bitCount && bitCount <= 16 && roomy(*s, out) && power(threshold, nbBits) && threshold <= remaining && int(remaining) < 2*int(threshold)
+decreases 300 - int(charnum)'''),
+('			for s.norm[charnum] == 0 {','''invariant zeros(*s, start, charnum)
+decreases 300 - int(charnum)'''),
+('			for charnum >= start+24 {',OWED+'''
+decreases 300 - int(start)'''),
+('			for charnum >= start+3 {',OWED+'''
+decreases 300 - int(start)'''),
+('		for remaining < threshold {','''invariant power(threshold, nbBits) && 1 <= remaining && int(remaining) < 2*int(threshold)
+decreases threshold'''),
+('		for i := uint32(0); toDistribute > 0; i = (i + 1) % (uint32(s.symbolLen)) {','decreases toDistribute'),
+('	for _, v := range in {\n		s.count[v]++','invariant s != nil && len(s.count) == 256'),
+]
+WCUTS+=[('	return s.count[:]\n','	return slices.Clone(s.count[:])\n','the memory of the histogram, as in appendHeader')]
+WLOOPS+=table(KEEP+' && eq(s.Out, old(s).Out) && counted(*old(s), *s)','gone1')
+FB='func (b *bitWriter) '; FC='func (c *cState) '
+WCONTRACTS={
+FB+'addBits16NC(':'''requires b != nil && clean(*b) && bits <= 16 && b.nBits+bits <= 64
+ensures b != nil && clean(*b) && added(*old(b), *b, value, bits)''',
+FB+'addBits16ZeroNC(':'''requires b != nil && clean(*b) && bits <= 16 && b.nBits+bits <= 64
+ensures b != nil && clean(*b) && added(*old(b), *b, value, bits)''',
+FB+'addBits16Clean(':'''requires b != nil && clean(*b) && bits == 1 && value == 1 && b.nBits <= 63
+ensures b != nil && clean(*b) && added(*old(b), *b, value, bits)''',
+FB+'flush(':'''requires b != nil && clean(*b) && len(b.out) < 1<<40
+ensures b != nil && clean(*b) && b.nBits <= 7 && moved(*old(b), *b)''',
+FB+'flush32(':'''requires b != nil && clean(*b) && b.nBits <= 63 && len(b.out) < 1<<40
+ensures b != nil && clean(*b) && b.nBits <= 31 && moved(*old(b), *b)''',
+FB+'flushAlign(':'''requires b != nil && clean(*b) && len(b.out) < 1<<40
+ensures b != nil && all(*old(b), b.out)''',
+FB+'close(':'''requires b != nil && clean(*b) && b.nBits <= 63 && len(b.out) < 1<<40
+ensures b != nil && closed(*old(b), b.out)''',
+FB+'reset(':'''requires b != nil
+ensures b != nil && b.bitContainer == 0 && b.nBits == 0 && eq(b.out, out)''',
+FC+'init(':'''requires c != nil && lands(stateTable, first)
+ensures c != nil && landed(stateTable, first, c.state)''',
+FC+'encode(':'''requires c != nil && bw != nil && clean(*bw) && bw.nBits <= 55 && goes(stateTable, symbolTT, c.state)
+ensures c != nil && bw != nil && clean(*bw) && gone(stateTable, symbolTT, old(c).state, c.state, *old(bw), *bw)''',
+FC+'encodeZero(':'''requires c != nil && bw != nil && clean(*bw) && bw.nBits <= 55 && goes(stateTable, symbolTT, c.state)
+ensures c != nil && bw != nil && clean(*bw) && gone(stateTable, symbolTT, old(c).state, c.state, *old(bw), *bw)''',
+FC+'flush(':'''requires c != nil && bw != nil && clean(*bw) && bw.nBits <= 63 && tableLog <= 9 && len(bw.out) < 1<<39
+ensures bw != nil && clean(*bw) && bw.nBits <= 7 && flushed(*old(bw), *bw, old(c).state, tableLog)''',
+}
+WCONTRACTS['func (s *Scratch) compress(']='''requires s != nil && bw != nil && ready(*s) && known(*s, src) && len(src) < 1<<30 && len(s.Out) < 1<<30
+ensures bw != nil && (result == nil ==> coded(*s, src, bw.out))'''
+WCONTRACTS.update({
+'func tableStep(':ECONTRACTS['func tableStep('],
+'func highBits(':ECONTRACTS['func highBit('],
+'func (s *Scratch) allocCtable(':ECONTRACTS['func (s *fseEncoder) allocCtable(']+' && eq(s.Out, old(s).Out) && counted(*old(s), *s)',
+'func (b byteReader) remain() ':'''requires 0 <= b.off && b.off <= len(b.b)
+ensures result == len(b.b)-b.off''',
+'func (s *Scratch) normalizeCount(':'''requires s != nil && tally(*s)
+ensures s != nil && uncounted(*old(s), *s) && (result == nil ==> shared(*s))''',
+'func (s *Scratch) normalizeCount2(':'''requires s != nil && tally(*s)
+ensures s != nil && uncounted(*old(s), *s) && (result == nil ==> shared(*s))''',
+'func (s *Scratch) writeCount(':'''requires s != nil && valid(*s) && weights(*s)
+ensures result == nil && s != nil && same(*old(s), *s) && counted(*old(s), *s) && tabled(*s, s.Out)''',
+'func (s *Scratch) buildCTable(':'''requires s != nil && valid(*s) && two(*s)
+ensures result == nil && s != nil && same(*old(s), *s) && eq(s.Out, old(s).Out) && counted(*old(s), *s) && ready(*s)''',
+'func (s *Scratch) countSimple(':'''requires s != nil && len(s.count) == 256
+ensures s != nil''',
+'func (s *Scratch) minTableLog(':'''requires s != nil && 0 <= s.br.off && s.br.off+2 <= len(s.br.b) && len(s.br.b) <= 255 && 2 <= s.symbolLen && s.symbolLen <= 12
+ensures result <= 5''',
+'func (s *Scratch) optimalTableLog(':'''requires s != nil && s.TableLog == 6 && 0 <= s.br.off && s.br.off+2 <= len(s.br.b) && len(s.br.b) <= 255 && 2 <= s.symbolLen && s.symbolLen <= 12
+ensures s != nil && (s.actualTableLog == 5 || s.actualTableLog == 6) && unlogged(*old(s), *s)''',
+'func (s *Scratch) Histogram(':'''requires s != nil && len(s.count) == 256
+ensures len(result) == 256''',
+'func (s *Scratch) HistogramFinished(':'''requires s != nil
+ensures s != nil && finished(*old(s), *s, maxSymbol, maxCount)''',
+'func Compress(':'''requires s != nil && gathered(*s, in) && len(in) <= 255 && s.TableLog == 6
+ensures s != nil && len(s.count) == 256 && len(s.norm) == 256 && eq(old(in), in)
+ensures result1 == nil ==> written(old(in), result0)''',
+})
+for x in ('func (b byteReader) remain() ','func highBits(','func tableStep(','func Compress(','func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(','func (s *Scratch) writeCount(','func (s *Scratch) normalizeCount(','func (s *Scratch) normalizeCount2(','func (s *Scratch) allocCtable(','func (s *Scratch) buildCTable('): WCONTRACTS.setdefault(x,'ensures true')
+W=Package('fencgo','fse',['compress.go','bitwriter.go','bytereader.go','fse.go'],WCUTS,WLOOPS,WCONTRACTS)
+os.makedirs(os.path.join(HERE,'fencgo'),exist_ok=True)
+W.write('compress.go','import (\n\t"errors"\n\t"math/bits"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(W.const,['minTablelog','maxSymbolValue','maxMemoryUsage','maxTableLog']))+'\n)\n',
+ 'var (\n\tErrIncompressible = errors.New("input is not compressible")\n\tErrUseRLE = errors.New("input is single value repeated")\n)\n',
+ '// Scratch has the fields of fse\'s that Compress uses.\ntype Scratch struct {\n'+W.fields('Scratch',['count','norm','br','ct','maxCount','Out','symbolLen','actualTableLog','zeroBits','clearCount','TableLog'])+'\n}\n',
+ *(W.decl(f'type {t} struct') for t in ('byteReader','cTable','symbolTransform','cState')),*map(W.fn,['func (b byteReader) remain() ','func highBits(','func tableStep(','func Compress(','func (c *cState) init(','func (c *cState) encode(','func (c *cState) encodeZero(','func (c *cState) flush(',
+ 'func (s *Scratch) compress(','func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(']))
+W.write('writer.go','import (\n\t"fmt"\n\t"slices"\n)\n',W.decl('type bitWriter struct'),W.find(r'^// bitMask16 is(?:.*\n)*?.*\} /\* up to 16 bits \*/$','bitMask16').group(0)+'\n',
+ *map(W.fn,['func (b *bitWriter) '+m+'(' for m in ('addBits16NC','addBits16Clean','addBits16ZeroNC','flush','flush32','flushAlign','close','reset')]))
+W.write('table.go','import (\n\t"errors"\n\t"fmt"\n)\n',W.find(r'^var rtbTable = .*$','rtbTable').group(0)+'\n',*map(W.fn,['func (s *Scratch) writeCount(','func (s *Scratch) normalizeCount(','func (s *Scratch) normalizeCount2(','func (s *Scratch) allocCtable(','func (s *Scratch) buildCTable(']))
+# huff0's appendHeader, which writes the header of a Huffman table, calls fse.Compress. It is in this package, because go2lean can't use a package whose contracts import Lean files.
+# These names are taken here, so huff0's have others.
+def huff(t):
+    t=re.sub(r'(?<![\w.])fse\.(?=[A-Z])','\0',t)
+    # A tab stands before the name of a field, and that stays.
+    for a,b in (('Scratch','huffScratch'),('cTable','huffTable'),('cTableEntry','huffEntry'),('ErrIncompressible','errIncompressible')): t=re.sub(r'(?<![\w.\0\t])'+a+r'\b',b,t)
+    return t.replace('\0','')
+HIST='s.fse.Histogram gives the memory of the histogram, which go2lean does not allow: the loops fill a copy, and SetHistogram puts it back before it is used'
+WEIGHTS='huffWeight is s.huffWeight, and in is the memory of its beginning: here in is a copy, and setWeights puts back what the call has made of it'
+DST='go2lean has no capacity: what is appended goes to a copy, so dst itself is never written'
+APCUTS=[
+('		huffWeight     = s.huffWeight[:256]\n','',WEIGHTS),('		huffWeight[n] = v\n','		s.huffWeight[n] = v\n',WEIGHTS),
+('		b, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n','		in := front(s.huffWeight, maxSymbolValue)\n		b, err := fse.Compress(in, s.fse)\n		s.setWeights(in)\n',WEIGHTS),
+('	huffWeight[maxSymbolValue] = 0\n','	s.huffWeight[maxSymbolValue] = 0\n',WEIGHTS),('(huffWeight[n]<<4)|huffWeight[n+1]','(s.huffWeight[n]<<4)|s.huffWeight[n+1]',WEIGHTS),
+('	hist = hist[:256]\n	for i := range hist[:16] {\n','	for i := range 16 {\n',HIST),('		for i, v := range hist[:16] {\n','		for i := range 16 {\n			v := hist[i]\n','go2lean has no range over a part of a slice here'),
+('		s.fse.HistogramFinished(huffMax,','		s.fse.SetHistogram(hist)\n		s.fse.HistogramFinished(huffMax,',HIST),
+('	for n := range maxSymbolValue {\n','	for n := uint8(0); n < maxSymbolValue; n++ {\n','go2lean has no range over a uint8'),
+('			dst = append(dst, uint8(len(b)))\n			return append(dst, b...), nil\n','			out := slices.Clone(dst)\n			out = append(out, uint8(len(b)))\n			out = append(out, b...)\n			return out, nil\n',DST),
+('	op := dst\n','	op := slices.Clone(dst)\n',DST),
+]
+APKEEP='s != nil && able(*s) && others(*old(s), *s)'
+APLOOPS=[
+('	for n := uint8(1); n < huffLog+1; n++ {','invariant 1 <= n && n <= huffLog+1 && converts(bitsToWeight, huffLog, n)\ndecreases int(huffLog) + 1 - int(n)'),
+('	for i := range 16 {\n		hist[i] = 0','invariant emptied(hist, i)'),
+('	for n := uint8(0); n < maxSymbolValue; n++ {','invariant n <= maxSymbolValue && '+APKEEP+' && weighed(c, huffLog, s.huffWeight, n) && tallied(hist, s.huffWeight, n)\ndecreases int(maxSymbolValue) - int(n)'),
+('		for i := range 16 {\n			v := hist[i]','invariant topped(hist, i, huffMax, huffMaxCnt)'),
+('	for n := uint16(0); n < uint16(maxSymbolValue); n += 2 {','invariant n%2 == 0 && n <= uint16(maxSymbolValue)+1 && packed(dst, op, s.huffWeight, maxSymbolValue, n)\ndecreases int(maxSymbolValue) + 1 - int(n)'),
+]
+APCONTRACTS={'func (c cTable) appendHeader(':"""requires s != nil && able(*s) && fits(c, huffLog, symbolLen) && len(dst) < 1<<45
+ensures s != nil && able(*s) && others(*old(s), *s) && untouched(old(c), c) && eq(old(dst), dst)
+ensures result1 == nil ==> headed(c, huffLog, symbolLen, old(dst), result0)
+ensures result1 != nil ==> eq(old(dst), result0) && symbolLen > 129"""}
+AP=Package('fencgo','huff0',['huff0.go','compress.go'],APCUTS,APLOOPS,APCONTRACTS)
+AP.find(r'^\tmaxSymbolValue = '+W.const('maxSymbolValue').split()[-1]+'$','the same maxSymbolValue as fse')
+W.write('header.go','import (\n\t"errors"\n\t"slices"\n)\n','const '+AP.const('tableLogMax').strip()+'\n','var errIncompressible = errors.New("input is not compressible")\n',
+ '// huffScratch has the fields of huff0\'s Scratch that the proofs of the encoder speak of.\n'+huff('type Scratch struct {\n'+AP.fields('Scratch',['count','symbolLen','actualTableLog','prevTableLog','prevTable','cTable','fse','huffWeight'])+'\n}\n'),
+ huff(AP.decl('type cTable ')),huff(AP.decl('type cTableEntry struct')),*map(W.fn,['func (s *Scratch) Histogram(','func (s *Scratch) HistogramFinished(']),huff(AP.fn('func (c cTable) appendHeader(')))
+AP.done()
+W.done()

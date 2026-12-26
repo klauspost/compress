@@ -17,6 +17,9 @@ import decgo.sync
 import Bridge.Sync
 import encgo.main
 import encgo.ctable
+import fencgo.main
+import fencgo.header
+import Bridge.WrittenFacts
 import Bridge.FitFacts
 import Bridge.Enc
 import Bridge.Trusted
@@ -25,6 +28,8 @@ contract `fillDtable.trusted`, which `fillDtable.contract` proves of the assembl
 namespace zstdgo
 theorem fseDecoder.readAndBuild.correct : fseDecoder.readAndBuild.spec := fseDecoder.readAndBuild.of fseDecoder.readNCount.correct
 end zstdgo
+/-- huff0's `appendHeader`, with fse's `Compress`. -/
+theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.spec := fencgo.huffTable.appendHeader'.of fencgo.Compress.correct
 #print axioms zstdgo.fseDecoder.readAndBuild.correct
 #print axioms zstdgo.fillDtable_possible
 #print axioms zstdgo.fillDtable_amd64
@@ -60,6 +65,9 @@ end zstdgo
 #print axioms encgo.encode_arm64
 #print axioms encgo.fseEncoder.buildCTable.correct
 #print axioms Zstd.Enc.fits_of
+#print axioms fencgo.Compress.correct
+#print axioms fencgo.huffTable.appendHeader'.correct
+#print axioms Zstd.Written.readBack
 #print axioms zstdgo.fseDecoder.fillDtable.contract
 #print axioms huffgo.Decoder.decompress1x_4b_main_loop_asm.contract
 #print axioms huffgo.Decoder.decompress1x_8b_main_loop_asm.contract

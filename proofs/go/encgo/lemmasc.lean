@@ -39,8 +39,9 @@ theorem size_nat {d : fseEncoder} (v : valid d) : (if d.actualTableLog.toNat < 3
 theorem cells_other {p : Int} (h : ¬ p = -1) : cells p = p.toNat := by unfold cells; exact ite_eq_right h
 
 /-! ### Where the cells of each symbol begin, and the symbols below 1 -/
-theorem sums_start {d : fseEncoder} {a : Slice Int16} {z : Nat → Int16} (hs : a.data.size = 256) (h : ∀ k : Nat, a.data[k]! = if k = (Int64.toInt 0).toNat then 0 else z k) : sums d a 0 := by
-  refine ⟨hs, fun j hj => ?_⟩
+theorem sums_start {d : fseEncoder} {a : Slice Int16} {z : Nat → Int16} {n : Nat} {l : (List.replicate n (0 : Int16)).length < 2 ^ 63} (hs : a.data.size = (Slice.ofList (List.replicate n 0) l).data.size) (hn : 256 ≤ n)
+    (h : ∀ k : Nat, a.data[k]! = if k = (Int64.toInt 0).toNat then 0 else z k) : sums d a 0 := by
+  refine ⟨by simpa [hs, Slice.ofList] using hn, fun j hj => ?_⟩
   have : j = 0 := by have : (Int64.toInt 0).toNat = 0 := rfl; omega
   subst this; rw [h, first_zero, ite_eq_left (show 0 = (Int64.toInt 0).toNat from rfl)]; rfl
 theorem sums_step {d e : fseEncoder} {a b : Slice Int16} {i j : Int64} {k0 k1 : Nat} {x : Int16} (v : valid d) (q : same d e) (g : sums d a i) (hi : i.toInt.toNat < d.symbolLen.toNat)
@@ -277,7 +278,7 @@ theorem placed_start {d e : fseEncoder} {a b : Slice Int16} {k1 : Nat} {x : Int1
   rw [get_int (by omega), h, ite_eq_right (by omega), g2 j (by omega), before_zero, Nat.add_zero]
 /-- Where the next cell goes. -/
 theorem placed_at {d : fseEncoder} {a : Slice Int16} {u : Int64} {b : UInt8} (v : valid d) (g : placed d a u) (hu : u.toInt.toNat < 2 ^ d.actualTableLog.toNat)
-    (hb : b.toNat = symbol (2 ^ d.actualTableLog.toNat) (pr d) u.toInt.toNat) : a.data.size = 256 ∧ b.toNat < (pr d).length ∧
+    (hb : b.toNat = symbol (2 ^ d.actualTableLog.toNat) (pr d) u.toInt.toNat) : 256 ≤ a.data.size ∧ b.toNat < (pr d).length ∧
     (a.data[(conv b : Int64).toInt.toNat]!).toInt = (first (pr d) b.toNat + before d.actualTableLog.toNat (pr d) u.toInt.toNat b.toNat : Nat) ∧
     before d.actualTableLog.toNat (pr d) u.toInt.toNat b.toNat < cells ((pr d).getD b.toNat 0) ∧ first (pr d) b.toNat + cells ((pr d).getD b.toNat 0) ≤ 2 ^ d.actualTableLog.toNat := by
   have v' : Zstd.Fse.Valid d.actualTableLog.toNat (pr d) := v.2.2
@@ -340,37 +341,38 @@ theorem filed_of {d : fseEncoder} {a : Slice Int16} {u : Int64} (g : placed d a 
 theorem entries_start {d : fseEncoder} : entries d 0 0 := ⟨rfl, fun j hj => absurd hj (Nat.not_lt_zero j)⟩
 theorem entries.pr {d : fseEncoder} {i : Int64} {n : Int16} (g : entries d i n) : n.toInt = (first (pr d) i.toInt.toNat : Nat) ∧
     ∀ j, j < i.toInt.toNat → (pr d).getD j 0 ≠ 0 → Zstd.Enc.Entry d.actualTableLog.toNat (cells ((pr d).getD j 0)) (first (pr d) j) ((d.ct.symbolTT.data.toList.map (·.deltaNbBits.toNat)).getD j 0) ((d.ct.symbolTT.data.toList.map (·.deltaFindState.toInt)).getD j 0) := g
+/-- A symbol without a cell needs no entry. -/
+theorem entries_pass {L : Nat} {c : List Int} {i j : Nat} {n : Int} {bits : List Nat} {find : List Int} (g1 : n = (first c i : Nat)) (g2 : Zstd.Enc.Entries L c i bits find) (hi : i < c.length) (hj : j = i + 1)
+    (z : c.getD i 0 = 0) : n = (first c j : Nat) ∧ Zstd.Enc.Entries L c j bits find := by
+  subst hj
+  refine ⟨by rw [first_succ hi, z, g1]; rfl, fun k hk hk' => g2 k ?_ hk'⟩
+  rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hk) with c | c
+  · exact c
+  · subst c; exact absurd z hk'
 theorem entries_skip {d : fseEncoder} {i j : Int64} {n x : Int16} (v : valid d) (g : entries d i n) (hi : i.toInt.toNat < d.symbolLen.toNat) (hj : j.toInt.toNat = i.toInt.toNat + 1)
-    (hx : x.toInt = (pr d).getD i.toInt.toNat 0) (h : x = 0) : entries d j n := by
-  obtain ⟨g1, g2⟩ := g.pr
-  have z : (pr d).getD i.toInt.toNat 0 = 0 := by rw [← hx, h]; rfl
-  refine ⟨?_, fun k hk hk' => ?_⟩
-  · rw [hj]; change _ = ((first (pr d) (i.toInt.toNat + 1) : Nat) : Int)
-    rw [first_succ (by rw [v.nums.2.2.2.2.2]; exact hi), z, g1]; rfl
-  · rw [hj] at hk
-    refine g2 k ?_ hk'
-    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hk) with c | c
-    · exact c
-    · subst c; exact absurd z hk'
+    (hx : x.toInt = (pr d).getD i.toInt.toNat 0) (h : x = 0) : entries d j n :=
+  entries_pass (L := d.actualTableLog.toNat) (c := pr d) g.pr.1 g.pr.2 (by rw [v.nums.2.2.2.2.2]; exact hi) hj (by rw [← hx, h]; rfl)
+/-- One more symbol has its entry. The entries can be of any type `α`: fse's are not zstd's. -/
+theorem entries_next {α : Type} [Inhabited α] {nb : α → Nat} {fs : α → Int} {L : Nat} {c : List Int} {t t' : Slice α} {i j : Nat} {n n' x : Int} {o : α}
+    (g1 : n = (first c i : Nat)) (g2 : Zstd.Enc.Entries L c i (t.data.toList.map nb) (t.data.toList.map fs)) (hi : i < c.length) (hs : c.length ≤ t.data.size)
+    (hj : j = i + 1) (hx : x = c.getD i 0) (ht : t'.data.size = t.data.size) (e : ∀ k : Nat, t'.data[k]! = if k = i then o else t.data[k]!)
+    (hn : n' = n + cells x) (h : Zstd.Enc.Entry L (cells x) (first c i) (nb o) (fs o)) :
+    n' = (first c j : Nat) ∧ Zstd.Enc.Entries L c j (t'.data.toList.map nb) (t'.data.toList.map fs) := by
+  subst hj
+  refine ⟨by rw [first_succ hi, hn, g1, hx]; omega, fun k hk hk' => ?_⟩
+  have get1 : ∀ t : Slice α, k < t.data.size → (t.data.toList.map nb).getD k 0 = nb (t.data[k]!) := fun t h => by simp [List.getD_eq_getElem?_getD, h]
+  have get2 : ∀ t : Slice α, k < t.data.size → (t.data.toList.map fs).getD k 0 = fs (t.data[k]!) := fun t h => by simp [List.getD_eq_getElem?_getD, h]
+  rw [get1 _ (by omega), get2 _ (by omega), e]
+  by_cases c' : k = i
+  · rw [ite_eq_left c', c', ← hx]; exact h
+  · rw [ite_eq_right c', ← get1 _ (by omega), ← get2 _ (by omega)]; exact g2 k (by omega) hk'
 theorem entries_step {d : fseEncoder} {t : Slice symbolTransform} {i j : Int64} {n n' x : Int16} {o : symbolTransform} (v : valid d) (sz : sized d) (g : entries d i n) (hi : i.toInt.toNat < d.symbolLen.toNat)
     (hj : j.toInt.toNat = i.toInt.toNat + 1) (hx : x.toInt = (pr d).getD i.toInt.toNat 0) (ht : t.data.size = d.ct.symbolTT.data.size)
     (e : ∀ k : Nat, t.data[k]! = if k = i.toInt.toNat then o else d.ct.symbolTT.data[k]!)
     (hn : n'.toInt = n.toInt + cells x.toInt) (h : Zstd.Enc.Entry d.actualTableLog.toNat (cells x.toInt) (first (pr d) i.toInt.toNat) o.deltaNbBits.toNat o.deltaFindState.toInt) :
     entries { d with ct := { d.ct with symbolTT := t } } j n' := by
-  obtain ⟨g1, g2⟩ := g.pr
   have n5 := v.nums.2.2.2.2.2; have n2 := v.nums.2.2.1; have z := sz.2.2
-  refine ⟨?_, fun k hk hk' => ?_⟩
-  · rw [hj]; change _ = ((first (pr d) (i.toInt.toNat + 1) : Nat) : Int)
-    rw [first_succ (by omega), hn, g1, hx]; omega
-  · rw [hj] at hk
-    change (pr d).getD k 0 ≠ 0 at hk'
-    change Zstd.Enc.Entry d.actualTableLog.toNat (cells ((pr d).getD k 0)) (first (pr d) k) ((t.data.toList.map (·.deltaNbBits.toNat)).getD k 0) ((t.data.toList.map (·.deltaFindState.toInt)).getD k 0)
-    have get1 : ∀ t : Slice symbolTransform, k < t.data.size → (t.data.toList.map (·.deltaNbBits.toNat)).getD k 0 = (t.data[k]!).deltaNbBits.toNat := fun t h => by simp [List.getD_eq_getElem?_getD, h]
-    have get2 : ∀ t : Slice symbolTransform, k < t.data.size → (t.data.toList.map (·.deltaFindState.toInt)).getD k 0 = (t.data[k]!).deltaFindState.toInt := fun t h => by simp [List.getD_eq_getElem?_getD, h]
-    rw [get1 t (by omega), get2 t (by omega), e]
-    by_cases c : k = i.toInt.toNat
-    · rw [ite_eq_left c, c, ← hx]; exact h
-    · rw [ite_eq_right c, ← get1 _ (by omega), ← get2 _ (by omega)]; exact g2 k (by omega) hk'
+  exact entries_next (L := d.actualTableLog.toNat) (c := pr d) (t := d.ct.symbolTT) (t' := t) (nb := fun x : symbolTransform => x.deltaNbBits.toNat) (fs := fun x : symbolTransform => x.deltaFindState.toInt) g.pr.1 g.pr.2 (by omega) (by omega) hj hx ht e hn h
 /-- The total is the size of the table. -/
 theorem entries_all {d : fseEncoder} {i : Int64} {n : Int16} (v : valid d) (g : entries d i n) (hi : i.toInt.toNat = d.symbolLen.toNat) : n.toInt = 2 ^ d.actualTableLog.toNat := by
   rw [g.pr.1, hi, ← v.nums.2.2.2.2.2, Zstd.Fse.Valid.first_all (show Zstd.Fse.Valid d.actualTableLog.toNat (pr d) from v.2.2)]; simp
@@ -382,8 +384,8 @@ theorem encodes_of {d : fseEncoder} {i : Int64} {n : Int16} (v : valid d) (f : f
 
 theorem valid_same {d : fseEncoder} (v : valid d) : ∀ ⦃e : fseEncoder⦄, same d e → valid e := fun _ h => h.valid v
 theorem same_size {α : Type} {n : Nat} {a : α} {h : (List.replicate n a).length < 2 ^ 63} : (Slice.ofList (List.replicate n a) h).data.size = n := by simp [Slice.ofList]
-theorem sums.size {d : fseEncoder} {a : Slice Int16} {i : Int64} (g : sums d a i) : a.data.size = 256 := g.1
-theorem placed.size {d : fseEncoder} {a : Slice Int16} {i : Int64} (g : placed d a i) : a.data.size = 256 := g.1
+theorem sums.size {d : fseEncoder} {a : Slice Int16} {i : Int64} (g : sums d a i) : 256 ≤ a.data.size := g.1
+theorem placed.size {d : fseEncoder} {a : Slice Int16} {i : Int64} (g : placed d a i) : 256 ≤ a.data.size := g.1
 theorem sized.size {d : fseEncoder} (g : sized d) : d.ct.tableSymbol.data.size = 2 ^ d.actualTableLog.toNat ∧ d.ct.stateTable.data.size = 2 ^ d.actualTableLog.toNat ∧ d.ct.symbolTT.data.size = 256 := g
 theorem same_ct {d e : fseEncoder} {c : cTable} (h : same d e) : same d { e with ct := c } := h
 theorem same_zero {d e : fseEncoder} {b : Bool} (h : same d e) : same d { e with zeroBits := b } := h

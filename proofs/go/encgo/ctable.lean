@@ -1,16 +1,10 @@
-import encgo.lemmasd
-import Bridge.Split
+import encgo.close
 open Go2Lean Std.WP Bridge
 set_option experimental.vcgen true
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 namespace encgo
 local macro "a!" : term => `((by with_reducible assumption))
-macro "c_num" : tactic => `(tactic| (
-  simp only [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, Int16.lt_iff_toInt_lt, Int16.le_iff_toInt_le, UInt32.lt_iff_toNat_lt, UInt32.le_iff_toNat_le, len_int, conv8_i, conv16_i, conv32_i, conv32_8, conv16i_i, Int64.reduceToInt, Int16.reduceToInt,
-    UInt32.reduceToNat, UInt32.toNat_ofNat, Nat.reduceMod, Nat.reducePow, shr32, same_size, UInt16.pred_nat, Go2Lean.natCast_eq_cast] at *
-  try omega
-  done))
 theorem highBit.correct : highBit.spec := by
   intro v
   vcgen [highBit, Go2Lean.Bits.Len32]
@@ -53,16 +47,6 @@ theorem fseEncoder.allocCtable.correct : fseEncoder.allocCtable.spec := by
     | (rename_i hs _ _ _ _ _; exact sized_of a! a! a! a!)
 go_spec fseEncoder.allocCtable.correct
 
-macro "b_facts" : tactic => `(tactic| (
-  z_get valid hv
-  z_add (valid_same hv)
-  z_add @valid.nums
-  z_add @same.nums
-  z_add @pow_le
-  z_add @sized.size
-  z_add @sums.size
-  z_add @placed.size
-  z_ands))
 attribute [local irreducible] valid same sized encodes sums lows going gone free rest spread placed filed entries begins logOf steps
 set_option Elab.async false
 set_option maxRecDepth 8000 in
@@ -82,66 +66,24 @@ theorem fseEncoder.buildCTable.correct : fseEncoder.buildCTable.spec := by
       obtain ⟨m1, m2, m3, m4⟩ := mid_of a! o a! a! a! a! a! a! a! a! a!
       clear o
     all_goals first
-      | with_reducible assumption
-      | with_reducible contradiction
+      | t_loops
       | with_reducible exact same_ct a!
       | with_reducible exact same_zero a!
       | with_reducible exact sized_zero a!
       | with_reducible exact sized_symbol a! a!
       | with_reducible exact sized_state a! a!
       | with_reducible exact sized_tt a! (Eq.trans a! a!)
-      | with_reducible exact sums_start (Eq.trans a! same_size) a!
-      | with_reducible exact lows_start a! a! a!
-      | with_reducible exact going_start (valid_same a! a!) a!
-      | with_reducible exact free_start
       | with_reducible exact entries_start
       | with_reducible exact filed_tt a!
       | with_reducible exact spread_state a!
-      | with_reducible exact (table_of a! a! a! a! a! a! a! a! a!).2
-      | with_reducible exact placed_begin a! a! a! a! a! a!
-      | with_reducible exact filed_end a! a! a! a! a! a! a!
       | with_reducible exact skip_of a! a! a! a! a! a! a! a! a!
       | with_reducible exact one_of a! a! a! a! a! a! a! a! a! a! a! a! a! a! a!
       | with_reducible exact more_of a! a! a! a! a! a! a! a! a! a! a! a! a! a! a! a! a!
-      | with_reducible exact placed_next a! a! (table_of a! a! a! a! a! a! a! a! a!).2 a! a! a! a! a! a! a! a! a! a!
-      | with_reducible exact (next_of a! a! a! a! a! a! a! a! a! a! a! a!).1
-      | with_reducible exact (next_of a! a! a! a! a! a! a! a! a! a! a! a!).2
-      | with_reducible exact pos_lt a! a! a! a! a! a! a! a! a! a! a!
-      | with_reducible exact put_of a! a! a! a! a! a! a! a! a! a! a! a! a! a!
-      | with_reducible exact (end_of a! a! a! a! a! (same_ct a!) a! a! a! a! a!).1
-      | with_reducible exact (end_of a! a! a! a! a! (same_ct a!) a! a! a! a! a!).2
-      | with_reducible exact (on_of a! a! a! a! a! (same_ct a!) a! a! a! a! a! a!).1
-      | with_reducible exact (on_of a! a! a! a! a! (same_ct a!) a! a! a! a! a! a!).2
-      | with_reducible exact (loop_low a! a! a! a! a! a! a! a! a! a! a! a! a! a!).1
-      | with_reducible exact (loop_low a! a! a! a! a! a! a! a! a! a! a! a! a! a!).2
-      | with_reducible exact (loop_other a! a! a! a! a! a! a! a! a! a! a! a!).1
-      | with_reducible exact (loop_other a! a! a! a! a! a! a! a! a! a! a! a!).2
-      | with_reducible exact loop_high a! a! a! a! a! a! a! a! a! a!
-      | with_reducible exact last_high a! a! a! a! a! a! a! a! a! a!
       | with_reducible exact done_of a! a! a! a! a! a! a! a! a!
       | with_reducible exact absurd (total_of a! a! a! a! a! a! a! a!) a!
-      | with_reducible exact absurd (check_of a! a! a!) a!
-      | with_reducible exact absurd (table_of a! a! a! a! a! a! a! a! a!).1 a!
-      | with_reducible exact (zero_of a! a! a! a! a! a!).1
-      | with_reducible exact (zero_of a! a! a! a! a! a!).2.1
-      | with_reducible exact (zero_of a! a! a! a! a! a!).2.2.1
-      | with_reducible exact (zero_of a! a! a! a! a! a!).2.2.2.1
-      | with_reducible exact (zero_of a! a! a! a! a! a!).2.2.2.2
-      | (exact Or.inr rfl)
-      | with_reducible exact ts_le a!
-      | with_reducible exact (high_lt a! a! a! a! a! a! a! a!).1
-      | with_reducible exact (high_lt a! a! a! a! a! a! a! a!).2
-      | (have r := count_of a! a! a! a! a! a! a! a!; obtain ⟨r1, r2, r3⟩ := r; first | exact r1 | exact Or.inl r2 | exact r3)
       | (intro e
          z_or fseEncoder.symbolLen o
          rcases o with ⟨-, _, _, -, _, -, _, -, h, -⟩ | ⟨-, _, _, -, h, -⟩ <;> rw [e] at h <;> cases h)
       | skip
-    all_goals (try (have r := place_idx' a! a! (table_of a! a! a! a! a! a! a! a! a!).2 a! a! a! a! a! a!))
-    all_goals b_facts
-    all_goals z_add @next_lt
-    all_goals first
-      | c_num
-      | (simp only [next16] at *; c_num)
-      | (refine Int.lt_of_lt_of_le (byte_lt _) ?_; c_num)
-      | skip
+    t_nums
 end encgo

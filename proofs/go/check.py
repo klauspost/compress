@@ -15,7 +15,7 @@ import gaps
 REPO='https://github.com/lizthegrey/go2lean'; COMMIT='61e00232afcffdd2240deb06ed24b7e70eba29cc'
 STD=['propext','Classical.choice','Quot.sound']
 # What go2lean takes as given: the contracts of the functions that are //lean:trusted.
-TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]+['Scratch.fseWeights'],'fsego':['load64'],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk']}
+TRUSTED={'zstdgo':['fseDecoder.fillDtable'],'huffgo':['load32','load64','Decoder.decompress4X8bit']+[f'Decoder.decompress{n}x_{b}main_loop_asm' for n in '14' for b in ('4b_','8b_','')]+['Scratch.fseWeights'],'fsego':['load64'],'decgo':['load32','load64','sequenceDecs.decodeAsm','executeSimpleAsm','sequenceDecs.decodeSyncAsm'],'encgo':['encodeSeqsChunk'],'fencgo':[]}
 PACKAGES=list(TRUSTED)
 # The ones that stand for the assembly, which Bridge/Trusted.lean proves from the theorems about it.
 ASM=[f'{p}.{t}' for p in PACKAGES for t in TRUSTED[p] if t not in ('load32','load64','Decoder.decompress4X8bit','Scratch.fseWeights')]
@@ -24,9 +24,10 @@ AXIOMS={**{a+'.contract':STD for a in ASM},**{'zstdgo.'+n:STD for n in ('fillDta
  'zstdgo.fseDecoder.readAndBuild.correct':of('zstdgo','fillDtable'),'huffgo.Decoder.Decompress1X.correct':of('huffgo','load','decompress1'),'huffgo.Decoder.Decompress4X.correct':of('huffgo','load','decompress4'),
  'decgo.sequenceDecs.decode.correct':of('decgo','decodeAsm'),'decgo.sequenceDecs.executeSimple.correct':of('decgo','execute'),
  'decgo.sequenceDecs.decodeSyncSimple.correct':of('decgo','decodeSync'),'encgo.encodeSeqs.correct':of('encgo','encode'),'encgo.fseEncoder.buildCTable.correct':STD,'Zstd.Enc.fits_of':STD[:2],
- 'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'huffgo.Scratch.fseWeights.contract':of('fsego','load64'),'fsego.Decompress.correct':of('fsego','load64'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load')}
-MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','InputSpec','InputFacts','InputTest','Load','NumInt','Split','Step','StreamFacts','TurnsFacts','SpreadFacts','BackFacts','WeightTake','WeightRead','WeightInput','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','count','lemmasn','main','join','lemmast','tables')]+\
- ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable','weights')]+['fsego.'+m for m in ('fsego_gen','lemmas','lemmasn','ncount','table','lemmasb','reader','stream','lemmasd','decompress','lemmasw','main')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','ctable')]+['All']
+ 'zstdgo.meanings.correct':STD,'zstdgo.fseDecoder.rle.correct':STD,'zstdgo.predefined.correct':of('zstdgo','fillDtable'),'huffgo.ReadTable.correct':of('huffgo','fseWeights'),'huffgo.Scratch.fseWeights.contract':of('fsego','load64'),'fsego.Decompress.correct':of('fsego','load64'),'decgo.sequenceDecs.initialize.correct':of('decgo','load32'),'decgo.bitReader.init.correct':of('decgo','load'),
+ 'fencgo.Compress.correct':STD,"fencgo.huffTable.appendHeader'.correct":STD,'Zstd.Written.readBack':STD}
+MODULES=['Bridge.'+m for m in ('Tac','Slice','Mem','Bytes','Spec','Call','Asm','Fill','HuffSpec','HuffLoop','Huff1','HuffLoop4','Huff4','DecSpec','DecFacts','Dec','ExeSpec','ExeFacts','Exe','SyncSpec','SyncFacts','Sync','EncSpec','EncFacts','Enc','Num','CodeSpec','CodeFacts','FitFacts','StartSpec','StartFacts','TableFacts','WeightSpec','WeightFacts','InputSpec','InputFacts','InputTest','Load','NumInt','Split','Step','StreamFacts','TurnsFacts','SpreadFacts','BackFacts','WeightTake','WeightRead','WeightInput','WrittenSpec','WrittenFacts','WrittenTable','WrittenCount','WrittenShare','WrittenBits','WrittenStream','WrittenState','Trusted')]+['zstdgo.'+m for m in ('zstdgo_gen','zstdgo_proofs','lemmas','count','lemmasn','main','join','lemmast','tables')]+\
+ ['huffgo.'+m for m in ('huffgo_gen','lemmas','main','dec','lemmas4','main4','dec4','lemmast','lemmasr','table','readtable','weights')]+['fsego.'+m for m in ('fsego_gen','lemmas','lemmasn','ncount','table','lemmasb','reader','stream','lemmasd','decompress','lemmasw','main')]+['decgo.'+m for m in ('decgo_gen','lemmas','decode','lemmasx','execute','lemmasy','sync','lemmasi','start')]+['encgo.'+m for m in ('encgo_gen','lemmas','main','lemmasc','lemmasd','close','ctable')]+['fencgo.'+m for m in ('fencgo_gen','lemmasb','writer','lemmass','state','lemmasc','lemmasf','lemmasg','compress','lemmast','table','lemmasw','count','lemmash','share','lemmasm','main','lemmask','header')]+['All']
 def die(*a): print('FAIL:',*a); sys.exit(1)
 def run(*a,**k): return subprocess.run(a,capture_output=True,text=True,errors='replace',**k)
 def must(what,*a,**k):
@@ -86,7 +87,7 @@ def report():
         ts=[a[:-len('.trusted')] for a in x if a.endswith('.trusted')]
         names=lambda w,asm:w.join(t.rsplit('.',1)[1] for t in ts if (t in ASM)==asm)
         ifs=[f'a call of {names(" or ",True)} is a run of its machine code']*bool(names('',True))+[f'the contract of {names(" and ",False)} holds']*bool(names('',False))
-        print('Go code: '+n.split('.',1)[1][:-len('.correct')]+', if '*bool(ifs)+' and '.join(ifs))
+        print('Go code: '+n.split('.',1)[1][:-len('.correct')].rstrip("'")+', if '*bool(ifs)+' and '.join(ifs))
 STAGES=dict(fetch=fetch,model=model,proofs=proofs,report=report)
 
 if not os.path.exists(PROOFS+'/Zstd/Fse/Code.lean') and 'fetch' not in sys.argv or not os.path.isdir(PROOFS+'/.lake/verified-garbage'): die('run proofs/check/check.py once: it makes the listings and fetches the models')
@@ -190,6 +191,16 @@ MISTAKES={
  'fse fills 4 bytes where 3 are left':('fsego/reader.go','	if b.off > 4 {','	if b.off > 3 {','fsego.reader',r'.'),
  'fse forgets the last weight, which the other state has':('fsego/fse.go','			s.Out = append(s.Out, s2.final(s.decTable))\n			br.in = nil\n','			br.in = nil\n','fsego.decompress',r'^decoded '),
  'fse does not look whether the stream has the two first states':('fsego/fse.go','8*br.off < 2*uint(s.actualTableLog) {','8*br.off < uint(s.actualTableLog) {','fsego.decompress',r'^turning '),
+ 'appendHeader counts a weight that no table has':('fencgo/header.go','		s.fse.SetHistogram(hist)\n','		hist[31] = 1\n		huffMax = 31\n		s.fse.SetHistogram(hist)\n','fencgo.header',r'^gathered '),
+ 'appendHeader writes to the bytes that it got':('fencgo/header.go','	op := slices.Clone(dst)\n','	if len(dst) > 0 {\n		dst[0] = 0\n	}\n	op := slices.Clone(dst)\n','fencgo.header',r'.'),
+ 'appendHeader gives each weight one too low':('fencgo/header.go','bitsToWeight[n] = huffLog + 1 - n','bitsToWeight[n] = huffLog - n','fencgo.header',r'^converts '),
+ 'appendHeader leaves the spare half byte as it was':('fencgo/header.go','	s.huffWeight[maxSymbolValue] = 0\n','','fencgo.header',r'^packed '),
+ 'appendHeader takes compressed weights that are too long for the length byte':('fencgo/header.go','len(b) < int(symbolLen>>1)','len(b) < int(symbolLen)','fencgo.header',r'^headed '),
+ 'fse closes the stream without its mark':('fencgo/writer.go','	b.addBits16Clean(1, 1)\n','','fencgo.writer',r'^added '),
+ 'fse loses the last bits of the stream':('fencgo/writer.go','nbBytes := (b.nBits + 7) >> 3','nbBytes := b.nBits >> 3','fencgo.writer',r'< \(b\.nBits \+ 7\) >>> 3$'),
+ 'normalizeCount does not give out what is left':('fencgo/table.go','	s.norm[largest] += stillToDistribute\n','','fencgo.share',r'^shared '),
+ 'writeCount writes one byte too many':('fencgo/table.go','outP += (bitCount + 7) / 8','outP += (bitCount + 8) / 8','fencgo.count',r'^tabled '),
+ 'fse writes the last two states the wrong way round':('fencgo/compress.go','	c2.flush(bw, s.actualTableLog)\n	c1.flush(bw, s.actualTableLog)\n','	c1.flush(bw, s.actualTableLog)\n	c2.flush(bw, s.actualTableLog)\n','fencgo.compress',r'^(landed|coded) '),
 }
 SLOW={
  'readNCount lets the table for offsets have a log of 9':('zstdgo/fse.go','nbBits > tablelogAbsoluteMax || t == tableOffsets && nbBits > 8','nbBits > tablelogAbsoluteMax','zstdgo.main',r'^allowed '),

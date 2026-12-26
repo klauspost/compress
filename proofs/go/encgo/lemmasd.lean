@@ -78,6 +78,36 @@ theorem last_high (hv : valid d0) (ls : (xs.data.size : Int) = (d.symbolLen - 1)
   have y := pr_get w (i := i.toInt.toNat) (by omega)
   have := high_of w l (by omega) (by rw [y, x]; rfl); have := pow_le w
   rw [conv32_i, z.1]; omega
+/-- The last symbol, when its probability is below 1, -/
+theorem mid_low {xs b : Slice Int16} {t : Slice UInt8} (hv : valid d0) (q' : same d0 d) (z : sized d) (g : sums d a i) (l : lows d i h) (h0 : 0 ≤ i.toInt) (h1 : i.toInt ≤ Int64.toInt xs.len) (h2 : ¬ i < xs.len) {e : fseEncoder} (ls : (xs.data.size : Int) = (e.symbolLen - 1).toNat) (q : same d0 e)
+    (x : d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! = -1) (hb : b.data.size = a.data.size)
+    (eb : ∀ k : Nat, b.data[k]! = if k = (conv (d.symbolLen - 1) + 1 : Int64).toInt.toNat then a.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! + 1 else a.data[k]!)
+    (ht : t.data.size = d.ct.tableSymbol.data.size) (et : ∀ k : Nat, t.data[k]! = if k = (conv h : Int64).toInt.toNat then (conv (conv (d.symbolLen - 1) : Int64) : UInt8) else d.ct.tableSymbol.data[k]!) :
+    sized { d with ct := { d.ct with tableSymbol := t } } ∧ sums { d with ct := { d.ct with tableSymbol := t } } b (conv d.symbolLen) ∧ lows { d with ct := { d.ct with tableSymbol := t } } (conv d.symbolLen) (h - 1) := by
+  have w := valid_same hv q'
+  obtain ⟨e1, e2, e3⟩ := at_end hv ls q q' h0 h1 h2
+  have k := w.nums
+  have y := pr_get w (i := i.toInt.toNat) (by omega)
+  have j : (conv d.symbolLen : Int64).toInt.toNat = i.toInt.toNat + 1 := by rw [conv16_i]; omega
+  rw [e2, e3] at eb; rw [e2] at x
+  rw [x] at y
+  refine ⟨sized_symbol z ht, sums_step w ⟨rfl, rfl, rfl⟩ g (by omega) j rfl rfl hb eb (by rw [y]; rfl), lows_low w l (by omega) j y ?_ ht et⟩
+  rw [convi_8] <;> (rw [conv16_i, pred_le hv q']; omega)
+/-- and when not. -/
+theorem mid_other {xs b : Slice Int16} (hv : valid d0) (q' : same d0 d) (z : sized d) (g : sums d a i) (l : lows d i h) (h0 : 0 ≤ i.toInt) (h1 : i.toInt ≤ Int64.toInt xs.len) (h2 : ¬ i < xs.len) {e : fseEncoder} (ls : (xs.data.size : Int) = (e.symbolLen - 1).toNat) (q : same d0 e)
+    (x : ¬ d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! = -1) (hb : b.data.size = a.data.size)
+    (eb : ∀ k : Nat, b.data[k]! = if k = (conv (d.symbolLen - 1) + 1 : Int64).toInt.toNat then a.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! + d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! else a.data[k]!) :
+    sums d b (conv d.symbolLen) ∧ lows d (conv d.symbolLen) h := by
+  have w := valid_same hv q'
+  obtain ⟨e1, e2, e3⟩ := at_end hv ls q q' h0 h1 h2
+  have k := w.nums
+  have y := pr_get w (i := i.toInt.toNat) (by omega)
+  have j : (conv d.symbolLen : Int64).toInt.toNat = i.toInt.toNat + 1 := by rw [conv16_i]; omega
+  rw [e2, e3] at eb; rw [e2] at x
+  have x : ¬ (pr d).getD i.toInt.toNat 0 = -1 := by rw [y]; exact fun e => x (int16_eq.2 e)
+  have ge := w.2.2.ge i.toInt.toNat
+  change -1 ≤ (pr d).getD i.toInt.toNat 0 at ge
+  exact ⟨sums_step w ⟨rfl, rfl, rfl⟩ g (by omega) j rfl rfl hb eb (by rw [← y, cells_other x]; omega), lows_other l j x⟩
 theorem mid_of {xs : Slice Int16} (hv : valid d0)
     (o : (d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! = -1 ∧ ∃ (_ : Int16) (b : Slice Int16), (b.data.size = a.data.size ∧ ∀ k : Nat, b.data[k]! = if k = (conv (d.symbolLen - 1) + 1 : Int64).toInt.toNat then
         a.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! + 1 else a.data[k]!) ∧ ∃ w, d = w ∧ ∃ t : Slice UInt8, (t.data.size = w.ct.tableSymbol.data.size ∧ ∀ k : Nat, t.data[k]! = if k = (conv h : Int64).toInt.toNat then
@@ -86,20 +116,9 @@ theorem mid_of {xs : Slice Int16} (hv : valid d0)
         a.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! + d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! else a.data[k]!) ∧ v = d ∧ h' = h ∧ a' = b)
     (q' : same d0 d) (z : sized d) (g : sums d a i) (l : lows d i h) (h0 : 0 ≤ i.toInt) (h1 : i.toInt ≤ Int64.toInt xs.len) (h2 : ¬ i < xs.len) {e : fseEncoder} (ls : (xs.data.size : Int) = (e.symbolLen - 1).toNat) (q : same d0 e) :
     same d0 v ∧ sized v ∧ sums v a' (conv v.symbolLen) ∧ lows v (conv v.symbolLen) h' := by
-  have w := valid_same hv q'
-  obtain ⟨e1, e2, e3⟩ := at_end hv ls q q' h0 h1 h2
-  have k := w.nums
-  have y := pr_get w (i := i.toInt.toNat) (by omega)
-  have j : (conv d.symbolLen : Int64).toInt.toNat = i.toInt.toNat + 1 := by rw [conv16_i]; omega
-  rw [e2, e3] at o
   rcases o with ⟨x, _, b, ⟨hb, eb⟩, _, rfl, t, ⟨ht, et⟩, rfl, rfl, rfl⟩ | ⟨x, _, b, ⟨hb, eb⟩, rfl, rfl, rfl⟩
-  · rw [x] at y
-    refine ⟨q', sized_symbol z ht, sums_step w ⟨rfl, rfl, rfl⟩ g (by omega) j rfl rfl hb eb (by rw [y]; rfl), lows_low w l (by omega) j y ?_ ht et⟩
-    rw [convi_8] <;> (rw [conv16_i, pred_le hv q']; omega)
-  · have x : ¬ (pr v).getD i.toInt.toNat 0 = -1 := by rw [y]; exact fun e => x (int16_eq.2 e)
-    have ge := w.2.2.ge i.toInt.toNat
-    change -1 ≤ (pr v).getD i.toInt.toNat 0 at ge
-    exact ⟨q', z, sums_step w ⟨rfl, rfl, rfl⟩ g (by omega) j rfl rfl hb eb (by rw [← y, cells_other x]; omega), lows_other l j x⟩
+  · exact ⟨q', mid_low hv q' z g l h0 h1 h2 ls q x hb eb ht et⟩
+  · exact ⟨q', z, mid_other hv q' z g l h0 h1 h2 ls q x hb eb⟩
 /-- Go's check of the sum holds. -/
 theorem check_of (hv : valid d0) (q : same d0 v) (g : sums v a (conv v.symbolLen)) : (conv (a.data[(conv v.symbolLen : Int64).toInt.toNat]!) : UInt32) = ts d0 := by
   have w := valid_same hv q
@@ -188,7 +207,7 @@ theorem place_idx' (hv : valid d0) (g : placed v a i) (sp : spread d) (z : sized
   have w := valid_same hv q'
   obtain ⟨s, l, c, bf, ft⟩ := placed_at w g u2 (spread_get z (same_of q q') sp u1)
   have k := w.nums
-  rw [conv16i_i, c, z'.2.1, conv8_i, s]; omega
+  rw [conv16i_i, c, z'.2.1, conv8_i]; omega
 theorem placed_next {t : Slice UInt16} (hv : valid d0) (g : placed v a i) (sp : spread d) (z : sized d) (z' : sized v) (q : same d0 d) (q' : same d0 v) (hi : i < d.ct.tableSymbol.len) (h0 : 0 ≤ i.toInt) (ht : t.data.size = v.ct.stateTable.data.size)
     (e : ∀ k : Nat, t.data[k]! = if k = (conv (a.data[(conv (d.ct.tableSymbol.data[i.toInt.toNat]!) : Int64).toInt.toNat]!) : Int64).toInt.toNat then (conv ((conv (ts d0) : Int64) + i) : UInt16) else v.ct.stateTable.data[k]!)
     (ha : a'.data.size = a.data.size) (e' : ∀ k : Nat, a'.data[k]! = if k = (conv (d.ct.tableSymbol.data[i.toInt.toNat]!) : Int64).toInt.toNat then a.data[(conv (d.ct.tableSymbol.data[i.toInt.toNat]!) : Int64).toInt.toNat]! + 1 else a.data[k]!) :
@@ -209,12 +228,34 @@ theorem skip_of {n : Int16} (x : xs.data[i.toInt.toNat]! = 0) (hv : valid d0) (b
   have s := next_int h0 (by omega)
   exact entries_skip (valid_same hv q') g (by omega) (by omega) (head_val hv b ls (Nat.le_refl _) q q' i1) x
 /-- Go writes the two numbers one after the other. -/
-theorem two_writes {t t' u : Slice symbolTransform} {k : Nat} {x y : symbolTransform} (hk : k < t.data.size) (h1 : t'.data.size = t.data.size) (e1 : ∀ j : Nat, t'.data[j]! = if j = k then x else t.data[j]!) (h2 : u.data.size = t'.data.size)
+theorem two_writes {α : Type} [Inhabited α] {t t' u : Slice α} {k : Nat} {x y : α} (hk : k < t.data.size) (h1 : t'.data.size = t.data.size) (e1 : ∀ j : Nat, t'.data[j]! = if j = k then x else t.data[j]!) (h2 : u.data.size = t'.data.size)
     (e2 : ∀ j : Nat, u.data[j]! = if j = k then y else t'.data[j]!) : u.data.size = t.data.size ∧ ∀ j : Nat, u.data[j]! = if j = k then y else t.data[j]! := by
   refine ⟨h2.trans h1, fun j => ?_⟩
   rw [e2]; split
   · rfl
   · rename_i c; rw [e1, ite_eq_right c]
+/-- The entry of a symbol with one cell. -/
+theorem one_entry {w : fseEncoder} {n : Int16} (x : xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1) (b : begins d.norm xs) (hv : valid d0) (qw : same d0 w)
+    (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) (g1 : n.toInt = (first (pr v) i.toInt.toNat : Nat)) :
+    (n + 1).toInt = n.toInt + cells (xs.data[i.toInt.toNat]!).toInt ∧ Zstd.Enc.Entry v.actualTableLog.toNat (cells (xs.data[i.toInt.toNat]!).toInt) (first (pr v) i.toInt.toNat)
+      ((conv w.actualTableLog : UInt32) <<< 16 - (if w.actualTableLog.toNat < 32 then (1 : UInt32) <<< UInt32.ofNat w.actualTableLog.toNat else 0)).toNat (n - 1).toInt := by
+  have w' := valid_same hv q'
+  have k := w'.nums; have m := q.nums.1; have m' := q'.nums.1; have p := pow_le w'
+  obtain ⟨i1, i2⟩ := idx h0 hi (Nat.le_refl _)
+  have y := head_val (v := v) hv b ls (Nat.le_refl _) q q' i1
+  have c : cells (xs.data[i.toInt.toNat]!).toInt = 1 := by rcases x with x | x <;> rw [x] <;> rfl
+  have fit := w'.2.2.first_fit (i := i.toInt.toNat) (show _ < (pr v).length by omega)
+  change first (pr v) i.toInt.toNat + cells ((pr v).getD i.toInt.toNat 0) ≤ _ at fit
+  rw [← y, c] at fit
+  have one : (1 : Int16).toInt = 1 := rfl
+  rw [c]
+  refine ⟨by rw [add16] <;> rw [one] <;> omega, ?_, by rw [sub16] <;> rw [one] <;> omega⟩
+  rw [ite_eq_left rfl]
+  have l := q'.2.1; have l' := qw.2.1
+  have e : (if w.actualTableLog.toNat < 32 then (1 : UInt32) <<< UInt32.ofNat w.actualTableLog.toNat else 0).toNat = 2 ^ v.actualTableLog.toNat := ts_nat (d0 := w) (valid_same hv qw) (same_of qw q')
+  have e' : ((conv w.actualTableLog : UInt32) <<< 16).toNat = 65536 * v.actualTableLog.toNat := by
+    rw [UInt32.toNat_shiftLeft, conv8_32, l', ← l, show (16 : UInt32).toNat % 32 = 16 from rfl, Nat.shiftLeft_eq]; omega
+  rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, e, e']; omega), e, e']
 /-- One cell. -/
 theorem one_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 : Int16} {o1 o2 : UInt8}
     (e2 : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then { deltaNbBits := (t.data[i.toInt.toNat]!).deltaNbBits, deltaFindState := n - 1, outBits := o2 } else t.data[k]!)
@@ -222,30 +263,13 @@ theorem one_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 : 
     (x : xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1) (b : begins d.norm xs) (hv : valid d0) (qw : same d0 w) (h1 : t.data.size = v.ct.symbolTT.data.size) (h2 : u.data.size = t.data.size)
     (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (z : sized v) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) (g : entries v i n) : entries { v with ct := { v.ct with symbolTT := u } } (i + 1) (n + 1) := by
   have w' := valid_same hv q'
-  have k := w'.nums; have m := q.nums.1; have m' := q'.nums.1; have p := pow_le w'
+  have k := w'.nums; have m := q.nums.1; have m' := q'.nums.1
   obtain ⟨i1, i2⟩ := idx h0 hi (Nat.le_refl _)
-  have y := head_val (v := v) hv b ls (Nat.le_refl _) q q' i1
-  have s := next_int h0 (by omega)
   obtain ⟨u1, u2⟩ := two_writes (k := i.toInt.toNat) (by have := z.2.2; omega) h1 e1 h2 e2
-  have c : cells (xs.data[i.toInt.toNat]!).toInt = 1 := by rcases x with x | x <;> rw [x] <;> rfl
-  have fit := w'.2.2.first_fit (i := i.toInt.toNat) (show _ < (pr v).length by omega)
-  change first (pr v) i.toInt.toNat + cells ((pr v).getD i.toInt.toNat 0) ≤ _ at fit
-  rw [← y, c] at fit
-  have g1 := g.pr.1
-  have one : (1 : Int16).toInt = 1 := rfl
-  refine entries_step w' z g (by omega) (by omega) y u1 u2 (by rw [c, add16] <;> rw [one] <;> omega) ?_
-  rw [c]
-  refine ⟨?_, by dsimp only; rw [sub16] <;> rw [one] <;> omega⟩
-  dsimp only
   have tb := e1 i.toInt.toNat
   rw [ite_eq_left rfl] at tb
-  rw [tb, ite_eq_left rfl]
-  dsimp only
-  have l := q'.2.1; have l' := qw.2.1
-  have e : (if w.actualTableLog.toNat < 32 then (1 : UInt32) <<< UInt32.ofNat w.actualTableLog.toNat else 0).toNat = 2 ^ v.actualTableLog.toNat := ts_nat (d0 := w) (valid_same hv qw) (same_of qw q')
-  have e' : ((conv w.actualTableLog : UInt32) <<< 16).toNat = 65536 * v.actualTableLog.toNat := by
-    rw [UInt32.toNat_shiftLeft, conv8_32, l', ← l, show (16 : UInt32).toNat % 32 = 16 from rfl, Nat.shiftLeft_eq]; omega
-  rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, e, e']; omega), e, e']
+  obtain ⟨t1, t2⟩ := one_entry x b hv qw ls q q' h0 hi g.pr.1
+  exact entries_step w' z g (by omega) (by rw [next_int h0 (by omega)]; omega) (head_val hv b ls (Nat.le_refl _) q q' i1) u1 u2 t1 (by rw [tb]; exact t2)
 /-- The argument of `highBit`. -/
 theorem high_arg (x : ¬ (xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1)) (x0 : ¬ xs.data[i.toInt.toNat]! = 0) (b : begins d.norm xs) (hv : valid d0) (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) :
     2 ≤ (xs.data[i.toInt.toNat]!).toInt ∧ (xs.data[i.toInt.toNat]!).toInt ≤ 2 ^ d.actualTableLog.toNat ∧ (conv (xs.data[i.toInt.toNat]! - 1) : UInt32).toNat = (xs.data[i.toInt.toNat]!).toInt.toNat - 1 := by
@@ -269,13 +293,13 @@ theorem high_lt (x : ¬ (xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]
   obtain ⟨a1, a2, a3⟩ := high_arg x x0 b hv ls q h0 hi
   have := (xs.data[i.toInt.toNat]!).toInt_lt
   rw [a3]; omega
-/-- More than one. -/
-theorem more_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 : Int16} {o1 o2 : UInt8} {hb : UInt32}
-    (e2 : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then { deltaNbBits := (t.data[i.toInt.toNat]!).deltaNbBits, deltaFindState := n - xs.data[i.toInt.toNat]!, outBits := o2 } else t.data[k]!)
-    (e1 : ∀ k : Nat, t.data[k]! = if k = i.toInt.toNat then { deltaNbBits := ((conv w.actualTableLog : UInt32) - hb) <<< 16 - (if ((conv w.actualTableLog : UInt32) - hb).toNat < 32 then (conv (xs.data[i.toInt.toNat]!) : UInt32) <<< UInt32.ofNat ((conv w.actualTableLog : UInt32) - hb).toNat else 0), deltaFindState := f1, outBits := o1 } else v.ct.symbolTT.data[k]!)
-    (x : ¬ (xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1)) (x0 : ¬ xs.data[i.toInt.toNat]! = 0) (lg : logOf (conv (xs.data[i.toInt.toNat]! - 1)) hb) (b : begins d.norm xs) (hv : valid d0) (qw : same d0 w)
-    (h1 : t.data.size = v.ct.symbolTT.data.size) (h2 : u.data.size = t.data.size)
-    (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (z : sized v) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) (g : entries v i n) : entries { v with ct := { v.ct with symbolTT := u } } (i + 1) (n + xs.data[i.toInt.toNat]!) := by
+/-- The entry of a symbol with more than one. -/
+theorem more_entry {w : fseEncoder} {n : Int16} {hb : UInt32} (x : ¬ (xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1)) (x0 : ¬ xs.data[i.toInt.toNat]! = 0) (lg : logOf (conv (xs.data[i.toInt.toNat]! - 1)) hb)
+    (b : begins d.norm xs) (hv : valid d0) (qw : same d0 w)
+    (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) (g1 : n.toInt = (first (pr v) i.toInt.toNat : Nat)) :
+    (n + xs.data[i.toInt.toNat]!).toInt = n.toInt + cells (xs.data[i.toInt.toNat]!).toInt ∧ Zstd.Enc.Entry v.actualTableLog.toNat (cells (xs.data[i.toInt.toNat]!).toInt) (first (pr v) i.toInt.toNat)
+      (((conv w.actualTableLog : UInt32) - hb) <<< 16 - (if ((conv w.actualTableLog : UInt32) - hb).toNat < 32 then (conv (xs.data[i.toInt.toNat]!) : UInt32) <<< UInt32.ofNat ((conv w.actualTableLog : UInt32) - hb).toNat else 0)).toNat
+      (n - xs.data[i.toInt.toNat]!).toInt := by
   have w' := valid_same hv q'
   have k := w'.nums; have m := q.nums; have m' := q'.nums.1; have p := pow_le w'
   obtain ⟨a1, a2, a3⟩ := high_arg x x0 b hv ls q h0 hi
@@ -284,23 +308,14 @@ theorem more_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 :
   rw [a3] at lg
   obtain ⟨i1, i2⟩ := idx h0 hi (Nat.le_refl _)
   have y := head_val (v := v) hv b ls (Nat.le_refl _) q q' i1
-  have s := next_int h0 (by omega)
-  obtain ⟨u1, u2⟩ := two_writes (k := i.toInt.toNat) (by have := z.2.2; omega) h1 e1 h2 e2
   have c : cells (xs.data[i.toInt.toNat]!).toInt = (xs.data[i.toInt.toNat]!).toInt.toNat := cells_other (by omega)
   have fit := w'.2.2.first_fit (i := i.toInt.toNat) (show _ < (pr v).length by omega)
   change first (pr v) i.toInt.toNat + cells ((pr v).getD i.toInt.toNat 0) ≤ _ at fit
   rw [← y, c] at fit
-  have g1 := g.pr.1
-  have tb := e1 i.toInt.toNat
-  rw [ite_eq_left rfl] at tb
   have l := q'.2.1; have l' := qw.2.1
   generalize hX : xs.data[i.toInt.toNat]! = X at *
-  refine entries_step w' z g (by omega) (by omega) y u1 u2 (by rw [c, add16] <;> omega) ?_
   rw [c]
-  refine ⟨?_, by dsimp only; rw [sub16] <;> omega⟩
-  dsimp only
-  rw [tb]
-  dsimp only
+  refine ⟨by rw [add16] <;> omega, ?_, by rw [sub16] <;> omega⟩
   have lt : hb.toNat < v.actualTableLog.toNat := by rw [lg]; exact (Nat.log2_lt (by omega)).2 (by omega)
   have e : ((conv w.actualTableLog : UInt32) - hb).toNat = v.actualTableLog.toNat - (X.toInt.toNat - 1).log2 := by
     rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, conv8_32, l', ← l]; omega), conv8_32, l', ← l, lg]
@@ -314,6 +329,21 @@ theorem more_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 :
   have e2' : ((conv X : UInt32) <<< UInt32.ofNat ((conv w.actualTableLog : UInt32) - hb).toNat).toNat = X.toInt.toNat * 2 ^ (v.actualTableLog.toNat - (X.toInt.toNat - 1).log2) := by
     rw [UInt32.toNat_shiftLeft, conv16i_32 (by omega), UInt32.toNat_ofNat', Nat.shiftLeft_eq, e, Nat.mod_eq_of_lt (a := v.actualTableLog.toNat - _) (by omega), Nat.mod_eq_of_lt (a := v.actualTableLog.toNat - _) (by omega), Nat.mod_eq_of_lt (by omega)]
   rw [UInt32.toNat_sub_of_le _ _ (by rw [UInt32.le_iff_toNat_le, e1', e2']; omega), e1', e2', ite_eq_right (show ¬ X.toInt.toNat = 1 by omega)]
+/-- More than one. -/
+theorem more_of {w : fseEncoder} {t u : Slice symbolTransform} {n : Int16} {f1 : Int16} {o1 o2 : UInt8} {hb : UInt32}
+    (e2 : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then { deltaNbBits := (t.data[i.toInt.toNat]!).deltaNbBits, deltaFindState := n - xs.data[i.toInt.toNat]!, outBits := o2 } else t.data[k]!)
+    (e1 : ∀ k : Nat, t.data[k]! = if k = i.toInt.toNat then { deltaNbBits := ((conv w.actualTableLog : UInt32) - hb) <<< 16 - (if ((conv w.actualTableLog : UInt32) - hb).toNat < 32 then (conv (xs.data[i.toInt.toNat]!) : UInt32) <<< UInt32.ofNat ((conv w.actualTableLog : UInt32) - hb).toNat else 0), deltaFindState := f1, outBits := o1 } else v.ct.symbolTT.data[k]!)
+    (x : ¬ (xs.data[i.toInt.toNat]! = -1 ∨ xs.data[i.toInt.toNat]! = 1)) (x0 : ¬ xs.data[i.toInt.toNat]! = 0) (lg : logOf (conv (xs.data[i.toInt.toNat]! - 1)) hb) (b : begins d.norm xs) (hv : valid d0) (qw : same d0 w)
+    (h1 : t.data.size = v.ct.symbolTT.data.size) (h2 : u.data.size = t.data.size)
+    (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (z : sized v) (h0 : 0 ≤ i.toInt) (hi : i < xs.len) (g : entries v i n) : entries { v with ct := { v.ct with symbolTT := u } } (i + 1) (n + xs.data[i.toInt.toNat]!) := by
+  have w' := valid_same hv q'
+  have k := w'.nums; have m := q.nums.1; have m' := q'.nums.1
+  obtain ⟨i1, i2⟩ := idx h0 hi (Nat.le_refl _)
+  obtain ⟨u1, u2⟩ := two_writes (k := i.toInt.toNat) (by have := z.2.2; omega) h1 e1 h2 e2
+  have tb := e1 i.toInt.toNat
+  rw [ite_eq_left rfl] at tb
+  obtain ⟨t1, t2⟩ := more_entry x x0 lg b hv qw ls q q' h0 hi g.pr.1
+  exact entries_step w' z g (by omega) (by rw [next_int h0 (by omega)]; omega) (head_val hv b ls (Nat.le_refl _) q q' i1) u1 u2 t1 (by rw [tb]; exact t2)
 /-- The check of the total holds. -/
 theorem total_of {n : Int16} (g : entries v i n) (h2 : ¬ i < xs.len) (hv : valid d0) (ls : (xs.data.size : Int) = d.symbolLen.toNat) (q : same d0 d) (q' : same d0 v) (h0 : 0 ≤ i.toInt) (h1 : i.toInt ≤ Int64.toInt xs.len) : n = (conv (ts d0) : Int16) := by
   have w' := valid_same hv q'
