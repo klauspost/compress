@@ -49,10 +49,13 @@ theorem result_eqS (e : AtS v k P m w s hist room win) (h : HoldsS w m s hist) (
     show bytes m (givenS w s hist room).out (givenS w s hist room).pos = _ from h.out, nb_len]
   rfl
 
+/-- What the function does not give back is as it was, also the fields of `s` and of its reader that `behind` takes from before the call. -/
+def OthersS (w : WhereS) (s : sequenceDecs) (room : Nat) (v : Huff.V) (P : Addr) (m m' : Mem) : Prop := ∀ a, ¬ InRegions (⟨w.s + 144, 24⟩ :: ⟨w.s + 256, 8⟩ :: ⟨w.br + 24, 17⟩ :: ⟨w.ctx + 104, 8⟩ :: ⟨w.ctx + 136, 8⟩ ::
+  ⟨w.ctx + 168, 8⟩ :: ⟨w.ctx + 208, 24⟩ :: ⟨w.out + BitVec.ofNat 64 s.out.data.size, room - s.out.data.size⟩ :: (stack (Sync.frame v) P ++ [⟨P + 24, 8⟩])) a 1 → m' a = m a
 /-- What a decoder leaves in memory is what the contract says. -/
 theorem gives_ofS (e : AtS v (kindOf u one) P m w s hist room win) (h : HoldsS w m s hist) (g : good s) (h0 : s.seqSize = 0) (hn : s.nSeqs.toInt < 1099511627776)
     (hl : (s.literals.data.size : Int) < 1099511627776) (hr : s.out.data.size ≤ room) (rl : room < 2 ^ 63) (p : Sync.Post (givenS w s hist room) v (kindOf u one) P m m') :
-    HoldsS w m' (behind w.toSource m' s) hist ∧
+    (HoldsS w m' (behind w.toSource m' s) hist ∧ OthersS w s room v P m m') ∧
       syncs s (behind w.toSource m' s) hist (slice m' w.out room rl) win u (int m' (P + 24)) (int m' (w.ctx + 136)) (int m' (w.ctx + 168)) (int m' (w.ctx + 104)) := by
   have low := e.places.low
   have ol := low ⟨w.out, room⟩ (by simp [Sync.Given.wr, givenS])
@@ -90,9 +93,9 @@ theorem gives_ofS (e : AtS v (kindOf u one) P m w s hist room win) (h : HoldsS w
     · exact b3 (by bv_omega)
     · exact b3 (by bv_omega)
     · bv_omega
-  refine ⟨⟨reads_behind h.toReads e.places keep (by simp [Sync.Given.rd, givenS, src]) (fun p => by cases p <;> simp [Sync.Given.rd, givenS, src]), ko.trans h.out,
+  refine ⟨⟨⟨reads_behind h.toReads e.places keep (by simp [Sync.Given.rd, givenS, src]) (fun p => by cases p <;> simp [Sync.Given.rd, givenS, src]), ko.trans h.out,
       (bytes_keep e.places keep (b := w.lit) (n := s.literals.data.size + (slk (kindOf u one)).n) (by simp [Sync.Given.rd, givenS]) (Nat.le_add_right _ _)).trans h.lit,
-      (bytes_keep e.places keep (b := w.his) (n := hist.data.size) (by simp [Sync.Given.rd, givenS]) (Nat.le_refl _)).trans h.his⟩,
+      (bytes_keep e.places keep (b := w.his) (n := hist.data.size) (by simp [Sync.Given.rd, givenS]) (Nat.le_refl _)).trans h.his⟩, p.same⟩,
     ?_⟩
   have sk : (slk (kindOf u one)).n = if u = true then 0 else 32 := by cases u <;> cases one <;> rfl
   have r := p.result; rw [result_eqS e h g] at r
@@ -145,14 +148,14 @@ theorem gives_ofS (e : AtS v (kindOf u one) P m w s hist room win) (h : HoldsS w
 theorem decodeSync_amd64 (bmi2 : Bool) (u one : Bool) {v : VG.X86_64.State} (e : AtS (AMD64.kind bmi2) (kindOf u one) P v.mem w s hist room win) (h : HoldsS w v.mem s hist) (g : good s) (h0 : s.seqSize = 0) (hz : one = true → few s)
     (hn : s.nSeqs.toInt < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776) (hr : s.out.data.size ≤ room) (rl : room < 2 ^ 63)
     (rd : v.rd = (givenS w s hist room).rd (kindOf u one) P) (wr : v.wr = (givenS w s hist room).wr (AMD64.kind bmi2) P) (sp : (v.gpr .rsp).toNat + 112 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.syn bmi2 (kindOf u one)) (fun x => (HoldsS w x.mem (behind w.toSource x.mem s) hist ∧
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.syn bmi2 (kindOf u one)) (fun x => ((HoldsS w x.mem (behind w.toSource x.mem s) hist ∧ OthersS w s room (AMD64.kind bmi2) P v.mem x.mem) ∧
       syncs s (behind w.toSource x.mem s) hist (slice x.mem w.out room rl) win u (int x.mem (P + 24)) (int x.mem (w.ctx + 136)) (int x.mem (w.ctx + 168)) (int x.mem (w.ctx + 104))) ∧ x.gpr .rsp = v.gpr .rsp) (AMD64.syn bmi2 (kindOf u one) .entry) v :=
   (AMD64.decodeSync_vg bmi2 (kindOf u one) (pre_ofS e h g hz hn hr) rd wr sp).mono fun _ r => ⟨gives_ofS e h g h0 hn hl hr rl r.1, r.2⟩
 /-- arm64 -/
 theorem decodeSync_arm64 (u one : Bool) {v : VG.AArch64.State} (e : AtS .arm64 (kindOf u one) P v.mem w s hist room win) (h : HoldsS w v.mem s hist) (g : good s) (h0 : s.seqSize = 0) (hz : one = true → few s)
     (hn : s.nSeqs.toInt < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776) (hr : s.out.data.size ≤ room) (rl : room < 2 ^ 63)
     (rd : v.rd = (givenS w s hist room).rd (kindOf u one) P) (wr : v.wr = (givenS w s hist room).wr .arm64 P) (sp : v.sp.toNat + 120 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.syn (kindOf u one)) (fun x => (HoldsS w x.mem (behind w.toSource x.mem s) hist ∧
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.syn (kindOf u one)) (fun x => ((HoldsS w x.mem (behind w.toSource x.mem s) hist ∧ OthersS w s room .arm64 P v.mem x.mem) ∧
       syncs s (behind w.toSource x.mem s) hist (slice x.mem w.out room rl) win u (int x.mem (P + 24)) (int x.mem (w.ctx + 136)) (int x.mem (w.ctx + 168)) (int x.mem (w.ctx + 104))) ∧ ARM64.Kept v x) (ARM64.syn (kindOf u one) .entry) v :=
   (ARM64.decodeSync_vg (kindOf u one) (pre_ofS e h g hz hn hr) rd wr sp).mono fun _ r => ⟨gives_ofS e h g h0 hn hl hr rl r.1, r.2⟩
 end decgo

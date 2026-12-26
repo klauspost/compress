@@ -80,9 +80,12 @@ set_option maxHeartbeats 1000000 in
 def readers (w : Where) (m : Mem) (br : Slice bitReaderShifted) : Slice bitReaderShifted :=
   ⟨((List.range 4).map fun j => { «in» := (br.data[j]!).«in», off := ⟨m.readW (rdAt w j 24) 64⟩, value := ⟨m.readW (rdAt w j 32) 64⟩, bitsRead := ⟨m (rdAt w j 40)⟩ : bitReaderShifted }).toArray, by simp⟩
 theorem readers_at {j : Nat} (hj : j < 4) : (readers w m br).data[j]! = { «in» := (br.data[j]!).«in», off := ⟨m.readW (rdAt w j 24) 64⟩, value := ⟨m.readW (rdAt w j 32) 64⟩, bitsRead := ⟨m (rdAt w j 40)⟩ } := by simp [readers, hj]
+/-- What a loop does not give back is as it was, also the slices in the readers, which `readers` takes from before the call. -/
+def Others4 (w : Where) (dst : Slice UInt8) (v : V) (P : Addr) (m m' : Mem) : Prop :=
+  ∀ a, ¬ InRegions (⟨w.ctx + 40, 8⟩ :: ⟨w.out, dst.data.size⟩ :: (stack (frame v) P ++ (List.range 4).map fun j => ⟨rdAt w j 24, 16⟩)) a 1 → m' a = m a
 /-- What a loop leaves in memory is what the contract says. -/
 theorem looped_of4 (e : At4 v P m w d br dst src ev limit) (h : Holds4 w m d br dst src) (hv : valid d) (ha : asked4 br dst ev limit src) (p : Huff4.Post (given4 w d br dst src ev limit) z v P m m') :
-    Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src ∧
+    (Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src ∧ Others4 w dst v P m m') ∧
       looped4 d br (readers w m' br) dst (slice m' w.out dst.data.size dst.size_lt) ev limit src (int m' (w.ctx + 40)) := by
   obtain ⟨k, o, c, l⟩ := p; obtain ⟨hs, hd⟩ := e.whole
   obtain ⟨b4, -, -, ask⟩ := ha
@@ -145,7 +148,14 @@ theorem looped_of4 (e : At4 v P m w d br dst src ev limit) (h : Holds4 w m d br 
   have ds := size_lt dst
   have k4 : 4 * k ≤ 4 * dst.data.size := by omega
   have ki : (int m' (w.ctx + 40)).toInt = (4 * k : Nat) := int_num (k := 40) l.decoded (by omega)
-  refine ⟨⟨?_, fun j hj => ?_, fun j hj => ?_, fun j hj => ?_, ?_, fun x hx => ?_⟩, ?_⟩
+  have others : Others4 w dst v P m m' := fun a ha => by
+    clear a1 a2 a3 a4 a5 a6 t1 t2 t3
+    refine same a (fun i q => ha ⟨_, .tail _ (.head _), ?_⟩) (fun q => ha ⟨_, .head _, ?_⟩) (fun i q => ha ⟨⟨rdAt w i.n 24, 16⟩, ?_, ?_⟩) fun r hr q => ha ⟨r, by simp [hr], q⟩
+    · have := out4 i; simp only [Region.Contains]; bv_omega
+    · simp only [Region.Contains]; bv_omega
+    · exact .tail _ (.tail _ (List.mem_append_right _ (List.mem_map.2 ⟨i.n, List.mem_range.2 (S.lt i), rfl⟩)))
+    · have := S.lt i; simp only [Region.Contains, rdAt]; bv_omega
+  refine ⟨⟨⟨?_, fun j hj => ?_, fun j hj => ?_, fun j hj => ?_, ?_, fun x hx => ?_⟩, others⟩, ?_⟩
   · clear a1 a2 a3 t1 t2 t3
     rw [← h.src]; refine bn_same fun i hi => ?_
     have t : (w.src + BitVec.ofNat 64 i).toNat = w.src.toNat + i := by bv_omega
@@ -211,14 +221,14 @@ theorem loop4_possible (ha : asked4 br dst ev limit src) : ∃ c dst' k, looped4
 /-- amd64, with BMI2 and without. -/
 theorem loop4_amd64 (bmi2 : Bool) {v : VG.X86_64.State} (e : At4 (AMD64.kind bmi2) P v.mem w d br dst src ev limit) (h : Holds4 w v.mem d br dst src) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log)
     (ha : asked4 br dst ev limit src) (rd : v.rd = (given4 w d br dst src ev limit).rd P) (wr : v.wr = (given4 w d br dst src ev limit).wr (AMD64.kind bmi2) P) (sp : (v.gpr .rsp).toNat + 56 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff4 bmi2 z) (fun t => (Holds4 w t.mem d (readers w t.mem br) (slice t.mem w.out dst.data.size dst.size_lt) src ∧
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff4 bmi2 z) (fun t => ((Holds4 w t.mem d (readers w t.mem br) (slice t.mem w.out dst.data.size dst.size_lt) src ∧ Others4 w dst (AMD64.kind bmi2) P v.mem t.mem) ∧
       looped4 d br (readers w t.mem br) dst (slice t.mem w.out dst.data.size dst.size_lt) ev limit src (int t.mem (w.ctx + 40))) ∧
       t.gpr .rsp = v.gpr .rsp) (AMD64.huff4 bmi2 z .entry) v :=
   (AMD64.decompress4x_vg bmi2 (pre_of4 e h hv hz ha) rd wr sp).mono fun _ r => ⟨looped_of4 e h hv ha r.1, r.2⟩
 /-- arm64 -/
 theorem loop4_arm64 {v : VG.AArch64.State} (e : At4 .arm64 P v.mem w d br dst src ev limit) (h : Holds4 w v.mem d br dst src) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log)
     (ha : asked4 br dst ev limit src) (rd : v.rd = (given4 w d br dst src ev limit).rd P) (wr : v.wr = (given4 w d br dst src ev limit).wr .arm64 P) (sp : v.sp.toNat + 72 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff4 z) (fun t => (Holds4 w t.mem d (readers w t.mem br) (slice t.mem w.out dst.data.size dst.size_lt) src ∧
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff4 z) (fun t => ((Holds4 w t.mem d (readers w t.mem br) (slice t.mem w.out dst.data.size dst.size_lt) src ∧ Others4 w dst .arm64 P v.mem t.mem) ∧
       looped4 d br (readers w t.mem br) dst (slice t.mem w.out dst.data.size dst.size_lt) ev limit src (int t.mem (w.ctx + 40))) ∧
       ARM64.Kept v t) (ARM64.huff4 z .entry) v :=
   (ARM64.decompress4x_vg (pre_of4 e h hv hz ha) rd wr sp).mono fun _ r => ⟨looped_of4 e h hv ha r.1, r.2⟩

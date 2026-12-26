@@ -61,9 +61,11 @@ theorem pre_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) (hz
 /-- The reader that is in memory, with the input of `b`. -/
 def reader (w : Where) (m : Mem) (b : bitReaderShifted) : bitReaderShifted :=
   { «in» := b.«in», off := ⟨m.readW (w.br + 24) 64⟩, value := ⟨m.readW (w.br + 32) 64⟩, bitsRead := ⟨m (w.br + 40)⟩ }
+/-- What a loop does not give back is as it was, also the slice in the reader, which `reader` takes from before the call. -/
+def Others (w : Where) (dst : Slice UInt8) (m m' : Mem) : Prop := ∀ a, ¬ InRegions [⟨w.out, dst.data.size⟩, ⟨w.ctx + 40, 8⟩, ⟨w.br + 24, 17⟩] a 1 → m' a = m a
 /-- What a loop leaves in memory is what the contract says. -/
 theorem looped_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) (hf : full b b.«in») (p : Post (given w d b dst) z m m') :
-    Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ looped d b (reader w m' b) dst (slice m' w.out dst.data.size dst.size_lt) (int m' (w.ctx + 40)) := by
+    (Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ Others w dst m m') ∧ looped d b (reader w m' b) dst (slice m' w.out dst.data.size dst.size_lt) (int m' (w.ctx + 40)) := by
   obtain ⟨k, o, c, l⟩ := p; obtain ⟨hs, ha⟩ := e.whole
   have hN := N_eq h
   have low := e.places.low
@@ -97,7 +99,10 @@ theorem looped_of (e : At P m w d b dst) (h : Holds w m d b dst) (hv : valid d) 
   have dl : dst'.data.size = dst.data.size := slice_size
   have dn : nb dst' = bn m' w.out dst.data.size := slice_bn
   have ki : (int m' (w.ctx + 40)).toInt = k := int_num (k := 40) l.decoded (by omega)
-  refine ⟨⟨?_, rfl, rfl, rfl, ?_, fun x hx => ?_⟩, ?_, ?_⟩
+  have others : Others w dst m m' := fun a ha => by
+    refine same a (fun q => ha ⟨_, .head _, ?_⟩) (fun q => ha ⟨_, .tail _ (.head _), ?_⟩) fun q => ha ⟨_, .tail _ (.tail _ (.head _)), ?_⟩
+    all_goals simp only [Region.Contains]; bv_omega
+  refine ⟨⟨⟨?_, rfl, rfl, rfl, ?_, fun x hx => ?_⟩, others⟩, ?_, ?_⟩
   · refine Eq.trans ?_ h.src; refine bn_same fun i hi => ?_
     have hi : i < b.«in».data.size := hi
     have : (w.src + BitVec.ofNat 64 i).toNat = w.src.toNat + i := by bv_omega
@@ -142,13 +147,13 @@ theorem loop_possible (hf : full b b.«in») : ∃ c dst' k, eq c.«in» b.«in�
 /-- amd64, with BMI2 and without. -/
 theorem loop_amd64 (bmi2 : Bool) {v : VG.X86_64.State} (e : At P v.mem w d b dst) (h : Holds w v.mem d b dst) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log) (hf : full b b.«in»)
     (rd : v.rd = (given w d b dst).rd P) (wr : v.wr = (given w d b dst).wr) (sp : (v.gpr .rsp).toNat + 8 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff1 bmi2 z) (fun t => (Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.huff1 bmi2 z) (fun t => ((Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧ Others w dst v.mem t.mem) ∧
       looped d b (reader w t.mem b) dst (slice t.mem w.out dst.data.size dst.size_lt) (int t.mem (w.ctx + 40))) ∧ t.gpr .rsp = v.gpr .rsp) (AMD64.huff1 bmi2 z .entry) v :=
   (AMD64.decompress1x_vg bmi2 (pre_of e h hv hz hf) rd wr sp).mono fun _ r => ⟨looped_of e h hv hf r.1, r.2⟩
 /-- arm64 -/
 theorem loop_arm64 {v : VG.AArch64.State} (e : At P v.mem w d b dst) (h : Holds w v.mem d b dst) (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log) (hf : full b b.«in»)
     (rd : v.rd = (given w d b dst).rd P) (wr : v.wr = (given w d b dst).wr) (sp : v.sp.toNat + 8 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff1 z) (fun t => (Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.huff1 z) (fun t => ((Holds w t.mem d (reader w t.mem b) (slice t.mem w.out dst.data.size dst.size_lt) ∧ Others w dst v.mem t.mem) ∧
       looped d b (reader w t.mem b) dst (slice t.mem w.out dst.data.size dst.size_lt) (int t.mem (w.ctx + 40))) ∧ ARM64.Kept v t) (ARM64.huff1 z .entry) v :=
   (ARM64.decompress1x_vg (pre_of e h hv hz hf) rd wr sp).mono fun _ r => ⟨looped_of e h hv hf r.1, r.2⟩
 end huffgo

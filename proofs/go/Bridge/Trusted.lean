@@ -12,8 +12,9 @@ go2lean assumes the contract of a function marked `//lean:trusted`. Here each su
 `decodeSyncAsm.IsAsm` and `encodeSeqsChunk.IsAsm`), that begins with Go's values in memory, where the structures `At` and `Holds` say, and returns what it leaves there. So nobody has to compare what
 the Go comments ask for and promise with what is proved of the assembly.
 
-Each says what the call returns only if what the code may only read is in memory as it was: the input, the tables, the sequences, the history and the literals. The proofs of the contracts show
-that it is, from the machine code. So that no such function changes them is proved, and not one more thing to trust.
+Each says what the call returns only if what the code may only read is in memory as it was: the input, the tables, the sequences, the history and the literals; and all else that the result takes from
+before the call (`Others`), such as the other fields of `sequenceDecs` and the slice in a bit reader. The proofs of the contracts show that it is, from the machine code. So that no such function
+changes them is proved, and not one more thing to trust.
 
 Each `IsAsm` speaks only of arguments that a Go call can have: those with a first element where Go takes its address, with the lengths that Go's arrays have, and short enough to lie in
 memory together. For others there would be no such run, and to assume one would prove anything. -/
@@ -83,7 +84,7 @@ open Zstd.Huff
 def IsLoop1 (z : Z) (f : Option Decoder → Option bitReaderShifted → Slice UInt8 → GoM (Int64 × Option bitReaderShifted × Slice UInt8)) : Prop :=
   ∀ d b dst, valid d → d.actualTableLog.toNat ≤ z.log → full b b.«in» → b.«in».data.size < 2 ^ 45 → 0 < dst.data.size → dst.data.size < 2 ^ 45 → ∃ P w a m m',
     At P m w d b dst ∧ Holds w m d b dst ∧ Ran (AMD64.huff1 · z) (ARM64.huff1 z) .entry (8, 8) ((given w d b dst).rd P) (fun _ => (given w d b dst).wr) P a m m' ∧
-    (Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) →
+    (Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ Others w dst m m' →
       f (some d) (some b) dst = .ok (int m' (w.ctx + 40), some (reader w m' b), slice m' w.out dst.data.size dst.size_lt))
 
 /-- **Trusted**: a `decompress4x_…main_loop_asm`, called with pointers to `br[0]`, `d.dt.single[0]`, `dst[0]`, `dst[limit]`, `src[0]` and to `br[i].off` in each stream, is the machine code of
@@ -92,7 +93,7 @@ def IsLoop4 (z : Z) (f : Option Decoder → Slice bitReaderShifted → Slice UIn
   ∀ d br dst ev limit src, valid d → d.actualTableLog.toNat ≤ z.log → asked4 br dst ev limit src → 0 < limit.toInt → dst.data.size < 2 ^ 45 → src.data.size < 2 ^ 45 → ∃ P w a m m',
     At4 a P m w d br dst src ev limit ∧ Holds4 w m d br dst src ∧
     Ran (AMD64.huff4 · z) (ARM64.huff4 z) .entry (56, 72) ((given4 w d br dst src ev limit).rd P) (fun a => (given4 w d br dst src ev limit).wr a P) P a m m' ∧
-    (Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src →
+    (Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src ∧ Others4 w dst a P m m' →
       f (some d) br dst ev limit src = .ok (int m' (w.ctx + 40), readers w m' br, slice m' w.out dst.data.size dst.size_lt))
 def Decoder.decompress1x_4b_main_loop_asm.IsAsm : Prop := IsLoop1 .n14 Decoder.decompress1x_4b_main_loop_asm
 def Decoder.decompress1x_8b_main_loop_asm.IsAsm : Prop := IsLoop1 .n7 Decoder.decompress1x_8b_main_loop_asm
@@ -104,7 +105,7 @@ def Decoder.decompress4x_main_loop_asm.IsAsm : Prop := IsLoop4 .n5 Decoder.decom
 theorem loop1 {z : Z} {f} (h : IsLoop1 z f) {d : Decoder} {b : bitReaderShifted} {dst : Slice UInt8} (hv : valid d) (hz : d.actualTableLog.toNat ≤ z.log) (hf : full b b.«in»)
     (h1 : b.«in».data.size < 2 ^ 45) (h2 : 0 < dst.data.size) (h3 : dst.data.size < 2 ^ 45) : ∃ c dst' k, f (some d) (some b) dst = .ok (k, some c, dst') ∧ eq c.«in» b.«in» ∧ looped d b c dst dst' k := by
   obtain ⟨P, w, a, m, m', at_, hold, ran, e⟩ := h d b dst hv hz hf h1 h2 h3
-  suffices r : Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ looped d b (reader w m' b) dst (slice m' w.out dst.data.size dst.size_lt) (int m' (w.ctx + 40)) from
+  suffices r : (Holds w m' d (reader w m' b) (slice m' w.out dst.data.size dst.size_lt) ∧ Others w dst m m') ∧ looped d b (reader w m' b) dst (slice m' w.out dst.data.size dst.size_lt) (int m' (w.ctx + 40)) from
     ⟨_, _, _, e r.1, rfl, r.2⟩
   cases ran with
   | amd64 bmi2 rd wr sp n => exact (n _ (loop_amd64 bmi2 at_ hold hv hz hf rd wr sp)).1
@@ -113,7 +114,7 @@ theorem loop4 {z : Z} {f} (h : IsLoop4 z f) {d : Decoder} {br : Slice bitReaderS
     (ha : asked4 br dst ev limit src) (h1 : 0 < limit.toInt) (h2 : dst.data.size < 2 ^ 45) (h3 : src.data.size < 2 ^ 45) :
     ∃ c dst' k, f (some d) br dst ev limit src = .ok (k, c, dst') ∧ looped4 d br c dst dst' ev limit src k := by
   obtain ⟨P, w, a, m, m', at_, hold, ran, e⟩ := h d br dst ev limit src hv hz ha h1 h2 h3
-  suffices r : Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src ∧
+  suffices r : (Holds4 w m' d (readers w m' br) (slice m' w.out dst.data.size dst.size_lt) src ∧ Others4 w dst a P m m') ∧
       looped4 d br (readers w m' br) dst (slice m' w.out dst.data.size dst.size_lt) ev limit src (int m' (w.ctx + 40)) from ⟨_, _, _, e r.1, r.2⟩
   cases ran with
   | amd64 bmi2 rd wr sp n => exact (n _ (loop4_amd64 bmi2 at_ hold hv hz ha rd wr sp)).1
@@ -143,7 +144,7 @@ def sequenceDecs.decodeAsm.IsAsm : Prop := ∀ (s : sequenceDecs) (q : Slice seq
   good s → 0 < q.data.size → q.data.size < 2 ^ 40 → s.literals.data.size < 2 ^ 40 → (s.br.getD default).«in».data.size < 2 ^ 45 → ∃ P w a m m',
     At a P m w s q ∧ Holds w m s q ∧
     Ran (AMD64.dec · (if one then .one else .two)) (ARM64.dec (if one then .one else .two)) .entry (56, 72) ((given w s q).rd P) (fun a => (given w s q).wr a P) P a m m' ∧
-    (Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) → sequenceDecs.decodeAsm (some s) q one =
+    (Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) ∧ Others w q a P m m' → sequenceDecs.decodeAsm (some s) q one =
       .ok (int m' (P + 24), int m' (w.ctx + 96), int m' (w.ctx + 128), some (behind w.toSource m' s), seqsOf m' w.seqs q))
 
 /-- **Trusted**: `executeSimpleAsm` is the machine code of the `sequenceDecs_executeSimple_…` that fits. There are `c` bytes for the output, and `l` for the literals. -/
@@ -162,7 +163,7 @@ def sequenceDecs.decodeSyncAsm.IsAsm : Prop := ∀ (s : sequenceDecs) (hist out 
   (safe = false → (s.literals.data.size : Int) + 32 ≤ s.litCap.toInt) → ∃ P w a m m', AtS a (kindOf safe one) P m w s hist out.data.size win ∧ HoldsS w m s hist ∧
     Ran (AMD64.syn · (kindOf safe one)) (ARM64.syn (kindOf safe one)) .entry (112, 120) ((givenS w s hist out.data.size).rd (kindOf safe one) P)
       (fun a => (givenS w s hist out.data.size).wr a P) P a m m' ∧
-    ∃ ll ml mo, HoldsS w m' (behind w.toSource m' s) hist → sequenceDecs.decodeSyncAsm (some s) hist out win safe one =
+    ∃ ll ml mo, HoldsS w m' (behind w.toSource m' s) hist ∧ OthersS w s out.data.size a P m m' → sequenceDecs.decodeSyncAsm (some s) hist out win safe one =
       .ok (int m' (P + 24), int m' (w.ctx + 136), int m' (w.ctx + 168), int m' (w.ctx + 104), ll, ml, mo, some (behind w.toSource m' s), slice m' w.out out.data.size out.size_lt)
 
 theorem sequenceDecs.decodeAsm.contract (h : IsAsm) : spec := by
@@ -171,7 +172,7 @@ theorem sequenceDecs.decodeAsm.contract (h : IsAsm) : spec := by
   obtain ⟨P, w, a, m, m', at_, hold, ran, e⟩ := h s q one h1 h2 h3 h4 g (Int.ofNat_lt.1 h5) (Int.ofNat_lt.1 h6) (Int.ofNat_lt.1 h7) (Int.ofNat_lt.1 h8)
   have h0 : s.seqSize = 0 := Int64.toInt_inj.1 h0
   have hz : (if one then Dec.Fills.one else .two) = .one → few s := by cases one with | true => exact fun _ => hf rfl | false => intro h; cases h
-  suffices r : Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) ∧
+  suffices r : (Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) ∧ Others w q a P m m') ∧
       gives s (behind w.toSource m' s) (seqsOf m' w.seqs q) (int m' (P + 24)) (int m' (w.ctx + 96)) (int m' (w.ctx + 128)) from
     ⟨_, e r.1, ⟨⟨Option.some_ne_none _, Option.some_ne_none _⟩, congrArg Int.ofNat seqsOf_size⟩, r.2⟩
   cases ran with
@@ -199,7 +200,7 @@ theorem sequenceDecs.decodeSyncAsm.contract (h : IsAsm) : spec := by
   obtain ⟨P, w, a, m, m', at_, hold, ran, ll, ml, mo, e⟩ := h s hist out win safe one h1 h2 h3 h4 g h5 h6 (Int.ofNat_lt.1 h7) hw (Int.ofNat_lt.1 hh) (Int.ofNat_lt.1 h8) ho st r1 l1 l2
     (fun h => hu (by rw [h]; decide))
   have h0 : s.seqSize = 0 := Int64.toInt_inj.1 h0
-  suffices r : HoldsS w m' (behind w.toSource m' s) hist ∧ syncs s (behind w.toSource m' s) hist (slice m' w.out out.data.size out.size_lt) win safe
+  suffices r : (HoldsS w m' (behind w.toSource m' s) hist ∧ OthersS w s out.data.size a P m m') ∧ syncs s (behind w.toSource m' s) hist (slice m' w.out out.data.size out.size_lt) win safe
       (int m' (P + 24)) (int m' (w.ctx + 136)) (int m' (w.ctx + 168)) (int m' (w.ctx + 104)) from
     ⟨_, e r.1, ⟨⟨Option.some_ne_none _, Option.some_ne_none _⟩, congrArg Int.ofNat slice_size⟩, r.2⟩
   cases ran with

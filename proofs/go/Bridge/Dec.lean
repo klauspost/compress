@@ -123,9 +123,12 @@ theorem pre_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (hz : z = .
 def seqsOf (m : Mem) (a : Addr) (q : Slice seqVals) : Slice seqVals :=
   ⟨((List.range q.data.size).map fun i => { ll := int m (a + BitVec.ofNat 64 (24 * i)), ml := int m (a + BitVec.ofNat 64 (24 * i + 8)), mo := int m (a + BitVec.ofNat 64 (24 * i + 16)) }).toArray, by simpa using q.size_lt⟩
 theorem seqsOf_size {a : Addr} : (seqsOf m a q).data.size = q.data.size := by simp [seqsOf]
+/-- What the function does not give back is as it was, also the fields of `s` and of its reader that `behind` takes from before the call. -/
+def Others (w : Where) (q : Slice seqVals) (v : Huff.V) (P : Addr) (m m' : Mem) : Prop := ∀ a, ¬ InRegions (⟨w.s + 144, 24⟩ :: ⟨w.s + 256, 8⟩ :: ⟨w.br + 24, 17⟩ :: ⟨w.ctx + 96, 8⟩ :: ⟨w.ctx + 128, 8⟩ ::
+  ⟨w.seqs, 24 * q.data.size⟩ :: (stack (Dec.frame v) P ++ [⟨P + 24, 8⟩])) a 1 → m' a = m a
 /-- What a decoder leaves in memory is what the contract says. -/
 theorem gives_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (h0 : s.seqSize = 0) (hn : (q.data.size : Int) < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776)
-    (p : Dec.Post (given w s q) v P m m') : Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) ∧
+    (p : Dec.Post (given w s q) v P m m') : (Holds w m' (behind w.toSource m' s) (seqsOf m' w.seqs q) ∧ Others w q v P m m') ∧
       gives s (behind w.toSource m' s) (seqsOf m' w.seqs q) (int m' (P + 24)) (int m' (w.ctx + 96)) (int m' (w.ctx + 128)) := by
   have dr : (given w s q).result m = (inp s).decoded q.data.size s.literals.data.size := by
     unfold Dec.Given.result; rw [show num m (given w s q).ctx 128 = s.literals.data.size from e.litRemain]; exact decoded_eq e.toStarts h.toReads g _
@@ -137,7 +140,7 @@ theorem gives_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (h0 : s.s
       ⟨_, .tail _ (.tail _ (.tail _ (.head _))), fun a => id⟩, fun r hr => ⟨r, by simp [hr], fun a => id⟩, ⟨⟨P + 24, 8⟩, by simp, fun a => id⟩, fun r hr => absurd hr List.not_mem_nil⟩
     all_goals simp only [Region.Contains]; bv_omega)
   have qs := seqsOf_size (m := m') (q := q) (a := w.seqs)
-  refine ⟨⟨reads_behind h.toReads e.places keep (by simp [Dec.Given.rd, given, src]) (fun p => by cases p <;> simp [Dec.Given.rd, given, src]), fun i hi => ?_⟩, ?_, rfl⟩
+  refine ⟨⟨⟨reads_behind h.toReads e.places keep (by simp [Dec.Given.rd, given, src]) (fun p => by cases p <;> simp [Dec.Given.rd, given, src]), fun i hi => ?_⟩, p.same⟩, ?_, rfl⟩
   · have hi : i < q.data.size := by omega
     have e : (seqsOf m' w.seqs q).data[i]! = { ll := int m' (w.seqs + BitVec.ofNat 64 (24 * i)), ml := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 8)), mo := int m' (w.seqs + BitVec.ofNat 64 (24 * i + 16)) } := by simp [seqsOf, hi]
     rw [e]; rfl
@@ -173,14 +176,14 @@ theorem gives_of (e : At v P m w s q) (h : Holds w m s q) (g : good s) (h0 : s.s
 theorem decode_amd64 (bmi2 : Bool) (z : Dec.Fills) {v : VG.X86_64.State} (e : At (AMD64.kind bmi2) P v.mem w s q) (h : Holds w v.mem s q) (g : good s) (h0 : s.seqSize = 0)
     (hz : z = .one → few s) (hn : (q.data.size : Int) < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776)
     (rd : v.rd = (given w s q).rd P) (wr : v.wr = (given w s q).wr (AMD64.kind bmi2) P) (sp : (v.gpr .rsp).toNat + 56 = P.toNat) :
-    VRun AMD64.vexec VG.X86_64.eval (AMD64.dec bmi2 z) (fun u => (Holds w u.mem (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) ∧
+    VRun AMD64.vexec VG.X86_64.eval (AMD64.dec bmi2 z) (fun u => ((Holds w u.mem (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) ∧ Others w q (AMD64.kind bmi2) P v.mem u.mem) ∧
       gives s (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) (int u.mem (P + 24)) (int u.mem (w.ctx + 96)) (int u.mem (w.ctx + 128))) ∧ u.gpr .rsp = v.gpr .rsp) (AMD64.dec bmi2 z .entry) v :=
   (AMD64.decode_vg bmi2 z (pre_of e h g hz hl) rd wr sp).mono fun _ r => ⟨gives_of e h g h0 hn hl r.1, r.2⟩
 /-- arm64 -/
 theorem decode_arm64 (z : Dec.Fills) {v : VG.AArch64.State} (e : At .arm64 P v.mem w s q) (h : Holds w v.mem s q) (g : good s) (h0 : s.seqSize = 0)
     (hz : z = .one → few s) (hn : (q.data.size : Int) < 1099511627776) (hl : (s.literals.data.size : Int) < 1099511627776)
     (rd : v.rd = (given w s q).rd P) (wr : v.wr = (given w s q).wr .arm64 P) (sp : v.sp.toNat + 72 = P.toNat) :
-    VRun ARM64.vexec VG.AArch64.eval (ARM64.dec z) (fun u => (Holds w u.mem (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) ∧
+    VRun ARM64.vexec VG.AArch64.eval (ARM64.dec z) (fun u => ((Holds w u.mem (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) ∧ Others w q .arm64 P v.mem u.mem) ∧
       gives s (behind w.toSource u.mem s) (seqsOf u.mem w.seqs q) (int u.mem (P + 24)) (int u.mem (w.ctx + 96)) (int u.mem (w.ctx + 128))) ∧ ARM64.Kept v u) (ARM64.dec z .entry) v :=
   (ARM64.decode_vg z (pre_of e h g hz hl) rd wr sp).mono fun _ r => ⟨gives_of e h g h0 hn hl r.1, r.2⟩
 end decgo
