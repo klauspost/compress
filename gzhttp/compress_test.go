@@ -3557,9 +3557,11 @@ func TestNoCompressionEarlyHints(t *testing.T) {
 			handler.ServeHTTP(w, req)
 
 			assertEqual(t, "</style.css>; rel=preload", w.hints.Get("Link"))
-			assertEqual(t, "", w.hints.Get(HeaderNoCompression))
+			_, ok := w.hints[HeaderNoCompression]
+			assertEqual(t, false, ok)
 			res := w.Result()
-			assertEqual(t, "", res.Header.Get(HeaderNoCompression))
+			_, ok = res.Header[HeaderNoCompression]
+			assertEqual(t, false, ok)
 			assertEqual(t, "", res.Header.Get(contentEncoding))
 			assertEqual(t, testBody, w.Body.Bytes())
 		})
