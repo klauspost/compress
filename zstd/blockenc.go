@@ -861,6 +861,11 @@ func (b *blockEnc) encodeBlock(org []byte, raw, rawAllLits bool) error {
 
 	// Maybe even add a bigger margin.
 	if len(b.output)-3-bhOffset >= b.size {
+		if org == nil {
+			// Only the caller can get the bytes.
+			b.litEnc.Reuse = huff0.ReusePolicyNone
+			return errIncompressible
+		}
 		// Discard and encode as raw block.
 		b.output = b.encodeRawTo(b.output[:bhOffset], org)
 		b.popOffsets()

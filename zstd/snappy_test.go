@@ -250,6 +250,42 @@ func TestSnappy_ConvertMalformedLiteralStale(t *testing.T) {
 	}
 }
 
+// TestSnappy_ConvertNoGain converts a chunk that zstd sequences don't make
+// smaller. The converter has no uncompressed bytes for encodeBlock to store
+// raw, so it must get an error and code the chunk as literals.
+func TestSnappy_ConvertNoGain(t *testing.T) {
+	noGain := []byte("py:\n\t\tif offset > length {\n\t\t\tcopy(dst[d:d+length], dst[d-offset:])\n\t\t\td += length\n\t\t\tcontinue\n\t\t}\n\n")
+	text := bytes.Repeat([]byte("The quick brown fox jumps over the lazy dog. "), 20)
+	var conv SnappyConverter
+	for _, chunks := range [][][]byte{{noGain}, {text, noGain, text, noGain}} {
+		var in, comp, dst bytes.Buffer
+		w := snappy.NewBufferedWriter(&comp)
+		for _, c := range chunks {
+			in.Write(c)
+			w.Write(c)
+			w.Flush()
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conv.Convert(&comp, &dst); err != io.EOF {
+			t.Fatal(err)
+		}
+		dec, err := NewReader(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := dec.DecodeAll(dst.Bytes(), nil)
+		dec.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, in.Bytes()) {
+			t.Errorf("%d chunks: got %d bytes, want %d", len(chunks), len(got), in.Len())
+		}
+	}
+}
+
 func BenchmarkSnappy_ConvertXML(b *testing.B) {
 	f, err := os.Open("testdata/xml.zst")
 	if err != nil {
