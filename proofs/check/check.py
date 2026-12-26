@@ -77,7 +77,13 @@ for n in sorted(found.keys()|listed.keys()):
     if len(found[n])!=len(have): die(n,'has a function twice:',*found[n])
 print('functions: all assembly that zstd uses is proved, but for',*(f'{n} ({", ".join(fns)})' for n,fns in OTHERS.items()))
 
-THEOREMS=[f'Zstd.{a}.{F["theorem"]}' for F in gen.FUNCS.values() for a in('AMD64','ARM64')]
+def states(k,a):
+    """What the theorem of a function states: the names of its Pre, of what it may read and write, of its Post and of its listing, and how far its arguments are from the stack pointer."""
+    n=f'Zstd.{k}.'; names=[n+x for x in('Pre','Given.rd','Given.wr','Post')]; more=[]
+    if k in('Sum','Blocks'): n='Zstd.Xxh.'; names=[n+k+'Pre',n+f'Given.{k.lower()}Rd',n+f'{k.lower()}Wr',n+k+'Post']; more=[n+'Given.primes']
+    f=gen.FUNCS[k]['frame']
+    return names+[f'Zstd.{a}.'+dict(Sync='syn',Blocks='blk').get(k,k.lower())]+more,8+((f+8 if a=='AMD64' else match.Arm64.n(f)) if f else 0)
+THEOREMS={f'Zstd.{a}.{F["theorem"]}':states(k,a) for k,F in gen.FUNCS.items() for a in('AMD64','ARM64')}
 for p,_,fs in os.walk('Zstd'):
     for f in fs:
         if f.endswith('.lean') and re.search(r'\b(sorry|sorryAx|admit|native_decide|axiom|unsafe|implemented_by|extern|skipKernelTC)\b',open(os.path.join(p,f)).read()): die('not allowed in a proof:',os.path.join(p,f))
@@ -89,7 +95,7 @@ if r.returncode:
 if g:=gaps.warned(out): die('a proof has a gap:','\n'.join(g))
 mods=sorted(os.path.join(p,f)[:-5].replace(os.sep,'.') for p,_,fs in os.walk('Zstd') for f in fs if f.endswith('.lean'))
 STD=['propext','Classical.choice','Quot.sound']
-n,out=gaps.audit(mods,STD,{t:('run',STD) for t in THEOREMS})
+n,out=gaps.audit(mods,STD,{t:('run',STD,*x) for t,x in THEOREMS.items()})
 if not n: die('axioms:',out[:4000])
 # One process for each, so that memory does not add up.
 with concurrent.futures.ThreadPoolExecutor(min(4,len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 1)) as ex:

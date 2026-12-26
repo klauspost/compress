@@ -109,7 +109,7 @@ and adds contracts and loop invariants as comments.
   Each speaks only of arguments that a real call can have: slices that are not empty where Go takes the
   address of the first element, arrays of the length that Go's have, and sizes that fit in memory together.
 - `annotate.py` has a hash of each of these: the functions that fill in a context or choose a function, the
-  contexts, and the loads of the next item. It stops when one changes, so that somebody reads it again.
+  contexts, and the loads of the next item, with the `//go:build` line of its file. It stops when one changes, so that somebody reads it again.
 - That `Load32` and `Load64` of `internal/le`, which use `unsafe`, load what is at the index. That the
   index is inside the slice is proved.
 - That `fse.Decompress` returns, and writes nothing but the weights. Nothing is assumed of what it writes, and

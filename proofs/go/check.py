@@ -74,7 +74,7 @@ def proofs():
         if x:=re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
             if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
     kind=lambda n:'contract' if n.endswith('.contract') else 'spec' if n.endswith('.correct') else ''
-    n,out=gaps.audit(MODULES,STD+[f'{p}.{t}.trusted' for p in PACKAGES for t in TRUSTED[p]],{n:(kind(n),a) for n,a in AXIOMS.items()})
+    n,out=gaps.audit(MODULES,STD+[f'{p}.{t}.trusted' for p in PACKAGES for t in TRUSTED[p]],{n:(kind(n),a,[],0) for n,a in AXIOMS.items()})
     if not n: die('axioms:',out[:4000])
     with concurrent.futures.ThreadPoolExecutor(min(4,os.cpu_count() or 1)) as ex:
         for m,r in zip(MODULES,ex.map(lambda m:run('lake','env','leanchecker',m),MODULES)):

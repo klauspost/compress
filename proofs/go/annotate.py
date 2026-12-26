@@ -59,27 +59,27 @@ class Package:
             for w in dict.fromkeys(w for _,_,w in p.cuts): print(f'{p.name}, changed:',w)
 
 # The Go code that go2lean does not see and the proofs trust: it fills in a context for the assembly, chooses the function for the processor, or loads.
-# A change of it stops here, so that somebody reads it: see "What is trusted" in README.md. The numbers are hashes of the code without its doc comment.
+# A change of it stops here, so that somebody reads it: see "What is trusted" in README.md. The numbers are hashes of the file's //go:build line and the code without its doc comment.
 TRUSTED={
- 'zstd/fse_decoder_asm.go':{'type buildDtableAsmContext struct':'565a43ce2b3871a6','func (s *fseDecoder) fillDtable(':'9c587a2fd0054079'},
- 'zstd/seqenc_asm.go':{'type seqEncCtx struct':'9f0060328325171d','func encodeSeqsChunk(':'eece7e2a79071db9'},
- 'zstd/seqenc_amd64.go':{'func encodeSeqsAsm(':'6cb23c408865d353'},
- 'zstd/seqenc_arm64.go':{'func encodeSeqsAsm(':'a89dcce12fc70fa3'},
- 'zstd/seqdec_asm.go':{'type decodeAsmContext struct':'eecfc2ad668d6e81','type decodeSyncAsmContext struct':'60ef8da0d700348d','type executeAsmContext struct':'d40ee92a90d8ff14'},
- 'zstd/seqdec_amd64.go':{'func decodeAsm(':'deb7010d7adf7b29','func decodeSyncAsm(':'768ca02091c62843','func executeSimpleAsm(':'62b56c722005ff09'},
- 'zstd/seqdec_arm64.go':{'func decodeAsm(':'d173e06a5a095bdf','func decodeSyncAsm(':'931a5e2c0412f8f2','func executeSimpleAsm(':'263d26f55a9b956d'},
- 'huff0/decompress_asm.go':{'type decompress1xContext struct':'703c2ae3b2a3dfb9','type decompress4xContext struct':'cf9d21a72f135b7e'},
- 'huff0/decompress_amd64.go':{'func decompress1x_4b_main_loop_asm(':'0e5c1b0df2925ceb','func decompress1x_8b_main_loop_asm(':'43de54e8255a3622','func decompress1x_main_loop_asm(':'5cc153fcea857dfe','func decompress4x_4b_main_loop_asm(':'a6209516a3911d09','func decompress4x_8b_main_loop_asm(':'8ff7c651d5095ebc','func decompress4x_main_loop_asm(':'ed29bd53000d49fa'},
- 'huff0/decompress_arm64.go':{'func decompress1x_4b_main_loop_asm(':'ee781ba36a147b35','func decompress1x_8b_main_loop_asm(':'e790b49b802c1c29','func decompress1x_main_loop_asm(':'a97789dd049b389c','func decompress4x_4b_main_loop_asm(':'805c9cd1d1bf3fe8','func decompress4x_8b_main_loop_asm(':'63c2fdda9637e6e1','func decompress4x_main_loop_asm(':'2e242e7055716ca0'},
- 'internal/le/unsafe_enabled.go':{'func Load32[':'a2316a9e15e520d1','func Load64[':'515aaf0c20c5c9bb'},
- 'internal/le/unsafe_disabled.go':{'func Load32[':'64e5e15a9a5888ef','func Load64[':'a81da6ecd5d87b4f'},
+ 'zstd/fse_decoder_asm.go':{'type buildDtableAsmContext struct':'74be6e6abc9b5160','func (s *fseDecoder) fillDtable(':'760311d975895044'},
+ 'zstd/seqenc_asm.go':{'type seqEncCtx struct':'30a95fb7fb250f05','func encodeSeqsChunk(':'df2584c8ebb183cf'},
+ 'zstd/seqenc_amd64.go':{'func encodeSeqsAsm(':'3582b5868bb0f4d5'},
+ 'zstd/seqenc_arm64.go':{'func encodeSeqsAsm(':'00dd98155d94c3dc'},
+ 'zstd/seqdec_asm.go':{'type decodeAsmContext struct':'c19255bac585ca89','type decodeSyncAsmContext struct':'6d5ee77f6076aa5e','type executeAsmContext struct':'1097f4a9af86f1cf'},
+ 'zstd/seqdec_amd64.go':{'func decodeAsm(':'ad7f6e63889484ea','func decodeSyncAsm(':'0816106916fe99a6','func executeSimpleAsm(':'ad390d571a085aeb'},
+ 'zstd/seqdec_arm64.go':{'func decodeAsm(':'1cb31024f1a724a8','func decodeSyncAsm(':'38f639f033d341a3','func executeSimpleAsm(':'216ede3ff3227ff6'},
+ 'huff0/decompress_asm.go':{'type decompress1xContext struct':'d5ad5cbe692f396b','type decompress4xContext struct':'9548e852c555dce0'},
+ 'huff0/decompress_amd64.go':{'func decompress1x_4b_main_loop_asm(':'4883e2519019d2db','func decompress1x_8b_main_loop_asm(':'e15325bd334b9c14','func decompress1x_main_loop_asm(':'0e717b356be04af6','func decompress4x_4b_main_loop_asm(':'44489a1eb7bfb094','func decompress4x_8b_main_loop_asm(':'bf47945fe3a39b59','func decompress4x_main_loop_asm(':'813e7c458a84bea7'},
+ 'huff0/decompress_arm64.go':{'func decompress1x_4b_main_loop_asm(':'d34b973032c10040','func decompress1x_8b_main_loop_asm(':'0c9099fc2d69c3c9','func decompress1x_main_loop_asm(':'7d2f41d96b03eee3','func decompress4x_4b_main_loop_asm(':'1669ac812cb8f4ec','func decompress4x_8b_main_loop_asm(':'6326755fcef4c705','func decompress4x_main_loop_asm(':'173b395acc034cee'},
+ 'internal/le/unsafe_enabled.go':{'func Load32[':'f983e059d082ec75','func Load64[':'351d7993697fec86'},
+ 'internal/le/unsafe_disabled.go':{'func Load32[':'e509ef218815b4c3','func Load64[':'3bc704f2b0b6eb44'},
 }
 for f,xs in TRUSTED.items():
-    s=open(os.path.join(ROOT,f)).read()
+    s=open(os.path.join(ROOT,f)).read(); tag=''.join(re.findall(r'^//go:build.*\n',s,re.M))
     for x,h in xs.items():
         m=re.findall('^'+re.escape(x)+r'(?:.*\n)*?\}$',s,re.M)
         if len(m)!=1: die(f,'has',len(m),'of',x)
-        if (got:=hashlib.sha256(m[0].encode()).hexdigest()[:16])!=h: die(f'{f}: "{x}" has changed, and the proofs trust it. Read it with "What is trusted" in README.md. If it is right, its number in annotate.py is now {got}.')
+        if (got:=hashlib.sha256((tag+m[0]).encode()).hexdigest()[:16])!=h: die(f'{f}: "{x}" or the //go:build line of the file has changed, and the proofs trust them. Read them with "What is trusted" in README.md. If they are right, the number in annotate.py is now {got}.')
 
 # zstd's readNCount and buildDtable.
 CUTS=[
