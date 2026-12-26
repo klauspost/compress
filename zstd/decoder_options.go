@@ -129,6 +129,9 @@ func WithDecoderDicts(dicts ...[]byte) DOption {
 
 // WithDecoderDictRaw registers a dictionary that may be used by the decoder.
 // The slice content can be arbitrary data.
+// The decoder keeps content without copying it: do not change it while it is
+// registered, and do not let it overlap the memory of dst in a DecodeAll call,
+// up to the capacity of dst.
 // Can be changed with ResetWithOptions.
 func WithDecoderDictRaw(id uint32, content []byte) DOption {
 	return func(o *decoderOptions) error {

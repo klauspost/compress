@@ -751,6 +751,7 @@ func (e *Encoder) closeJobs() error {
 }
 
 // EncodeAll will encode all input in src and append it to dst.
+// The memory of src and dst must not overlap, up to the capacity of dst.
 // This function can be called concurrently, but each call will only run on a single goroutine.
 // If empty input is given, nothing is returned, unless WithZeroFrames is specified.
 // Encoded blocks can be concatenated and the result will be the combined input stream.

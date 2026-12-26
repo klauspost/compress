@@ -212,6 +212,38 @@ jobs:
             go test -exec qemu-arm -tags="$tags" -run '^FuzzDecodeAll$' ./zstd
           done
 
+  # The proofs of zstd's assembly and of some of the Go code around it in
+  # proofs/, and that they are about the code that Go links. See
+  # proofs/README.md. Most of the time is for readNCount, if it is not cached.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Cache Lean build
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            proofs/.lake
+            proofs/go/.lake
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/*/contracts.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go', 'zstd/bitreader.go', 'zstd/seqdec.go', 'zstd/seqdec_asm.go', 'zstd/blockdec.go', 'zstd/blockenc.go', 'zstd/seqenc.go', 'zstd/bitwriter.go', 'zstd/zstd.go', 'zstd/history.go', 'fse/bitreader.go', 'fse/bytereader.go', 'fse/decompress.go', 'fse/fse.go', 'fse/compress.go', 'fse/bitwriter.go', 'huff0/compress.go', 'huff0/huff0.go', 'huff0/bitreader.go', 'huff0/bitwriter.go', 'huff0/decompress*.go', 'internal/le/unsafe_*.go') }}
+          restore-keys: proofs-
+
+      - name: Install Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Check the proofs
+        run: proofs/check/check.py
+
   fuzz:
     env:
       CGO_ENABLED: 0

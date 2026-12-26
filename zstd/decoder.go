@@ -388,6 +388,10 @@ func (d *Decoder) WriteTo(w io.Writer) (int64, error) {
 // DecodeAll allows stateless decoding of a blob of bytes.
 // Output will be appended to dst, so if the destination size is known
 // you can pre-allocate the destination slice to avoid allocations.
+// The memory of input and dst must not overlap, up to the capacity of each.
+// To decode into the rest of a buffer that also holds the input, cap the
+// input: DecodeAll(buf[:n:n], buf[n:n]).
+// Nor may dst overlap a dictionary given to WithDecoderDictRaw.
 // DecodeAll can be used concurrently.
 // The Decoder concurrency limits will be respected.
 func (d *Decoder) DecodeAll(input, dst []byte) ([]byte, error) {
