@@ -36,7 +36,9 @@ elab "z_ands" : tactic => do
 
 open Lean in
 /-- What `e` uses that is not in `base`, as the lemmas are that a tactic makes on the way: `ds` and then these, each after those that it uses itself. -/
-partial def made (base : Environment) (e : Expr) (ds : Array (Name × Declaration)) : CoreM (Array (Name × Declaration)) :=
+partial def made (base : Environment) (e : Expr) (ds : Array (Name × Declaration)) : CoreM (Array (Name × Declaration)) := do
+  -- Lean can log an error, leave a gap in the place of a part, and go on. In `z_all` nobody would see what it logged.
+  if e.hasSorry then throwError "Lean gave up on a part:{(← Core.getMessageLog).toList.map (·.data)}"
   e.getUsedConstants.foldlM (init := ds) fun ds n => do
     if base.contains n || ds.any (·.1 == n) then return ds
     let (d, v) ← match (← getEnv).find? n with
@@ -57,7 +59,7 @@ elab "z_all " t:tacticSeq : tactic => do
     let pf ← instantiateMVars (mkMVar g)
     if pf.hasExprMVar then return .error #[← addMessageContextFull m!"unfinished: {← g.getTag}"]
     let r ← Closure.mkValueTypeClosure (← instantiateMVars (← g.getType)) pf false
-    return .ok (r, ← made base r.value #[])
+    try return .ok (r, ← made base r.value #[]) catch e => return .error #[m!"unfinished: {← g.getTag}\n{e.toMessageData}"]
   let start (g : MVarId) : TacticM (Task (Except Exception _)) := do
     let a : TermElabM _ := one g (← read) |>.run' (← get)
     let a : MetaM _ := a.run' (← readThe Term.Context) (← getThe Term.State)
