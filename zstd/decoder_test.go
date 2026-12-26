@@ -936,6 +936,41 @@ func TestDecoderHuffWeightsFinalOverread(t *testing.T) {
 	}
 }
 
+// TestDecoderHuffWeightsFESESymbolLimit checks that an FSE table for
+// Huffman weights cannot define symbols above tableLogMax. The two frames
+// differ in one byte: the first has a 12-symbol table and decodes, while the
+// second has 13 symbols, which cannot be Huffman weights.
+func TestDecoderHuffWeightsFESESymbolLimit(t *testing.T) {
+	valid := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x14, 0x7d, 0x00, 0x00, 0x42, 0xc1, 0x02, 0x07, 0x01, 0x59, 0xbe, 0x0f, 0x2a, 0x04, 0x01, 0xcf, 0x2f, 0x16, 0x00}
+	invalid := []byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x14, 0x7d, 0x00, 0x00, 0x42, 0xc1, 0x02, 0x07, 0x01, 0x59, 0xbe, 0x17, 0x2a, 0x04, 0x01, 0xcf, 0x2f, 0x16, 0x00}
+	want := []byte{0x03, 0x04, 0x04, 0x03, 0x03, 0x03, 0x04, 0x03, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x03, 0x03, 0x04, 0x04, 0x04, 0x04}
+	dec, err := NewReader(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	got, err := dec.DecodeAll(valid, nil)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("DecodeAll valid: got %x, %v, want %x", got, err, want)
+	}
+	if _, err := dec.DecodeAll(invalid, nil); err == nil {
+		t.Error("DecodeAll invalid: want error")
+	}
+	if err := dec.Reset(bytes.NewReader(valid)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = io.ReadAll(dec)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("Reader valid: got %x, %v, want %x", got, err, want)
+	}
+	if err := dec.Reset(bytes.NewReader(invalid)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(dec); err == nil {
+		t.Error("Reader invalid: want error")
+	}
+}
+
 func TestShort(t *testing.T) {
 	for _, in := range []string{"f", "fo", "foo"} {
 		inb := []byte(in)

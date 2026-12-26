@@ -86,7 +86,7 @@ func (s *Scratch) readNCount() error {
 			}
 			n0 += uint16(bitStream & 3)
 			bitCount += 2
-			if n0 > maxSymbolValue {
+			if n0 > uint16(s.MaxSymbolValue) {
 				return errors.New("maxSymbolValue too small")
 			}
 			for charnum < n0 {
@@ -152,7 +152,7 @@ func (s *Scratch) readNCount() error {
 	if s.symbolLen <= 1 {
 		return fmt.Errorf("symbolLen (%d) too small", s.symbolLen)
 	}
-	if s.symbolLen > maxSymbolValue+1 {
+	if s.symbolLen > uint16(s.MaxSymbolValue)+1 {
 		return fmt.Errorf("symbolLen (%d) too big", s.symbolLen)
 	}
 	if remaining != 1 {
