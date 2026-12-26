@@ -34,7 +34,8 @@ A proof is worth no more than the statement it proves. Lean checks everything el
   it is given; and that addresses are below 2^48, as an operating system gives them to a program. They say nothing about what happens otherwise. Go code sees to
   most of this, but **callers of `DecodeAll` have to keep the input and the output apart**, up to the capacity of each, which Go does not check.
   `DecodeAll(buf[:n], buf[n:n])` does not: the fast copies may read 32 bytes behind literals that are still in the input, if its capacity has them. With `buf[:n:n]`
-  they do not. `executeSimple` does not check that the output has room, or that there are enough literals: it relies on what `decode` found and on Go's check of
+  they do not. The output must also be apart from the content given to `WithDecoderDictRaw`, which the decoder does not copy.
+  `executeSimple` does not check that the output has room, or that there are enough literals: it relies on what `decode` found and on Go's check of
   `seqSize`.
 - What the format does not allow, but only Go checks: a last sequence that is behind the end of the stream, for which `decode` and `decodeSync` may return no error,
   and bits that are left behind it (both `br.close`); a block that makes more than its limit (`seqSize`); bits that are left at the end of a Huffman stream (huff0's
