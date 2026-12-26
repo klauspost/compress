@@ -123,10 +123,15 @@ func valid(d Scratch) bool { return true }
 //lean:def e.symbolLen = d.symbolLen ∧ e.actualTableLog = d.actualTableLog ∧ e.norm = d.norm
 func same(d, e Scratch) bool { return true }
 
-// counted says that d and e have the same histogram.
+// counted says that d and e have the same histogram and input.
 //
-//lean:def e.count = d.count
+//lean:def e.count = d.count ∧ e.br = d.br
 func counted(d, e Scratch) bool { return true }
+
+// unwritten says that e is d.
+//
+//lean:def e = d
+func unwritten(d, e Scratch) bool { return true }
 
 // sums says that cumul has where the cells of the first i symbols begin.
 //

@@ -91,6 +91,15 @@ theorem begun (h : gathered d src) (n : ¬ d.maxCount = src.len) (s : (src.data.
   have hh : Hist e src := h.hist.to (e := e) (d := d) ⟨u.1, u.2.1, u.2.2.1⟩
   have b : e.br = { b := src } := u.2.2.2
   exact ⟨hh, hh.tally (by rw [u.1]; exact used_two (d := d) h n) l (by rw [b]) (by rw [b]; rfl) s⟩
+/-- The reader still has the input. -/
+theorem unlogged.input (u : unlogged { d with br := { b := src }, clearCount := true, maxCount := 0 } e) : eq e.br.b src := by
+  have b : e.br = { b := src } := u.2.2.2
+  show e.br.b = src; rw [b]
+theorem uncounted.input (u : uncounted d e) (h : eq d.br.b src) : eq e.br.b src := by show e.br.b = src; rw [u.2.2.2.1]; exact h
+theorem not_short (h : src.len ≤ 1) (l : 1 < (src.data.size : Int)) : False := by
+  have h := Int64.le_iff_toInt_le.1 h; rw [len_int, show Int64.toInt 1 = 1 from rfl] at h; omega
+theorem not_long (h : 2147483647 < src.len) (l : (src.data.size : Int) ≤ 255) : False := by
+  have h := Int64.lt_iff_toInt_lt.1 h; rw [len_int, show Int64.toInt 2147483647 = 2147483647 from rfl] at h; omega
 theorem Hist.sizes (h : Hist d src) : (d.count.data.size : Int) = 256 ∧ (d.norm.data.size : Int) = 256 := by have := h.count; have := h.norm; omega
 theorem byte_in {x : UInt8} {n : Nat} (h : (n : Int) = 256) : (conv x : Int64).toInt < (n : Int) := by have := x.toNat_lt; rw [conv8_i]; omega
 theorem kept_sizes (t : tally d) (u : uncounted d e) : (e.count.data.size : Int) = 256 ∧ (e.norm.data.size : Int) = 256 := by have := (t.to u).nums; omega
@@ -106,7 +115,8 @@ structure Ready (d : Scratch) (src : Slice UInt8) : Prop where
   weights : weights d
   two : two d
   known : known d src
-theorem ready_shared (h : Hist d src) (t : tally d) (u : uncounted d e) (s : shared e) : Ready e src := by
+  input : eq d.br.b src
+theorem ready_shared (h : Hist d src) (t : tally d) (u : uncounted d e) (b : eq d.br.b src) (s : shared e) : Ready e src := by
   have t' := t.to u
   obtain ⟨n1, n2, n3, n4, n5, -⟩ := t'.nums
   have hl := pr_len n1 n4
@@ -117,7 +127,7 @@ theorem ready_shared (h : Hist d src) (t : tally d) (u : uncounted d e) (s : sha
     rw [hl]
     refine ⟨fun j hj => by dsimp only; rw [pr_at n1 n4 hj]; exact s.1 j hj, ?_⟩
     rw [← s.2]; exact upto_congr fun j hj => by dsimp only; rw [pr_at n1 n4 hj]
-  refine ⟨by omega, by omega, ⟨n1, by omega, s'.valid (by omega)⟩, ⟨n4, by omega, ?_⟩, ⟨i, j, by omega, nz i (by omega) ci, nz j jn cj⟩, ?_⟩
+  refine ⟨by omega, by omega, ⟨n1, by omega, s'.valid (by omega)⟩, ⟨n4, by omega, ?_⟩, ⟨i, j, by omega, nz i (by omega) ci, nz j jn cj⟩, ?_, u.input b⟩
   · have := nz (e.symbolLen.toNat - 1) (by omega) tl
     rw [List.getD_eq_getElem?_getD] at this
     show (pr e).getLast?.getD 0 ≠ 0
@@ -132,9 +142,9 @@ theorem ready_shared (h : Hist d src) (t : tally d) (u : uncounted d e) (s : sha
     exact ⟨by rw [hl]; exact b, nz v b c⟩
 theorem Ready.to (h : Ready d src) (q : same d e) (c : counted d e) : Ready e src := by
   obtain ⟨a, b, n⟩ := q
-  have c : e.count = d.count := c
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
-  refine ⟨by rw [c]; exact h1, by rw [n]; exact h2, ?_, ?_, ?_, ?_⟩
+  obtain ⟨c, r⟩ : e.count = d.count ∧ e.br = d.br := c
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  refine ⟨by rw [c]; exact h1, by rw [n]; exact h2, ?_, ?_, ?_, ?_, by rw [r]; exact h7⟩
   · unfold fencgo.valid at *; rw [a, b, n]; exact h3
   · unfold fencgo.weights at *; rw [a, b, n]; exact h4
   · unfold fencgo.two at *; rw [a, n]; exact h5
@@ -155,6 +165,7 @@ theorem two_used {c : List Int} {i j : Nat} (ij : i < j) (hi : c.getD i 0 ≠ 0)
   omega
 theorem nats_lt {s : Slice UInt8} : ∀ b ∈ nats s, b < 256 := fun b hb => by
   obtain ⟨x, -, rfl⟩ := List.mem_map.1 hb; exact x.toNat_lt
+theorem Ready.kept (h : Ready d src) (u : unwritten d e) : Ready e src := by have u : e = d := u; rw [u]; exact h
 theorem written_of (h : Ready d src) (s : (src.data.size : Int) ≤ 255) (t : tabled e e.Out) (q : same e d) (o : eq d.Out e.Out) (c : coded d src out) : written src out := by
   intro small
   have o : d.Out = e.Out := o

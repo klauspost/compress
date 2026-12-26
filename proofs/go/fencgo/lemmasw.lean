@@ -391,7 +391,7 @@ theorem next_less1 (e : i = j) (h : i.toNat < 12) : (300 - ((i + 1).toNat : Int)
 theorem next_less (h : i.toNat < 12) : (300 - ((i + 1).toNat : Int)).toNat < (300 - (i.toNat : Int)).toNat := by rw [succ16 (by omega)]; omega
 theorem same_refl : same d d := ⟨rfl, rfl, rfl⟩
 theorem same_out {a : Slice UInt8} : same d { d with Out := a } := ⟨rfl, rfl, rfl⟩
-theorem counted_out {a : Slice UInt8} : counted d { d with Out := a } := rfl
+theorem counted_out {a : Slice UInt8} : counted d { d with Out := a } := ⟨rfl, rfl⟩
 theorem header_nums (hv : valid d) (hw : weights d) : (0 : Int) ≤ (((conv d.symbolLen : Int64) * conv d.actualTableLog + 4 + 2) >>> 3 + 3).toInt ∧ (((conv d.symbolLen : Int64) * conv d.actualTableLog + 4 + 2) >>> 3 + 3).toInt < 1099511627776 := by
   rw [header_int hv hw]
   obtain ⟨h | h, w, -⟩ := hw.nums hv <;> rw [h] <;> omega

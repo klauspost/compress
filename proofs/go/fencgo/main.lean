@@ -64,20 +64,37 @@ theorem Compress.correct : Compress.spec := by
   all_goals go_zeta
   all_goals z_ptr
   all_goals try exact (never t! t!).elim
+  all_goals try exact (not_short t! t!).elim
+  all_goals try exact (not_long t! t!).elim
   all_goals try exact absurd t! incompressible
   all_goals try exact absurd t! one_value
   all_goals try exact absurd t! none_some
   all_goals (try have T := begun t! t! t! t! t!)
+  all_goals (try have I := unlogged.input t!)
   all_goals (try have S := kept_sizes T.2 t!)
-  all_goals (try have R := ready_shared T.1 T.2 t! ((t! : _ = none → shared _) (no_error t!)))
+  all_goals (try have J := uncounted.input t! I)
+  all_goals (try have R := ready_shared T.1 T.2 t! I ((t! : _ = none → shared _) (no_error t!)))
   all_goals (try have R2 := R.to t! t!)
   all_goals (try have R3 := R2.to t! t!)
+  all_goals (try have R4 := R3.kept t!)
   all_goals (try have H := gathered.hist t!)
   all_goals first
     | with_reducible assumption
     | exact rfl
+    | exact fun h => absurd h t!
+    | exact fun _ => rfl
+    | exact fun _ => R4.input
+    | exact fun _ => R3.input
+    | exact fun _ => R2.input
+    | exact fun _ => J
+    | exact R4.input
+    | exact R3.input
+    | exact R2.input
+    | exact J
     | with_reducible exact S.1
     | with_reducible exact S.2
+    | with_reducible exact R4.count
+    | with_reducible exact R4.norm
     | with_reducible exact T.2
     | with_reducible exact R.valid
     | with_reducible exact R.weights

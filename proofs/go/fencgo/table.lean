@@ -46,6 +46,7 @@ theorem Scratch.allocCtable.correct : Scratch.allocCtable.spec := by
     | with_reducible assumption
     | exact absurd True.intro t!
     | exact ⟨rfl, rfl, rfl⟩
+    | exact ⟨rfl, rfl⟩
     | exact rfl
     | (rw [Bridge.shift_int t!]; exact Int.natCast_nonneg _)
     | decide
@@ -102,6 +103,7 @@ theorem Scratch.buildCTable.correct : Scratch.buildCTable.spec := by
       | with_reducible exact tt_lt' t! t! t! t! t! t!
       | with_reducible exact entries_start
       | with_reducible exact Eq.trans t! t!
+      | with_reducible exact kept_trans t! t!
       | with_reducible exact skip_of t! t! t! t! t! t! t! t! t!
       | with_reducible exact one_of t! t! t! t! t! t! t! t! t! t! t! t! t! t! t!
       | with_reducible exact more_of t! t! t! t! t! t! t! t! t! t! t! t! t! t! t! t! t!

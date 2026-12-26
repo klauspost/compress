@@ -200,6 +200,8 @@ MISTAKES={
  'fse loses the last bits of the stream':('fencgo/writer.go','nbBytes := (b.nBits + 7) >> 3','nbBytes := b.nBits >> 3','fencgo.writer',r'< \(b\.nBits \+ 7\) >>> 3$'),
  'normalizeCount does not give out what is left':('fencgo/table.go','	s.norm[largest] += stillToDistribute\n','','fencgo.share',r'^shared '),
  'writeCount writes one byte too many':('fencgo/table.go','outP += (bitCount + 7) / 8','outP += (bitCount + 8) / 8','fencgo.count',r'^tabled '),
+ 'Compress turns the first two bytes of its input round':('fencgo/compress.go','	s.br = byteReader{b: slices.Clone(in)}\n','	s.br = byteReader{b: slices.Clone(in)}\n	s.br.b[0], s.br.b[1] = s.br.b[1], s.br.b[0]\n','fencgo.main',r'^.*br\.b|^eq '),
+ 'compress drops the header that it gets':('fencgo/compress.go','	c1.flush(bw, s.actualTableLog)\n','	c1.flush(bw, s.actualTableLog)\n	s.Out = nil\n','fencgo.compress',r'^unwritten '),
  'fse writes the last two states the wrong way round':('fencgo/compress.go','	c2.flush(bw, s.actualTableLog)\n	c1.flush(bw, s.actualTableLog)\n','	c1.flush(bw, s.actualTableLog)\n	c2.flush(bw, s.actualTableLog)\n','fencgo.compress',r'^(landed|coded) '),
 }
 SLOW={
@@ -223,6 +225,8 @@ SOURCE={
  'Decompress1X fills in the context before the reader is ready for the assembly':('huff0/decompress_asm.go','\t\tbr.prepareForAsm()\n\t\tctx := decompress1xContext{\n','\t\tctx := decompress1xContext{\n\t\t\tpeekBits: 0,\n\t\t}\n\t\tbr.prepareForAsm()\n\t\tctx = decompress1xContext{\n'),
  'Decompress4X takes the number of symbols before the assembly has run':('huff0/decompress_asm.go','\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b','\t\tdecoded = ctx.decoded\n\t\tswitch nSyms {\n\t\tcase fast4bSymbols:\n\t\t\tdecompress4x_4b'),
  'the assembly of buildDtable gets the wrong probabilities':('zstd/fse_decoder_asm.go','&s.norm[0]','&s.norm[1]'),
+ 'appendHeader changes the histogram after it has given it to fse':('huff0/huff0.go','\t\tb, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n\t\tif err == nil && len(b) < int(symbolLen>>1) {\n','\t\thist[0] = 0\n\t\tb, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n\t\tif err == nil && len(b) < int(symbolLen>>1) {\n'),
+ 'fse.Compress changes its output through the bit writer':('fse/compress.go','\ts.Out = s.bw.out\n','\ts.Out = s.bw.out\n\ts.bw.out[0]++\n'),
  'fse.Decompress skips the first byte of its input':('fse/fse.go','\ts.br.init(in)\n','\ts.br.init(in[1:])\n'),
 }
 def planted(f,a,b):

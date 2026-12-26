@@ -37,6 +37,7 @@ macro "c_run" hr:ident hk:ident hp:ident g:ident : tactic => `(tactic| (
 attribute [local irreducible] clean moved added closed lands landed goes gone pre ready known held heldN coded flushed eq
 set_option Elab.async false
 set_option maxRecDepth 8000 in
+theorem unwritten.refl {d : Scratch} : unwritten d d := rfl
 set_option maxHeartbeats 0 in
 theorem Scratch.compress.correct : Scratch.compress.spec := by
   intro s src w
@@ -46,7 +47,7 @@ theorem Scratch.compress.correct : Scratch.compress.spec := by
   all_goals (rcases s with _ | s)
   all_goals z_ptr
   all_goals try simp only [Go2Lean.natCast_eq_cast] at *
-  all_goals first | exact absurd True.intro a! | with_reducible assumption | skip
+  all_goals first | exact absurd True.intro a! | with_reducible assumption | with_reducible exact unwritten.refl | skip
   z_all
     have hr : ready s := a!
     have hk : known s src := a!
@@ -99,6 +100,7 @@ theorem Scratch.compress.correct : Scratch.compress.spec := by
            | exact lands_i hr hk (by omega) (by omega)
            | exact clean_zero a! a!
            | (have g := heldN_start hr hk (i := src.len - 2) (j := src.len - 1) (by omega) (by omega) (by omega) a! a! a! a! a!
-              exact g.goes hr hk hp (by omega) (by omega) (by omega)))
+              exact g.goes hr hk hp (by omega) (by omega) (by omega))
+           | skip)
 go_spec Scratch.compress.correct
 end fencgo

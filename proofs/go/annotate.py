@@ -862,7 +862,7 @@ WCUTS=[
 	}
 
 ''','','what Go never runs is left out'),
-('	err = s.compress(in)\n','	bw := new(bitWriter)\n	err = s.compress(in, bw)\n',BWP),('	s.Out = s.bw.out\n','	s.Out = slices.Clone(bw.out)\n',BWP),
+('	err = s.compress(in)\n','	bw := new(bitWriter)\n	err = s.compress(in, bw)\n',BWP),('	s.Out = s.bw.out\n	// Check if we compressed.\n	if len(s.Out) >= len(in) {\n		return nil, ErrIncompressible\n	}\n	return s.Out, nil\n','	s.Out = slices.Clone(bw.out)\n	// Check if we compressed.\n	if len(s.Out) >= len(in) {\n		return nil, ErrIncompressible\n	}\n	return s.Out, nil\n',BWP),
 ('func (s *Scratch) compress(src []byte) error {\n','func (s *Scratch) compress(src []byte, bw *bitWriter) error {\n',BWP),
 ('	tt := s.ct.symbolTT[:256]\n	s.bw.reset(s.Out)\n','	bw.reset(slices.Clone(s.Out))\n',BWP),
 ('	bw         *bitWriter\n	stateTable []uint16\n','',BWP),
@@ -968,7 +968,7 @@ FC+'flush(':'''requires c != nil && bw != nil && clean(*bw) && bw.nBits <= 63 &&
 ensures bw != nil && clean(*bw) && bw.nBits <= 7 && flushed(*old(bw), *bw, old(c).state, tableLog)''',
 }
 WCONTRACTS['func (s *Scratch) compress(']='''requires s != nil && bw != nil && ready(*s) && known(*s, src) && len(src) < 1<<30 && len(s.Out) < 1<<30
-ensures bw != nil && (result == nil ==> coded(*s, src, bw.out))'''
+ensures s != nil && bw != nil && unwritten(*old(s), *s) && (result == nil ==> coded(*s, src, bw.out))'''
 WCONTRACTS.update({
 'func tableStep(':ECONTRACTS['func tableStep('],
 'func highBits(':ECONTRACTS['func highBit('],
@@ -994,7 +994,7 @@ ensures len(result) == 256''',
 'func (s *Scratch) HistogramFinished(':'''requires s != nil
 ensures s != nil && finished(*old(s), *s, maxSymbol, maxCount)''',
 'func Compress(':'''requires s != nil && gathered(*s, in) && len(in) <= 255 && s.TableLog == 6
-ensures s != nil && len(s.count) == 256 && len(s.norm) == 256 && eq(old(in), in)
+ensures s != nil && len(s.count) == 256 && len(s.norm) == 256 && eq(old(in), in) && (len(in) > 1 ==> eq(s.br.b, in))
 ensures result1 == nil ==> written(old(in), result0)''',
 })
 for x in ('func (b byteReader) remain() ','func highBits(','func tableStep(','func Compress(','func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(','func (s *Scratch) writeCount(','func (s *Scratch) normalizeCount(','func (s *Scratch) normalizeCount2(','func (s *Scratch) allocCtable(','func (s *Scratch) buildCTable('): WCONTRACTS.setdefault(x,'ensures true')
@@ -1020,10 +1020,10 @@ WEIGHTS='huffWeight is s.huffWeight, and in is the memory of its beginning: here
 DST='go2lean has no capacity: what is appended goes to a copy, so dst itself is never written'
 APCUTS=[
 ('		huffWeight     = s.huffWeight[:256]\n','',WEIGHTS),('		huffWeight[n] = v\n','		s.huffWeight[n] = v\n',WEIGHTS),
-('		b, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n','		in := front(s.huffWeight, maxSymbolValue)\n		b, err := fse.Compress(in, s.fse)\n		s.setWeights(in)\n',WEIGHTS),
 ('	huffWeight[maxSymbolValue] = 0\n','	s.huffWeight[maxSymbolValue] = 0\n',WEIGHTS),('(huffWeight[n]<<4)|huffWeight[n+1]','(s.huffWeight[n]<<4)|s.huffWeight[n+1]',WEIGHTS),
 ('	hist = hist[:256]\n	for i := range hist[:16] {\n','	for i := range 16 {\n',HIST),('		for i, v := range hist[:16] {\n','		for i := range 16 {\n			v := hist[i]\n','go2lean has no range over a part of a slice here'),
-('		s.fse.HistogramFinished(huffMax,','		s.fse.SetHistogram(hist)\n		s.fse.HistogramFinished(huffMax,',HIST),
+('		s.fse.HistogramFinished(huffMax, int(huffMaxCnt))\n		s.fse.TableLog = maxFSETableLog\n		b, err := fse.Compress(huffWeight[:maxSymbolValue], s.fse)\n',
+ '		s.fse.SetHistogram(hist)\n		s.fse.HistogramFinished(huffMax, int(huffMaxCnt))\n		s.fse.TableLog = maxFSETableLog\n		in := front(s.huffWeight, maxSymbolValue)\n		b, err := fse.Compress(in, s.fse)\n		s.setWeights(in)\n',HIST+'; '+WEIGHTS),
 ('	for n := range maxSymbolValue {\n','	for n := uint8(0); n < maxSymbolValue; n++ {\n','go2lean has no range over a uint8'),
 ('			dst = append(dst, uint8(len(b)))\n			return append(dst, b...), nil\n','			out := slices.Clone(dst)\n			out = append(out, uint8(len(b)))\n			out = append(out, b...)\n			return out, nil\n',DST),
 ('	op := dst\n','	op := slices.Clone(dst)\n',DST),

@@ -143,6 +143,11 @@ and adds contracts and loop invariants as comments.
   `huffgo/weights.lean`. It says that the call sets the limit of 255, gives `s.huffWeight` for the output, and finds
   up to 255 weights there. It speaks of any input, which is more than that call
   needs. `Scratch.fseWeights.possible` proves that some function is such a call, and `Scratch.fseWeights.contract` the rest.
+- That a function leaves its input as it was, where that is all a contract says: such a line is always true in Lean. It rests on go2lean, which
+  refuses a function that writes to memory with a second name. It can't see the second name where `annotate.py` has put a copy in the place of shared
+  memory. There are three such pairs in `appendHeader` and fse's `Compress`. For the input and the reader's copy of it, `Compress`'s contract says that the reader still has the
+  input at the end. For the histogram, and for the output and that of the bit writer, `annotate.py` stops if there is anything new where the two are the same memory;
+  and `compress` changes nothing in the `Scratch`.
 - That the output of fse, and the `dst` of `appendHeader`, share no memory with the arrays in huff0's `Scratch`.
 - The words of what is proved: the contracts of the Go functions, and the definitions in `contracts.go` in `zstdgo/`, `huffgo/`, `fsego/`, `decgo/`, `encgo/` and `fencgo/`;
   `Spec.lean`, `InputSpec.lean`, `HuffSpec.lean`, `DecSpec.lean`, `ExeSpec.lean`, `SyncSpec.lean`, `EncSpec.lean`,
@@ -253,8 +258,8 @@ CI does not run these. `./check.py --mistakes` plants mistakes in the Go code or
 four around the call in `buildDtable`, seven in `Decompress1X` and its bit reader, eight in
 `Decompress4X` and `restoreFromAsm`, thirteen in `decode` and `executeSimple`, fourteen in `decodeSyncSimple`, seven in the
 loop of `encode`, seven in the contracts of the assembly, seven in `buildCTable`, five in the predefined tables and those of one symbol, ten in
-`ReadTable`, seven in compressed weights, ten in `appendHeader` and fse's `Compress`, and six in `initialize` and the reader. Lean must reject each
+`ReadTable`, seven in compressed weights, twelve in `appendHeader` and fse's `Compress`, and six in `initialize` and the reader. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants nine in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
+It also plants eleven in the code of zstd, huff0 and fse itself, in a copy, where the translation does not see
 them: `annotate.py` must stop at each.
 `--all-mistakes` adds nine in `readNCount`, which take much longer.

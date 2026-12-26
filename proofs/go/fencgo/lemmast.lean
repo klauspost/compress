@@ -161,14 +161,15 @@ theorem mid_of {a a' : Slice Int16} {h' : UInt32} (hv : encgo.valid (enc d0))
         a.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! + d.norm.data[(conv (d.symbolLen - 1) : Int64).toInt.toNat]! else a.data[k]!) ∧ v = d ∧ h' = h ∧ a' = b)
     (q' : encgo.same (enc d0) (enc d)) (z : encgo.sized (enc d)) (g : encgo.sums (enc d) a i) (l : encgo.lows (enc d) i h) (h0 : 0 ≤ i.toInt) (h1 : i.toInt ≤ Int64.toInt xs.len) (h2 : ¬ i < xs.len) {e : Scratch} (ls : (xs.data.size : Int) = (e.symbolLen - 1).toNat)
     (q : encgo.same (enc d0) (enc e)) :
-    v.Out = d.Out ∧ v.count = d.count ∧ encgo.same (enc d0) (enc v) ∧ encgo.sized (enc v) ∧ encgo.sums (enc v) a' (conv (enc v).symbolLen) ∧ encgo.lows (enc v) (conv (enc v).symbolLen) h' := by
+    v.Out = d.Out ∧ (v.count = d.count ∧ v.br = d.br) ∧ encgo.same (enc d0) (enc v) ∧ encgo.sized (enc v) ∧ encgo.sums (enc v) a' (conv (enc v).symbolLen) ∧ encgo.lows (enc v) (conv (enc v).symbolLen) h' := by
   rcases o with ⟨x, _, b, ⟨hb, eb⟩, _, rfl, t, ⟨ht, et⟩, rfl, rfl, rfl⟩ | ⟨x, _, b, ⟨hb, eb⟩, rfl, rfl, rfl⟩
-  · exact ⟨rfl, rfl, q', encgo.mid_low hv q' z g l h0 h1 h2 ls q x hb eb ht et⟩
-  · exact ⟨rfl, rfl, q', z, encgo.mid_other hv q' z g l h0 h1 h2 ls q x hb eb⟩
+  · exact ⟨rfl, ⟨rfl, rfl⟩, q', encgo.mid_low hv q' z g l h0 h1 h2 ls q x hb eb ht et⟩
+  · exact ⟨rfl, ⟨rfl, rfl⟩, q', z, encgo.mid_other hv q' z g l h0 h1 h2 ls q x hb eb⟩
+theorem kept_trans {a b c : Scratch} (h : a.count = b.count ∧ a.br = b.br) (k : b.count = c.count ∧ b.br = c.br) : a.count = c.count ∧ a.br = c.br := ⟨h.1.trans k.1, h.2.trans k.2⟩
 /-- What the loop over the cells starts with, where `zeroBits` may have changed. -/
 theorem zero_of {d0 : Scratch} {s x : Option Scratch} {b : Prop} {i : Int64} {h p : UInt32} (o : (b ∧ ∃ v, s = some v ∧ x = some { v with zeroBits := true }) ∨ ¬ b ∧ x = s) (n : ¬ s = none) (q : encgo.same (enc d0) (enc (s.getD default)))
-    (z : encgo.sized (enc (s.getD default))) (u : (s.getD default).Out = d0.Out) (c : (s.getD default).count = d0.count) (g : encgo.going (enc (s.getD default)) i 0 h p) (f : encgo.free (enc (s.getD default)) i 0 p) :
-    ¬ x = none ∧ encgo.same (enc d0) (enc (x.getD default)) ∧ encgo.sized (enc (x.getD default)) ∧ (x.getD default).Out = d0.Out ∧ encgo.going (enc (x.getD default)) i 0 h p ∧ encgo.free (enc (x.getD default)) i 0 p ∧ (x.getD default).count = d0.count := by
+    (z : encgo.sized (enc (s.getD default))) (u : (s.getD default).Out = d0.Out) (c : (s.getD default).count = d0.count ∧ (s.getD default).br = d0.br) (g : encgo.going (enc (s.getD default)) i 0 h p) (f : encgo.free (enc (s.getD default)) i 0 p) :
+    ¬ x = none ∧ encgo.same (enc d0) (enc (x.getD default)) ∧ encgo.sized (enc (x.getD default)) ∧ (x.getD default).Out = d0.Out ∧ encgo.going (enc (x.getD default)) i 0 h p ∧ encgo.free (enc (x.getD default)) i 0 p ∧ (x.getD default).count = d0.count ∧ (x.getD default).br = d0.br := by
   rcases o with ⟨-, v, rfl, rfl⟩ | ⟨-, rfl⟩
   · exact ⟨by simp, q, z, u, g, f, c⟩
   · exact ⟨n, q, z, u, g, f, c⟩
