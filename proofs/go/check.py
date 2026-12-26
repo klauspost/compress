@@ -44,7 +44,8 @@ def fetch():
         g=lambda *a:must('cannot fetch go2lean','git','-C',L,*a).strip()
         if os.path.islink(L) or not os.path.isdir(L+'/.git') or g('rev-parse','HEAD')!=COMMIT or g('status','--porcelain','-uno'):
             if os.path.islink(L): os.unlink(L)
-            shutil.rmtree(L,ignore_errors=True); os.makedirs(L); g('init','-q'); g('fetch','-q','--depth=1',REPO,COMMIT); g('-c','advice.detachedHead=false','checkout','-q','FETCH_HEAD')
+            # This leaves what Lean has built, and Lake builds again only what is out of date.
+            os.makedirs(L,exist_ok=True); g('init','-q'); g('fetch','-q','--depth=1',REPO,COMMIT); g('-c','advice.detachedHead=false','checkout','-q','-f','FETCH_HEAD'); g('clean','-qfd')
         print('fetched: go2lean at',COMMIT[:12])
     must('go2lean','go','build','-o',os.path.join(HERE,'.lake/go2lean.bin'),'./cmd/go2lean',cwd=L,env=dict(os.environ,GOTOOLCHAIN='auto'))
 def generate(*dirs):
