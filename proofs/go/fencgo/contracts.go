@@ -218,7 +218,9 @@ func tabled(d Scratch, out []byte) bool { return true }
 // counting says that the first i probabilities are written: the first o bytes of out, and n bits that wait in c. What is left to give out is most, minus 1. With prev, it still has to be said how many zeros follow.
 //
 //lean:def Zstd.Written.Counting d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) i.toNat most.toInt.toNat prev ⟨c.toNat, n.toNat, (out.data.toList.map (·.toNat)).take o.toNat⟩ ∧ o.toNat ≤ out.data.size ∧ 1 ≤ most.toInt
-func counting(d Scratch, i uint16, most int16, prev bool, c uint32, n uint, out []byte, o uint) bool { return true }
+func counting(d Scratch, i uint16, most int16, prev bool, c uint32, n uint, out []byte, o uint) bool {
+	return true
+}
 
 // space says that these are not too many bits.
 //
