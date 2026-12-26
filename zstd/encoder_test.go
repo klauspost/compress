@@ -1765,6 +1765,37 @@ func TestEncoderSplitParts(t *testing.T) {
 // TestEncoderSplitBound writes a block whose parts would be larger than a raw
 // block, so it is written whole. Neither it nor the next block may use the
 // tables of the parts.
+func TestUltraCompressionBlockNotLargerThanRaw(t *testing.T) {
+	// A barely compressible 128 KB block must not be emitted as a compressed
+	// block of the same size as the raw input (see issue #1456).
+	r := rand.New(rand.NewSource(52))
+	in := make([]byte, 128<<10)
+	r.Read(in)
+	for n := 520 + r.Intn(500); n > 0; n-- {
+		in[r.Intn(len(in))] = 7
+	}
+	enc, err := NewWriter(nil, WithEncoderLevel(SpeedUltraCompression), WithEncoderCRC(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := enc.EncodeAll(in, nil)
+	dec, err := NewReader(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	got, err := dec.DecodeAll(out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, in) {
+		t.Fatal("decoded data does not match input")
+	}
+	if lt := literalTypes(t, out); len(lt) != 1 || lt[0] != -1 {
+		t.Fatalf("literal block types %v, want a single raw block", lt)
+	}
+}
+
 func TestEncoderSplitBound(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	text := func(n int, from byte) []byte {
