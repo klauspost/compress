@@ -60,6 +60,9 @@ func ReadTable(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error) {
 		}
 		// FSE compressed weights
 		s.fse.DecompressLimit = 255
+		// Huffman weights are at most tableLogMax, so the FSE table cannot
+		// define symbols above that.
+		s.fse.MaxSymbolValue = tableLogMax
 		hw := s.huffWeight[:]
 		s.fse.Out = hw
 		b, err := fse.Decompress(in[:iSize], s.fse)
