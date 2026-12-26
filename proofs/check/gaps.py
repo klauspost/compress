@@ -21,6 +21,7 @@ def isRun (a : Name) (names : List Name) (off : Nat) (xs : Array Expr) (t : Expr
   let (pre :: rd :: wr :: post :: code :: more) := names | return false
   unless t.isAppOfArity `Zstd.Asm.VRun 10 do return false
   let as := t.getAppArgs; let v := as[9]!
+  unless v.isFVar do return false
   let .const st _ ← Meta.inferType v | return false
   let get (f : Name) (s : Expr) := mkApp (mkConst (st ++ f)) s
   let sp (s : Expr) := if a == `Zstd.AMD64 then mkApp (get `gpr s) (mkConst `VG.X86_64.Reg.rsp) else get `sp s
@@ -28,24 +29,36 @@ def isRun (a : Name) (names : List Name) (off : Nat) (xs : Array Expr) (t : Expr
   -- Each kind of a value has one, but for the machine, which `hs` limits.
   let types := [`Bool, `Zstd.Huff.Z, `Zstd.Dec.Fills, `Zstd.Copy.Slack, `Zstd.Sync.Kind, `VG.Addr, st, pre.getPrefix ++ `Given]
   unless ← vars.allM fun x => return types.any (← Meta.inferType x).isConstOf do return false
-  -- `pre` is of all these values, or of a name, and `rd` and `wr` don't speak of the machine.
-  let plain (e : Expr) := e.isFVar && e != v || !e.hasFVar || e.isAppOfArity `Zstd.AMD64.kind 1 && e.appArg!.isFVar
-  let is (e : Expr) (l : Expr) (r : Name) := e.isAppOfArity ``Eq 3 && e.getArg! 1 == l && (e.getArg! 2).isAppOf r && (e.getArg! 2).getAppArgs.all plain
+  -- What the definitions are applied to: a parameter of one name is the same variable everywhere, and another name is another variable. So no theorem is
+  -- only about one value, or about two that are equal. A parameter `v` is the processor, which is fixed, or on amd64 depends on `bmi2`.
+  let known ← IO.mkRef ([] : List (Name × Expr))
+  let var (n : Name) (x : Expr) : MetaM Bool := do
+    let l ← known.get
+    known.set ((n, x) :: l)
+    return x.isFVar && x != v && vars.contains x && l.all fun (m, y) => (m == n) == (y == x)
+  let all (e : Expr) (args : Array Expr) : MetaM Bool := do
+    let ns ← Meta.forallTelescope (← Meta.inferType e.getAppFn) fun ys _ => ys.mapM (·.fvarId!.getUserName)
+    (ns.zip args).allM fun (n, x) => do
+      if n == `v && x.isAppOfArity `Zstd.AMD64.kind 1 then return a == `Zstd.AMD64 && (← var `bmi2 x.appArg!)
+      if n == `v && x.isConst then return (if a == `Zstd.AMD64 then [`Zstd.Asm.Arch.amd64] else [`Zstd.Asm.Arch.arm64, `Zstd.Huff.V.arm64]).any x.isConstOf
+      var (if n == `self then `g else n) x
+  let is (e : Expr) (l : Expr) (r : Name) : MetaM Bool := do
+    return e.isAppOfArity ``Eq 3 && e.getArg! 1 == l && (e.getArg! 2).isAppOf r && (← all (e.getArg! 2) (e.getArg! 2).getAppArgs)
   let some h := hs[0]? | return false
-  unless h.isAppOf pre && h.appArg! == get `mem v && h.appFn!.getAppArgs.all plain do return false
-  unless hs.size == 4 + more.length && is hs[1]! (get `rd v) rd && is hs[2]! (get `wr v) wr do return false
+  unless h.isAppOf pre && h.appArg! == get `mem v && (← all h h.appFn!.getAppArgs) do return false
+  unless hs.size == 4 + more.length && (← is hs[1]! (get `rd v) rd) && (← is hs[2]! (get `wr v) wr) do return false
   let e := hs[3]!
-  unless e.isAppOfArity ``Eq 3 && (e.getArg! 1).isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 2).isAppOfArity ``BitVec.toNat 2 && (e.getArg! 2).appArg!.isFVar do return false
+  unless e.isAppOfArity ``Eq 3 && (e.getArg! 1).isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 2).isAppOfArity ``BitVec.toNat 2 && (← var `P (e.getArg! 2).appArg!) do return false
   let s := (e.getArg! 1).getArg! 4
   unless s.isAppOfArity ``BitVec.toNat 2 && s.appArg! == sp v && ((e.getArg! 1).getArg! 5).nat? == some off do return false
-  for (m, i) in more.zipIdx do unless is hs[4 + i]! (mkApp (get `syms v) (mkStrLit "primes")) m do return false
+  for (m, i) in more.zipIdx do unless ← is hs[4 + i]! (mkApp (get `syms v) (mkStrLit "primes")) m do return false
   let c := as[6]!
-  unless as[4]! == mkConst (a ++ `vexec) && as[5]! == mkConst (st.getPrefix ++ `eval) && c.isAppOf code && c.getAppArgs.all (·.isFVar) && c.getAppArgs.toList.eraseDups.length == c.getAppNumArgs do return false
+  unless as[4]! == mkConst (a ++ `vexec) && as[5]! == mkConst (st.getPrefix ++ `eval) && c.isAppOf code && (← all c c.getAppArgs) do return false
   unless as[8]!.isApp && as[8]!.appFn! == c && as[8]!.appArg!.constName?.any (·.getString! == "entry") do return false
   Meta.lambdaTelescope as[7]! fun us q => do
     unless us.size == 1 && q.isAppOfArity ``And 2 do return false
     let u := us[0]!; let p := q.getArg! 0; let k := q.getArg! 1
-    unless p.isAppOf post && p.appArg! == get `mem u && p.appFn!.appArg! == get `mem v && p.appFn!.appFn!.getAppArgs.all plain do return false
+    unless p.isAppOf post && p.appArg! == get `mem u && p.appFn!.appArg! == get `mem v && (← all p p.appFn!.appFn!.getAppArgs) do return false
     return if a == `Zstd.AMD64 then k.isAppOfArity ``Eq 3 && k.getArg! 1 == sp u && k.getArg! 2 == sp v else k == mkApp2 (mkConst `Zstd.ARM64.Kept) v u
 run_cmd
   let env ← getEnv
