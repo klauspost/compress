@@ -597,3 +597,69 @@ func spans(most int32, n int64, w int32) bool { return true }
 //
 //lean:def ∃ out, (new.data.toList.map (·.toNat)) = (old.data.toList.map (·.toNat)) ++ out ∧ ∀ a, Zstd.Written.Starts (d.map fun d => (⟨d.litEnc.map fun s => (pk% s).held, (fun | .ll => d.llEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat))) | .off => d.ofEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat))) | .ml => d.mlEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat)))), ⟨(d.offsets.data[0]!).toInt.toNat, (d.offsets.data[1]!).toInt.toNat, (d.offsets.data[2]!).toInt.toNat⟩, (d.content.data.toList.map (·.toNat))⟩ : Zstd.Written.FromDict)) a → ∃ b, Zstd.Written.Steps window.toInt.toNat a.hist.length true a out b ∧ b.hist = a.hist ++ (src.data.toList.map (·.toNat))
 func blocks(d *dict, window int, src, old, new []byte) bool { return true }
+
+// probable says that d has probabilities that part t can have.
+//
+//lean:def d.norm.data.size = 256 ∧ d.symbolLen.toNat ≤ Zstd.Dec.codes (Zstd.Dec.part t.toNat) ∧ d.actualTableLog.toNat ≤ (if Zstd.Dec.part t.toNat = .off then 8 else 9) ∧ Zstd.Fse.Valid d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat)
+func probable(t tableIndex, d decoded) bool { return true }
+
+// suited says that e has the table of part t for a decoder.
+//
+//lean:def e.norm.data.size = 256 ∧ good (Int64.ofNat t.toNat) e
+func suited(t tableIndex, e fseEncoder) bool { return true }
+
+// carried says that e is for the probabilities of d.
+//
+//lean:def e.norm = d.norm ∧ e.symbolLen = d.symbolLen ∧ e.actualTableLog = d.actualTableLog
+func carried(d decoded, e fseEncoder) bool { return true }
+
+// inside says that b is within its bytes.
+//
+//lean:def 0 ≤ b.off.toInt ∧ b.off.toInt ≤ b.b.data.size
+func inside(b byteReader) bool { return true }
+
+// unseen says that rest is what b has not read.
+//
+//lean:def rest.data.toList = b.b.data.toList.drop b.off.toInt.toNat
+func unseen(b byteReader, rest []byte) bool { return true }
+
+// ahead says that off1 is n behind off0.
+//
+//lean:def off1.toInt = off0.toInt + n.toNat
+func ahead(off0, off1 int, n uint) bool { return true }
+
+// word says that v are the four bytes at off.
+//
+//lean:def Zstd.Written.le 4 v.toNat = ((buf.data.toList.map (·.toNat)).drop off.toInt.toNat).take 4
+func word(buf []byte, off int, v uint32) bool { return true }
+
+// tabled says that the bytes in begin with a Huffman table, that s has it for the next block, and that remain is behind it.
+//
+//lean:def ∃ ws L, Zstd.Huff.Taken (in_.data.toList.map (·.toNat)) ws (remain.data.toList.map (·.toNat)) ∧ Zstd.Huff.Whole L ws ∧ (pk% s).held.prev.lens = ws.map (Zstd.Written.length L) ∧ (pk% s).held.prev.L = L
+func tabled(in_ []byte, s huff0Scratch, remain []byte) bool { return true }
+
+// got says that the bytes from off0 to off are a table with the probabilities of s.
+//
+//lean:def Zstd.Input.Read ((buf.data.toList.map (·.toNat)).drop off0.toInt.toNat) s.actualTableLog.toNat ((s.norm.data.toList.map (·.toInt)).take s.symbolLen.toNat) (off.toInt.toNat - off0.toInt.toNat)
+func got(buf []byte, off0 int, s decoded, off int) bool { return true }
+
+// huff0ReadTable stands for huff0's ReadTable. encgo/dictcall.lean proves the contract from the one in huffgo.
+//
+//lean:trusted
+//lean:requires s == nil && len(in) < 1<<48
+//lean:ensures err == nil ==> s2 != nil && huffReady(*s2) && tabled(in, *s2, remain)
+func huff0ReadTable(in []byte, s *huff0Scratch) (s2 *huff0Scratch, remain []byte, err error) {
+	return nil, nil, nil
+}
+
+// readNCount stands for zstd's, which also builds the table of a decoder. encgo/dictcall.lean proves the contract from the one in zstdgo.
+//
+//lean:trusted
+//lean:requires s != nil && len(s.norm) == 256 && b != nil && inside(*b) && len(b.b) < 1<<62 && t <= 2
+//lean:ensures result == nil ==> s != nil && b != nil && eq(old(b).b, b.b)
+//lean:ensures result == nil ==> len(s.norm) == 256 && inside(*b) && old(b.off) <= b.off && probable(t, *s) && got(old(b).b, old(b.off), *s, b.off)
+func (s *decoded) readNCount(b *byteReader, t tableIndex) error {
+	s.norm[0], s.symbolLen, s.actualTableLog = 0, 0, 0
+	b.off = 0
+	return nil
+}

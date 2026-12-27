@@ -63,7 +63,7 @@ class Package:
         open(os.path.join(HERE,p.name,file),'w').write(t); p.written[p.name].add(file)
     def done(p):
         h=os.path.join(HERE,p.name,'helpers.go'); h=open(h).read() if os.path.exists(h) else ''
-        code=re.sub(r'//.*','','\n'.join(open(f).read() for f in glob.glob(os.path.join(HERE,p.name,'*.go')) if not f.endswith('helpers.go')))
+        code=re.sub(r'//.*','','\n'.join(open(f).read() for f in glob.glob(os.path.join(HERE,p.name,'*.go')) if not f.endswith('helpers.go') and (os.path.basename(f) in p.written[p.name] or not open(f).read().startswith('// Made by annotate.py'))))  # not what an older run has left
         for doc,x in re.findall(r'^((?://.*\n)*)func (.*)$',h,re.M):
             if not re.search(r'^//lean:(?:def|trusted)\b',doc,re.M): die(p.name,f'has "{x}" in helpers.go, which is not a word for contracts, so it could stand in the place of code. Move it to contracts.go: a reader has to compare it with that code.')
         for doc,recv,x in re.findall(r'^((?://.*\n)*)func (\([^)]*\) )?(\w+)\(',h,re.M):
@@ -141,7 +141,8 @@ SHARED={
  'zstd/bitwriter.go':{'func (b *bitWriter) reset(':('out','00a77efff46da3da')},
  'zstd/encoder.go':{'func (e *Encoder) encodeAll(':('src|dst|blk|enc|fh|oldout','8aa16283e66d669f'),'func (e *Encoder) encodeAllBlocks(':('src|dst|todo|blk|enc','d004938e2da4e10b')},
  'zstd/frameenc.go':{'func (f frameHeader) appendTo(':('tmp|dictIDContent|dst','dbcfe294beb34dbb'),'func skippableFrame(':('dst|r','3989f2b23322a8ec')},
- 'zstd/seqenc.go':{'func (s *seqCoders) seedPrevFromDict(':('seed|dst|src|ct|s|d','639ba6bd8dca1f90'),'func (s *seqCoders) setPrev(':('used|current|prev|prevEnc|c|p','6ce9540cf8536fc5')},
+ 'zstd/dict.go':{'func loadDict(':('b|br','063440c24c9db381')},
+ 'zstd/seqenc.go':{'func newDictSeqEncoder(':('bitTables|norm|src','59fd871f3734a9e9'),'func (s *seqCoders) seedPrevFromDict(':('seed|dst|src|ct|s|d','639ba6bd8dca1f90'),'func (s *seqCoders) setPrev(':('used|current|prev|prevEnc|c|p','6ce9540cf8536fc5')},
  'zstd/blockenc.go':{'func (b *blockEnc) encodeBlock(':('org|buf|wr|[lm]l|of|(?:ll|of|ml)(?:Enc|Prev|TT|Tab)|fsePredefEnc|seqs|sequences|output|out|literals|litEnc|dictLitEnc','b0cc793c0babec94'),
   'func (b *blockEnc) encodeLits(':('output|out|lits|litEnc|dictLitEnc','9eb56bccb87c223d'),'func (b *blockEnc) encodeRLE(':('output','52af70af4d3c52ac'),
   'func (b *blockEnc) genCodes(':('llEnc|ofEnc|mlEnc|llH|ofH|mlH|seqs|seq','897f2137c0c65d67'),
@@ -1469,6 +1470,51 @@ FP.write('file.go','import (\n\t"errors"\n\t"math"\n\t"math/bits"\n\t"slices"\n)
  '// encodeOne is what encodeAll does with an input that fits in one block.\n//\n'+lean(ONEC)+f'func encodeOne(o encoderOptions, d *dict, f *finder, window int, {STATE}, src, dst []byte) (result []byte) {{\n\tdictLitEnc := {BEGUN}\n\tb.last = true\n\t{FINDING("nil","src")}\tvar err error\n\tresult, _, err = {CODED("dst","src")}\n\tif err != nil {{\n\t\tpanic(err)\n\t}}\n\treturn result\n}}\n',
  *map(FP.fn,FILEC))
 FP.done()
+# loadDict, which makes an encoder's dictionary from its bytes.
+READER='go2lean has no function that uses the variables around it: readDec is a function of its own, with the reader as a parameter'
+TEXTS='the numbers in the text of an error, and the variable for a wrong magic number, are not in the model'
+SIDE='the tables that only a decoder uses are left out: the three descriptions are read into variables'
+DICTCUTS=[('*fseDecoder','*decoded',SIDE),
+('''	d := dict{
+		llDec: sequenceDec{fse: &fseDecoder{}},
+		ofDec: sequenceDec{fse: &fseDecoder{}},
+		mlDec: sequenceDec{fse: &fseDecoder{}},
+	}
+''','	llDec, ofDec, mlDec := &decoded{}, &decoded{}, &decoded{}\n	d := dict{}\n',SIDE),
+('d.llDec.fse','llDec',SIDE),('d.ofDec.fse','ofDec',SIDE),('d.mlDec.fse','mlDec',SIDE),('return nil, ErrMagicMismatch\n','return nil, errors.New("magic number mismatch")\n',TEXTS),
+('fmt.Errorf("initial offset bigger than dictionary content size %d, offsets: %v", len(d.content), d.offsets)','errors.New("initial offset bigger than dictionary content size")',TEXTS),
+('huff0.','huff0','the functions of huff0 are stand-ins in helpers.go'),('		b:   b,\n','		b:   slices.Clone(b),\n',MEMORY),
+('readDec(table','readDec(&br, table',READER),('readNCount(&br, i)','readNCount(br, i)',READER),
+('		if debugDecoder || debugEncoder {\n			println("Read table ok", "symbolLen:", dec.symbolLen)\n		}\n		// Set decoders as predefined so they aren\'t reused.\n		dec.preDefined = true\n','','the debug output is left out. '+SIDE),
+('	var e fseEncoder\n','	e := &fseEncoder{}\n','go2lean wants a pointer for the calls'),('	return &e\n','	return e\n','go2lean wants a pointer for the calls'),
+('	e.setBits(bitTables[t])\n','	if t == tableLiteralLengths {\n		e.setBits(slices.Clone(llBitsTable[:]))\n	} else if t == tableMatchLengths {\n		e.setBits(slices.Clone(mlBitsTable[:]))\n	} else {\n		e.setBits(nil)\n	}\n','go2lean has no array of slices: the three entries of bitTables are written out'),
+(') *fseEncoder {\n',') (result *fseEncoder) {\n','a name for the contract')]
+DICTC={'func (b *byteReader) advance(':'''requires b != nil && inside(*b) && n <= 1<<20 && len(b.b) < 1<<62
+ensures b != nil && ahead(old(b.off), b.off, n) && eq(old(b).b, b.b)''',
+'func (b *byteReader) overread(':'''requires b != nil
+ensures b != nil && result == (b.off > len(b.b)) && b.off == old(b.off) && eq(old(b).b, b.b)''',
+'func (b byteReader) Uint32(':'''requires inside(b)
+ensures 4 <= len(b.b)-b.off ==> word(b.b, b.off, result)''',
+'func (b byteReader) unread(':'''requires inside(b)
+ensures unseen(b, result)''',
+'func (b byteReader) remain(':'''requires inside(b)
+ensures result == len(b.b)-b.off''',
+'func newDictSeqEncoder(':'''requires t <= 2 && (src != nil && src.symbolLen != 0 ==> probable(t, *src))
+ensures src == nil || src.symbolLen == 0 ==> result == nil
+ensures src != nil && src.symbolLen != 0 ==> result != nil && suited(t, *result) && carried(*src, *result)''',
+'func loadDict(':'''requires len(b) < 1<<48
+ensures result1 == nil ==> result0 != nil && loaded(*result0) && dictionary(b, *result0)'''}
+READC='''requires br != nil && dec != nil && len(dec.norm) == 256 && inside(*br) && len(br.b) < 1<<62 && i <= 2
+ensures result == nil ==> br != nil && dec != nil && eq(old(br).b, br.b)
+ensures result == nil ==> len(dec.norm) == 256 && inside(*br) && old(br.off) <= br.off && probable(i, *dec) && got(old(br).b, old(br.off), *dec, br.off)'''
+DP=Package('encgo','zstd',['dict.go','seqenc.go','bytereader.go','fse_predefined.go'],DICTCUTS,[('		for i := 1; i <= r; i++ {','invariant 1 <= i && i <= r+1\ndecreases r + 1 - i')],DICTC)
+whole=DP.fn('func loadDict('); a=whole.index('	readDec := func(i tableIndex, dec *decoded) error {\n'); z=whole.index('\n	}\n\n',a)+4
+DP.write('load.go','import (\n\t"encoding/binary"\n\t"errors"\n\t"fmt"\n\t"io"\n\t"slices"\n)\n',DP.line('const dictMagic = ')+'\n',DP.line('type tableIndex ')+'\n','const (\n'+'\n'.join(map(DP.const,('tableLiteralLengths','tableOffsets','tableMatchLengths')))+'\n)\n',DP.decl('type byteReader struct'),
+ *map(DP.fn,[x for x in DICTC if x!='func loadDict(']),
+ '// readDec is the function of that name inside loadDict.\n//\n'+lean(READC)+whole[a:z].replace('	readDec := func(','func readDec(br *byteReader, ',1),whole[:a]+whole[z+1:])
+if not re.search(r'^\tbitTables = \[3\]\[\]byte\{tableLiteralLengths: llBitsTable\[:\], tableOffsets: nil, tableMatchLengths: mlBitsTable\[:\]\}$',open(os.path.join(ROOT,'zstd/fse_predefined.go')).read(),re.M): die('zstd: bitTables is not what the model of newDictSeqEncoder writes out')
+if not re.search(r'^\ttableLogDefault = 11$',open(os.path.join(ROOT,'huff0/huff0.go')).read(),re.M): die('huff0: tableLogDefault is not the 11 that TCB/Call/Dict.lean has for a new Scratch')
+DP.done()
 E.write('ctable.go','import (\n\t"errors"\n\t"fmt"\n\t"math/bits"\n)\n',*(E.decl(f'type {t} struct') for t in ('fseEncoder','cTable')),*map(E.fn,[x for x in ECONTRACTS if x not in COUNTED+CHOSEN+GENERATED+WRITES+HEADERS+HUFFED+BLOCKS]))
 E.write('counts.go','import (\n\t"errors"\n\t"slices"\n)\n','const (\n'+E.const('minEncTablelog')+'\n)\n',E.find(r'^var rtbTable = .*$','rtbTable').group(0)+'\n',*map(E.fn,COUNTED))
 E.write('choose.go','import (\n\t"math"\n\t"math/bits"\n\t"slices"\n)\n','type blockEnc struct {\n	highRatio, ultra bool\n'+E.fields('blockEnc',['last','dictMargin','seqMargin'])+'\n}\n',E.line('type seqCompMode')+'\n',

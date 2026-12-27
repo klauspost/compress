@@ -31,6 +31,8 @@ import encgo.block
 import encgo.whole
 import encgo.file
 import encgo.huff0
+import encgo.dicts
+import encgo.dictcall
 import fencgo.main
 import fencgo.header
 import treego.tree
@@ -103,7 +105,9 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms encgo.blockEnc.encodeBlock.correct
 #print axioms encgo.blockEnc.encode.correct
 #print axioms encgo.encodeAll.correct
+#print axioms encgo.loadDict.correct
 #print axioms encgo.huff0_possible
+#print axioms encgo.dict_possible
 #print axioms Zstd.Enc.fits_of
 #print axioms fencgo.Compress.correct
 #print axioms fencgo.huffTable.appendHeader'.correct
@@ -143,3 +147,5 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms encgo.huff0Compress4X.contract
 #print axioms encgo.huff0Scratch.RestorePrevTable.contract
 #print axioms encgo.huff0Scratch.TransferCTable.contract
+#print axioms encgo.huff0ReadTable.contract
+#print axioms encgo.decoded.readNCount.contract

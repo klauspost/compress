@@ -15,7 +15,7 @@ code for the predefined tables and those of one symbol. And it shows that huff0 
 the format wants it: `buildCTableLog` makes the code, `appendHeader`, with fse's `Compress`, writes its table, and `compress1xDo` and
 `compress4X` write the streams. `Compress1X` and `Compress4X` call these, and choose between a new table and the one that the decoder has.
 Zstd's `encodeBlock` puts all of this together: the block that it writes gives a decoder the same bytes back, if the sequences that it gets are right.
-`encode` does so too, where it writes a block in several parts, and `EncodeAll` writes a whole file from such blocks.
+`encode` does so too, where it writes a block in several parts, and `EncodeAll` writes a whole file from such blocks. `loadDict` reads the dictionary for it.
 
 `proofs/check/check.py`, which CI runs, checks this too. `./check.py` checks only this, once the
 other has run. The first run takes about half an hour.
@@ -153,8 +153,12 @@ For an empty input it adds a frame of no bytes, which every decoder can read, or
 
 `src` and `dst` must not share memory, up to the capacity of `dst`, as the comment on `EncodeAll` says. The model has a copy of each, so the proof doesn't see it if they do. `EncodeAll(buf, buf[:0])` writes files that decode to other data.
 
-The dictionary here is what the encoder has loaded: tables, repeated offsets and content. That these are the ones of the dictionary's bytes is not proved. How long the result is, is not claimed.
+The dictionary here is what the encoder has loaded: tables, repeated offsets and content. How long the result is, is not claimed.
 `encgo/frame.lean` proves this of the header, `tail.lean` of the checksum and the padding, `loads.lean` of how a file begins, `files.lean` of the blocks and `file.lean` of the whole, with `Bridge/WholeFacts.lean` and `FileFacts.lean`.
+
+**A dictionary.** `loadDict` gets fewer than 2^48 bytes. If it returns no error, they are a dictionary with tables, of RFC 8878, section 5, and `EncodeAll` can use what it returns. Any decoder that loads the same bytes has the tables,
+the repeated offsets and the content that the encoder takes it to have. `Dictionary` in `TCB/File.lean` says what such a decoder has, and `dictionary` in `encgo/contracts.go` states the claim. Nothing is claimed if it returns an error,
+so not that it takes every dictionary, and nothing of the tables that it makes for zstd's own decoder. `encgo/fresh.lean` proves this of `newDictSeqEncoder`, `reads.lean` of the byte reader and `dicts.lean` of `loadDict`, with `Bridge/DictRead.lean`.
 
 **Encoding tables.** Given probabilities that `readNCount` would accept, for at most 255 symbols,
 `buildCTable` returns no error, and its tables fit the decoding table that RFC 8878 defines for the
@@ -300,6 +304,8 @@ and adds contracts and loop invariants as comments.
   such calls, and `X.contract` the rest.
 - That zstd's calls of huff0's `Compress1X`, `Compress4X`, `RestorePrevTable` and `TransferCTable` are runs of the functions that are proved in `packgo/`: the `IsCall`s in `TCB/Call/Literals.lean`.
   They say that the `Scratch` there is the same, and so are the errors. `huff0_possible` proves that some functions are such calls, and `X.contract` in `encgo/huff0.lean` the rest.
+- That `loadDict`'s call of huff0's `ReadTable` is a run of the function that is proved in `huffgo/`, with a new `Scratch`, and that its calls of `readNCount` are runs of `readAndBuild` in `zstdgo/`: the `IsCall`s in `TCB/Call/Dict.lean`.
+  They say what a new `Scratch` has in the fields that `ReadTable` doesn't set, as `prepare` makes it. `dict_possible` proves that some functions are such calls, and `encgo/dictcall.lean` the contracts.
 - That the output of a block, its literals, and the `Scratch` for huff0 with the output in it share no memory, and that of a dictionary shares none with them. `annotate.py` stops when a line of `encodeBlock` that names them changes.
 - That `decompress4X8bit`, which decodes the small blocks of `Decompress4X`, leaves the input and the table of the `Decoder` as they are.
 - That huff0's `estTableSize` and `minNewSize` return, and change nothing but the parts of the `Scratch` that `appendHeader` works in. They estimate sizes, to choose a table. Whatever they
@@ -358,7 +364,7 @@ there. So what this page says of `buildCTableLog`, `appendHeader`, `compress1xDo
 
 ## What is left out or changed
 
-go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS`, `ECUTS`, `FCUTS`, `WCUTS`, `APCUTS`, `TREECUTS`, `STREAMCUTS`, `PACKCUTS`, `SCUTS` and `ACUTS` in `annotate.py` list
+go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS`, `ECUTS`, `FCUTS`, `WCUTS`, `APCUTS`, `TREECUTS`, `STREAMCUTS`, `PACKCUTS`, `SCUTS`, `ACUTS` and `DICTCUTS` in `annotate.py` list
 every change with its reason, and `./annotate.py -v` prints the reasons.
 
 In `readNCount`, the last line, `s.buildDtable(&symbolExtX[t])`, is taken out. `readAndBuild` in
@@ -463,6 +469,12 @@ In `EncodeAll`, which is `encodeAll` here, and what it calls:
 - The four bytes of `frameMagic` are written out, and so are those of the dictionary's number. The numbers in the text of an error are left out.
 - `seed`, a function inside `seedPrevFromDict`, is a function of its own, and `copy` is a loop there.
 
+In `loadDict` and `newDictSeqEncoder`:
+
+- The tables that only a decoder uses are left out. What `readNCount` reads goes to variables with the three fields that are needed, `decoded`.
+- `readDec`, a function inside `loadDict`, is a function of its own. The reader gets a copy of the input.
+- The three entries of `bitTables` are written out. The numbers in the text of an error are left out.
+
 `encodeLits` and `encodeRLE` are changed in the same way as `encodeBlock`. `encodeLits` also returns whether zstd sets `dictLitEnc` to nil.
 
 In `buildCTable`:
@@ -543,8 +555,8 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 - The streaming `Encoder`, which also calls `encode`, and `encodeAll` if all of its input fits in one block.
 - That a new encoder is what `EncodeAll` needs for its first call. What a call leaves is what the next one needs. `annotate.py` has a hash of `blockEnc.init`, which makes it.
 - After a block of one repeated byte, zstd has other repeated offsets than a decoder. That does no harm if no later block uses an offset from before it. That is a part of what the match finders promise. Between the parts of a block that `encode` splits, it is.
-- That the predefined tables and those of a dictionary are right, with the extra bits of their codes. `initPredefined` and `newDictSeqEncoder` make them. So it is not proved that `loadDict` gives the encoder what a decoder gets from the same bytes, which `Dictionary` in `TCB/File.lean` writes down.
-  If it didn't, files written with that dictionary could decode to other data, or not at all.
+- That the predefined tables of the encoder are right, with the extra bits of their codes. `initPredefined` makes them. If they weren't, files could decode to other data, or not at all.
+- That `EncodeAll` gets the dictionary as `loadDict` returned it. Options and pools hold it in between. And what `loadDict` leaves for zstd's own decoder: if that were wrong, zstd could not read files that use the dictionary.
 - That `BuildDict` and `estSeqs`, which call `genCodes` and `chooseComp` too, give them what they need. That `encode` splits a block where it saves the most.
 - The match finders: `enc_fast.go`, `enc_dfast.go`, `enc_better.go`, `enc_best.go` and `enc_ultra.go`, about 5,000 lines,
   and what they use from `enc_base.go` and `matchlen.go`. They describe a block as literals and copies of earlier bytes.
@@ -556,10 +568,10 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 ## Mistakes
 
-CI does not run these. `./check.py --mistakes` plants 233 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
+CI does not run these. `./check.py --mistakes` plants 243 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants fifty-seven in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
-them, `annotate.py` must stop: at forty. The other seventeen write to the input of a decoder, or to huff0's
+It also plants fifty-eight in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
+them, `annotate.py` must stop: at forty-one. The other seventeen write to the input of a decoder, or to huff0's
 histogram, zstd's state table or its lists of extra bits through a second name, and go2lean must refuse to translate them.
 Four definitions that are not in the trusted files are put among the claims, eight things that could change what a trusted text means are put in another file, and
 four are written into `helpers.go` or a new file beside it. The check must name each.

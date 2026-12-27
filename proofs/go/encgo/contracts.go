@@ -497,3 +497,15 @@ func random(n int) (result []byte) { return make([]byte, n) }
 //lean:requires 0 <= n
 //lean:ensures len(result) == n
 func stale(n int) (result []symbolTransform) { return make([]symbolTransform, n) }
+
+// decoded has the fields of zstd's fseDecoder that loadDict and newDictSeqEncoder use.
+type decoded struct {
+	norm           [256]int16
+	symbolLen      uint16
+	actualTableLog uint8
+}
+
+// dictionary says that b is a dictionary, and that d is right about each decoder that loads it.
+//
+//lean:def (∃ a, Zstd.Written.Dictionary d.id.toNat (b.data.toList.map (·.toNat)) a) ∧ ∀ a, Zstd.Written.Dictionary d.id.toNat (b.data.toList.map (·.toNat)) a → Zstd.Written.Starts (some (⟨d.litEnc.map fun s => (pk% s).held, (fun | .ll => d.llEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat))) | .off => d.ofEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat))) | .ml => d.mlEnc.bind fun e => (if e.useRLE = true ∨ e.symbolLen = 0 then none else some (.fse e.actualTableLog.toNat ((e.norm.data.toList.map (·.toInt)).take e.symbolLen.toNat)))), ⟨(d.offsets.data[0]!).toInt.toNat, (d.offsets.data[1]!).toInt.toNat, (d.offsets.data[2]!).toInt.toNat⟩, (d.content.data.toList.map (·.toNat))⟩ : Zstd.Written.FromDict)) a
+func dictionary(b []byte, d dict) bool { return true }
