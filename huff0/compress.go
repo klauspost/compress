@@ -543,7 +543,7 @@ func (s *Scratch) buildCTable() error {
 // buildCTableLog builds s.cTable with code lengths limited to s.actualTableLog,
 // which it sets to the longest code.
 func (s *Scratch) buildCTableLog() error {
-	s.huffSort()
+	nonNullRank := s.huffSort() - 1
 	if cap(s.cTable) < maxSymbolValue+1 {
 		s.cTable = make([]cTableEntry, s.symbolLen, maxSymbolValue+1)
 	} else {
@@ -554,7 +554,6 @@ func (s *Scratch) buildCTableLog() error {
 	}
 
 	var startNode = int16(s.symbolLen)
-	nonNullRank := s.symbolLen - 1
 
 	nodeNb := startNode
 	huffNode := s.nodes[1 : huffNodesLen+1]
@@ -562,10 +561,6 @@ func (s *Scratch) buildCTableLog() error {
 	// This overlays the slice above, but allows "-1" index lookups.
 	// Different from reference implementation.
 	huffNode0 := s.nodes[0 : huffNodesLen+1]
-
-	for huffNode[nonNullRank].count() == 0 {
-		nonNullRank--
-	}
 
 	lowS := int16(nonNullRank)
 	nodeRoot := nodeNb + lowS - 1
@@ -653,44 +648,52 @@ func (s *Scratch) buildCTableLog() error {
 	return nil
 }
 
-// huffSort will sort symbols, decreasing order.
-func (s *Scratch) huffSort() {
+// huffSort sorts used symbols in decreasing order and returns their number.
+func (s *Scratch) huffSort() uint16 {
 	type rankPos struct {
 		base    uint32
 		current uint32
 	}
 
-	// Clear nodes
-	nodes := s.nodes[:huffNodesLen+1]
-	s.nodes = nodes
-	nodes = nodes[1 : huffNodesLen+1]
+	s.nodes = s.nodes[:huffNodesLen+1]
+	nodes := s.nodes[1:]
 
-	// Sort into buckets based on length of symbol count.
-	var rank [32]rankPos
-	for _, v := range s.count[:s.symbolLen] {
-		r := highBit32(v+1) & 31
-		rank[r].base++
+	// Counts below 16 get their own bucket. Larger counts share a
+	// bucket by highest bit, starting at 16 for counts 16 through 31.
+	bucket := func(c uint32) uint32 {
+		if c < 16 {
+			return c
+		}
+		return 16 + (highBit32(c) - 4)
 	}
-	// maxBitLength is log2(BlockSizeMax) + 1
-	const maxBitLength = 18 + 1
-	for n := maxBitLength; n > 0; n-- {
+	var rank [32]rankPos
+	for _, c := range s.count[:s.symbolLen] {
+		rank[bucket(c)&31].base++
+	}
+	// rank[n+1] starts after all symbols with a bucket above n.
+	for n := len(rank) - 1; n > 0; n-- {
+		rank[n].current = rank[n].base
 		rank[n-1].base += rank[n].base
 	}
-	for n := range rank[:maxBitLength] {
-		rank[n].current = rank[n].base
-	}
 	for n, c := range s.count[:s.symbolLen] {
-		r := (highBit32(c+1) + 1) & 31
+		if c == 0 {
+			continue
+		}
+		r := (bucket(c) + 1) & 31
 		pos := rank[r].current
 		rank[r].current++
-		prev := nodes[(pos-1)&huffNodesMask]
-		for pos > rank[r].base && c > prev.count() {
+		for pos > rank[r].base {
+			prev := nodes[(pos-1)&huffNodesMask]
+			if c <= prev.count() {
+				break
+			}
 			nodes[pos&huffNodesMask] = prev
 			pos--
-			prev = nodes[(pos-1)&huffNodesMask]
 		}
 		nodes[pos&huffNodesMask] = makeNodeElt(c, byte(n))
 	}
+	// Rank zero contains only unused symbols.
+	return uint16(rank[1].base)
 }
 
 func (s *Scratch) setMaxHeight(lastNonNull int) uint8 {
