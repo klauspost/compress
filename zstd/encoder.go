@@ -919,7 +919,21 @@ func (e *Encoder) MaxEncodedSize(size int) int {
 	// Combine, add padding.
 	maxSz := frameHeader + 3*blocks + size
 	if e.o.pad > 1 {
-		maxSz += calcSkippableFrame(int64(maxSz), int64(e.o.pad))
+		// Output is padded to a multiple of e.o.pad with a skippable
+		// frame of at least skippableFrameHeader bytes. Round up the
+		// largest possible unpadded size plus that header, so an output
+		// that is just below a multiple can still fit its padding.
+		// Use int64 intermediates so the addition cannot overflow before
+		// rounding on 32-bit targets.
+		pad := int64(e.o.pad)
+		unpadded := int64(maxSz) + int64(skippableFrameHeader)
+		rounded := (unpadded + pad - 1) / pad * pad
+		// Clamp to the largest int instead of truncating the bound to a
+		// negative value on 32-bit targets.
+		if rounded > int64(math.MaxInt) {
+			rounded = int64(math.MaxInt)
+		}
+		maxSz = int(rounded)
 	}
 	return maxSz
 }
