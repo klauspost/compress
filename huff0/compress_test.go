@@ -92,6 +92,32 @@ func init() {
 	}
 }
 
+// Unused leaves can still contain nodes from the previous histogram.
+func TestHuffSortReuse(t *testing.T) {
+	var s Scratch
+	if _, err := s.prepare(nil); err != nil {
+		t.Fatal(err)
+	}
+	s.symbolLen = 256
+	for i := range s.count {
+		s.count[i] = 1
+	}
+	if got := s.huffSort(); got != 256 {
+		t.Fatalf("dense histogram: got %d symbols, want 256", got)
+	}
+
+	s.count = [256]uint32{0: 1, 1: 15, 2: 16, 3: 31, 4: 32, 5: 1 << 17, 127: 16, 255: 15}
+	order := []byte{5, 4, 3, 2, 127, 1, 255, 0}
+	if got := s.huffSort(); int(got) != len(order) {
+		t.Fatalf("sparse histogram: got %d symbols, want %d", got, len(order))
+	}
+	for i, want := range order {
+		if got := s.nodes[i+1].symbol(); got != want {
+			t.Fatalf("symbol at %d: got %d, want %d", i, got, want)
+		}
+	}
+}
+
 func TestCompressRegression(t *testing.T) {
 	// Match the fuzz function
 	var testInput = func(t *testing.T, data []byte) int {

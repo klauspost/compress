@@ -44,8 +44,7 @@ func (s *Scratch) BuildCTable(count *[256]uint32) error {
 	if symLen < 2 || maxCount == total {
 		return ErrUseRLE
 	}
-	// huff0's internal rank table assumes total ≤ BlockSizeMax (it uses
-	// highBit32(count+1) + 1 as a rank index into a fixed-size array).
+	// huffSort's fixed-size rank table assumes total ≤ BlockSizeMax.
 	// Histograms summed across multiple blocks can exceed that; scale the
 	// counts down preserving the distribution. Non-zero entries round up so
 	// rare symbols stay representable.
