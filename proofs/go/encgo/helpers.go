@@ -603,6 +603,16 @@ func blocks(d *dict, window int, src, old, new []byte) bool { return true }
 //lean:def d.norm.data.size = 256 ∧ d.symbolLen.toNat ≤ Zstd.Dec.codes (Zstd.Dec.part t.toNat) ∧ d.actualTableLog.toNat ≤ (if Zstd.Dec.part t.toNat = .off then 8 else 9) ∧ Zstd.Fse.Valid d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat)
 func probable(t tableIndex, d decoded) bool { return true }
 
+// usual says that d has the probabilities of Predefined_Mode.
+//
+//lean:def (d.actualTableLog.toNat, (d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) = Zstd.Dec.default' (Zstd.Dec.part t.toNat)
+func usual(t tableIndex, d decoded) bool { return true }
+
+// builtin says that e has the table of Predefined_Mode for part t.
+//
+//lean:def standard (Int64.ofNat t.toNat) e
+func builtin(t tableIndex, e fseEncoder) bool { return true }
+
 // suited says that e has the table of part t for a decoder.
 //
 //lean:def e.norm.data.size = 256 ∧ good (Int64.ofNat t.toNat) e

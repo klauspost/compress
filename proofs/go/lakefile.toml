@@ -180,6 +180,7 @@ roots = [
   "encgo.lits",
   "encgo.loads",
   "encgo.main",
+  "encgo.new",
   "encgo.norm",
   "encgo.parts",
   "encgo.pick",

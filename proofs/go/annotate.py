@@ -141,6 +141,7 @@ SHARED={
  'zstd/bitwriter.go':{'func (b *bitWriter) reset(':('out','00a77efff46da3da')},
  'zstd/encoder.go':{'func (e *Encoder) encodeAll(':('src|dst|blk|enc|fh|oldout','8aa16283e66d669f'),'func (e *Encoder) encodeAllBlocks(':('src|dst|todo|blk|enc','d004938e2da4e10b')},
  'zstd/frameenc.go':{'func (f frameHeader) appendTo(':('tmp|dictIDContent|dst','dbcfe294beb34dbb'),'func skippableFrame(':('dst|r','3989f2b23322a8ec')},
+ 'zstd/fse_predefined.go':{'func initPredefined(':('enc|bitTables|fsePredefEnc','6793aca60d5099d8')},
  'zstd/dict.go':{'func loadDict(':('b|br','063440c24c9db381')},
  'zstd/seqenc.go':{'func newDictSeqEncoder(':('bitTables|norm|src','59fd871f3734a9e9'),'func (s *seqCoders) seedPrevFromDict(':('seed|dst|src|ct|s|d','639ba6bd8dca1f90'),'func (s *seqCoders) setPrev(':('used|current|prev|prevEnc|c|p','6ce9540cf8536fc5')},
  'zstd/blockenc.go':{'func (b *blockEnc) encodeBlock(':('org|buf|wr|[lm]l|of|(?:ll|of|ml)(?:Enc|Prev|TT|Tab)|fsePredefEnc|seqs|sequences|output|out|literals|litEnc|dictLitEnc','b0cc793c0babec94'),
@@ -1515,6 +1516,25 @@ DP.write('load.go','import (\n\t"encoding/binary"\n\t"errors"\n\t"fmt"\n\t"io"\n
 if not re.search(r'^\tbitTables = \[3\]\[\]byte\{tableLiteralLengths: llBitsTable\[:\], tableOffsets: nil, tableMatchLengths: mlBitsTable\[:\]\}$',open(os.path.join(ROOT,'zstd/fse_predefined.go')).read(),re.M): die('zstd: bitTables is not what the model of newDictSeqEncoder writes out')
 if not re.search(r'^\ttableLogDefault = 11$',open(os.path.join(ROOT,'huff0/huff0.go')).read(),re.M): die('huff0: tableLogDefault is not the 11 that TCB/Call/Dict.lean has for a new Scratch')
 DP.done()
+# What a new encoder starts with: the tables of initPredefined and what blockEnc.init makes.
+ONCE='go2lean has no sync.Once and no variables of a package that change: each table that initPredefined makes is the result of a function'
+NEWCUTS=[('			enc := &fsePredefEnc[i]\n','			enc := &fseEncoder{}\n',ONCE),('copy(enc.norm[:], f.norm[:])','enc.norm = f.norm','go2lean has no two parts of arrays in one copy: both arrays have 256 numbers, so this is the same'),('				panic(fmt.Errorf("building encoding table %v: %v", tableIndex(i), err))\n','				panic("building encoding table")\n',TEXTS),
+('			enc.setBits(bitTables[i])\n','			if i == tableLiteralLengths {\n				enc.setBits(slices.Clone(llBitsTable[:]))\n			} else if i == tableMatchLengths {\n				enc.setBits(slices.Clone(mlBitsTable[:]))\n			} else {\n				enc.setBits(nil)\n			}\n','go2lean has no array of slices: the three entries of bitTables are written out'),
+('b.litEnc','litEnc',HAND),('huff0.','huff0','the Scratch of huff0 is huff0Scratch'),*((f'b.coders.{p}{a}',f'{p}{c}',HAND) for p in ('ll','of','ml') for a,c in (('Enc','Cur'),('Prev','Prev')))]
+NP=Package('encgo','zstd',['fse_predefined.go','blockenc.go'],NEWCUTS,[],{})
+MADE='f != nil && 0 < o.blockSize && o.blockSize <= 1<<17 && o.blockSize <= o.windowSize && o.windowSize == int(f.maxMatchOff) && wide(f.maxMatchOff) && 0 <= o.pad && o.pad <= 1<<30 && len(src) < 1<<40 && len(dst) < 1<<33 && (d != nil ==> loaded(*d))'
+NP.write('new.go','import (\n\t"slices"\n)\n',
+ '// predefProbs is what initPredefined writes to the decoding table, before it makes both tables from it.\n//\n'+lean('requires i <= 2\nensures result != nil && result.symbolLen != 0 && probable(i, *result) && usual(i, *result)')+'func predefProbs(i tableIndex) (result *decoded) {\n	f := new(decoded)\n'+NP.piece('			switch tableIndex(i) {\n','			if err := f.buildDtable(')+'	return f\n}\n',
+ '// predefinedEnc is what initPredefined does for an entry of fsePredefEnc.\n//\n'+lean('requires i <= 2\nensures result != nil && builtin(i, *result)')+'func predefinedEnc(i tableIndex) (result *fseEncoder) {\n	f := predefProbs(i)\n'+NP.piece('			enc := &fsePredefEnc[i]\n','		}\n	})\n}')+'	return enc\n}\n',
+ '// newCoders is what blockEnc.init makes for a new block.\n//\n'+lean('ensures litEnc != nil && huffReady(*litEnc)\n'+'\n'.join(f'ensures {p}Cur != nil && {p}Prev != nil && blank(*{p}Cur) && previous({i}, *{p}Prev)' for i,p in enumerate(PARTS)))+f'func newCoders() (litEnc *huff0Scratch, {ENCODERS.split(", llStd")[0]} *fseEncoder) {{\n'+NP.piece('	if b.coders.mlEnc == nil {\n','	b.reset(nil)\n}\n\n// initNewEncode')+f'	return litEnc, {ENCODERS.split(", llStd")[0]}\n}}\n',
+ '// encodeNew is encodeAll with an encoder that has written nothing yet. Reset has then just called blockEnc.init, and encode makes a new blockSplit.\n//\n'+lean(f'requires b != nil && {MADE}\nensures len(src) == 0 && !o.fullZero ==> eq(result, old(dst))\nensures len(src) == 0 && o.fullZero ==> nothing(old(dst), result)\nensures len(src) > 0 ==> written(o, old(d), old(src), old(dst), result) && (o.pad > 0 ==> len(result)%o.pad == 0)')+
+ f'func encodeNew(o encoderOptions, d *dict, f *finder, b *blockEnc, src, dst []byte) (result []byte) {{\n	litEnc, {ENCODERS.split(", llStd")[0]} := newCoders()\n	llStd, ofStd, mlStd := predefinedEnc(0), predefinedEnc(1), predefinedEnc(2)\n	sp, kept := &blockSplit{{}}, &splitSaved{{}}\n	return encodeAll(o, d, f, b, sp, kept, litEnc, {ENCODERS}, src, dst)\n}}\n')
+# The model takes the tables of initPredefined as made, and as they were.
+for f,t in NP.all:
+    for l in t.split('\n'):
+        if 'fsePredefEnc' in (c:=re.sub(r'//.*','',l)) and not re.search(r'\.chooseComp\([^&]*(?:&sp\.\w+[^&]*)?&fsePredefEnc\[\w+\], [^&]*$',c) and l not in ('\tfsePredefEnc [3]fseEncoder','\t\t\tenc := &fsePredefEnc[i]','\tofTT, mlTT := fsePredefEnc[tableOffsets].ct.symbolTT[ofc], fsePredefEnc[tableMatchLengths].ct.symbolTT[mlc]'): die(f'zstd/{f} uses fsePredefEnc in a new way, and the proofs take its tables as initPredefined made them:\n'+l.strip())
+if 'func NewWriter(w io.Writer, opts ...EOption) (*Encoder, error) {\n\tinitPredefined()\n' not in dict(NP.all)['encoder.go']: die('zstd: NewWriter does not begin with initPredefined, which makes the tables that the proofs take an encoder to have')
+NP.done()
 E.write('ctable.go','import (\n\t"errors"\n\t"fmt"\n\t"math/bits"\n)\n',*(E.decl(f'type {t} struct') for t in ('fseEncoder','cTable')),*map(E.fn,[x for x in ECONTRACTS if x not in COUNTED+CHOSEN+GENERATED+WRITES+HEADERS+HUFFED+BLOCKS]))
 E.write('counts.go','import (\n\t"errors"\n\t"slices"\n)\n','const (\n'+E.const('minEncTablelog')+'\n)\n',E.find(r'^var rtbTable = .*$','rtbTable').group(0)+'\n',*map(E.fn,COUNTED))
 E.write('choose.go','import (\n\t"math"\n\t"math/bits"\n\t"slices"\n)\n','type blockEnc struct {\n	highRatio, ultra bool\n'+E.fields('blockEnc',['last','dictMargin','seqMargin'])+'\n}\n',E.line('type seqCompMode')+'\n',

@@ -160,6 +160,10 @@ The dictionary here is what the encoder has loaded: tables, repeated offsets and
 the repeated offsets and the content that the encoder takes it to have. `Dictionary` in `TCB/File.lean` says what such a decoder has, and `dictionary` in `encgo/contracts.go` states the claim. Nothing is claimed if it returns an error,
 so not that it takes every dictionary, and nothing of the tables that it makes for zstd's own decoder. `encgo/fresh.lean` proves this of `newDictSeqEncoder`, `reads.lean` of the byte reader and `dicts.lean` of `loadDict`, with `Bridge/DictRead.lean`.
 
+**A new encoder.** What a call of `EncodeAll` leaves is what the next one needs, and the first call finds it too. `initPredefined` makes the tables of RFC 8878, 3.1.1.3.2.2, for the encoder, with the
+extra bits of their codes, and `blockEnc.init` makes encoders and a `Scratch` that `encodeAll` can start with. `encodeNew` calls `encodeAll` with these. Its contract asks only for the options, the match finder and
+the dictionary, and promises the same file. `encgo/new.lean` proves this.
+
 **Encoding tables.** Given probabilities that `readNCount` would accept, for at most 255 symbols,
 `buildCTable` returns no error, and its tables fit the decoding table that RFC 8878 defines for the
 same probabilities: from the state and bits that they give for a symbol, a decoder gets that symbol
@@ -318,6 +322,7 @@ and adds contracts and loop invariants as comments.
   A match finder also has to set `size` of the block to the number of bytes that it got. The model has that number itself, so `parse` doesn't say it.
 - That each `Reset` of a match finder does to the block and its encoders what `resetBase` does, and nothing more. `annotate.py` has hashes of `resetBase`, `reset`, `initNewEncode` and `pushOffsets`. It stops when a `Reset` doesn't call
   `resetBase` once or does more to the block than to set `dictMargin`, and when a match finder has a `WindowSize`, `CRC`, `AppendCRC` or `Block` that is not in the model.
+- That `initPredefined` has run before an encoder writes, and that nothing changes its tables later. `annotate.py` stops when `NewWriter` no longer calls it first, and when a line of zstd uses `fsePredefEnc` in a new way.
 - That the options of an `Encoder` stay within the limits that the contract of `encodeAll` asks for. `annotate.py` has hashes of the functions that set them, and stops when the largest window or block changes.
 - That the checksum is a number that depends only on the bytes of the input (`hashed`), and that `crypto/rand` gives as many bytes as it is asked for (`random`). If it fails, `EncodeAll` panics. `stale` stands for old memory with anything in it.
 - That a function leaves its input as it was, where that is all a contract says: such a line is always true in Lean. It rests on go2lean, which
@@ -364,7 +369,7 @@ there. So what this page says of `buildCTableLog`, `appendHeader`, `compress1xDo
 
 ## What is left out or changed
 
-go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS`, `ECUTS`, `FCUTS`, `WCUTS`, `APCUTS`, `TREECUTS`, `STREAMCUTS`, `PACKCUTS`, `SCUTS`, `ACUTS` and `DICTCUTS` in `annotate.py` list
+go2lean cannot translate all of the code yet. `CUTS`, `HCUTS`, `DCUTS`, `ECUTS`, `FCUTS`, `WCUTS`, `APCUTS`, `TREECUTS`, `STREAMCUTS`, `PACKCUTS`, `SCUTS`, `ACUTS`, `DICTCUTS` and `NEWCUTS` in `annotate.py` list
 every change with its reason, and `./annotate.py -v` prints the reasons.
 
 In `readNCount`, the last line, `s.buildDtable(&symbolExtX[t])`, is taken out. `readAndBuild` in
@@ -373,7 +378,7 @@ parameter. `initPredefined` writes `symbolExtX` in a `sync.Once`, so a proof can
 constants. Its code is here as functions that return what it writes: `literalLengthRows`,
 `offsetRows`, `matchLengthRows`, `extRows` and `predefined`. They are right for each of the three
 tables. So nothing here says that `readNCount` passes the right one of them, or that
-`initPredefined` has run and nothing else writes to them. What it makes for encoding is left out too, and so is
+`initPredefined` has run and nothing else writes to them. What it makes for encoding is in `encgo/`. Left out is
 where it puts the decoding tables, with their `preDefined`.
 
 In `Decompress1X`:
@@ -475,6 +480,12 @@ In `loadDict` and `newDictSeqEncoder`:
 - `readDec`, a function inside `loadDict`, is a function of its own. The reader gets a copy of the input.
 - The three entries of `bitTables` are written out. The numbers in the text of an error are left out.
 
+In `initPredefined` and `blockEnc.init`, for a new encoder:
+
+- `predefProbs` and `predefinedEnc` are the parts of `initPredefined` that make a table of `fsePredefEnc`. Each returns what it makes. `norm` is copied whole.
+- `newCoders` is the part of `init` that makes the six encoders and the `Scratch`. The room for literals, sequences and the output is left out.
+- `encodeNew` is not in zstd. It stands for the first call: a new `blockEnc` and `blockSplit`, and the results of the functions above.
+
 `encodeLits` and `encodeRLE` are changed in the same way as `encodeBlock`. `encodeLits` also returns whether zstd sets `dictLitEnc` to nil.
 
 In `buildCTable`:
@@ -553,9 +564,7 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
   table that the block asks for, or the one of the block before (`Repeat_Mode`), and that the repeated
   offsets are never 0. A dictionary can bring its own, which `loadDict` checks.
 - The streaming `Encoder`, which also calls `encode`, and `encodeAll` if all of its input fits in one block.
-- That a new encoder is what `EncodeAll` needs for its first call. What a call leaves is what the next one needs. `annotate.py` has a hash of `blockEnc.init`, which makes it.
 - After a block of one repeated byte, zstd has other repeated offsets than a decoder. That does no harm if no later block uses an offset from before it. That is a part of what the match finders promise. Between the parts of a block that `encode` splits, it is.
-- That the predefined tables of the encoder are right, with the extra bits of their codes. `initPredefined` makes them. If they weren't, files could decode to other data, or not at all.
 - That `EncodeAll` gets the dictionary as `loadDict` returned it. Options and pools hold it in between. And what `loadDict` leaves for zstd's own decoder: if that were wrong, zstd could not read files that use the dictionary.
 - That `BuildDict` and `estSeqs`, which call `genCodes` and `chooseComp` too, give them what they need. That `encode` splits a block where it saves the most.
 - The match finders: `enc_fast.go`, `enc_dfast.go`, `enc_better.go`, `enc_best.go` and `enc_ultra.go`, about 5,000 lines,
@@ -568,10 +577,10 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 ## Mistakes
 
-CI does not run these. `./check.py --mistakes` plants 244 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
+CI does not run these. `./check.py --mistakes` plants 249 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants fifty-eight in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
-them, `annotate.py` must stop: at forty-one. The other seventeen write to the input of a decoder, or to huff0's
+It also plants sixty in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
+them, `annotate.py` must stop: at forty-three. The other seventeen write to the input of a decoder, or to huff0's
 histogram, zstd's state table or its lists of extra bits through a second name, and go2lean must refuse to translate them.
 Four definitions that are not in the trusted files are put among the claims, eight things that could change what a trusted text means are put in another file, and
 four are written into `helpers.go` or a new file beside it. The check must name each.

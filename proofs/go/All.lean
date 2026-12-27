@@ -33,6 +33,7 @@ import encgo.file
 import encgo.huff0
 import encgo.dicts
 import encgo.dictcall
+import encgo.new
 import fencgo.main
 import fencgo.header
 import treego.tree
@@ -106,6 +107,7 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms encgo.blockEnc.encode.correct
 #print axioms encgo.encodeAll.correct
 #print axioms encgo.loadDict.correct
+#print axioms encgo.encodeNew.correct
 #print axioms encgo.huff0_possible
 #print axioms encgo.dict_possible
 #print axioms Zstd.Enc.fits_of

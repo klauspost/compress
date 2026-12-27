@@ -31,6 +31,7 @@
 /encgo/header.go
 /encgo/lits.go
 /encgo/load.go
+/encgo/new.go
 /encgo/split.go
 /encgo/stream.go
 /encgo/tables.go
