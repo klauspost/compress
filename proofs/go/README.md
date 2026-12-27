@@ -49,7 +49,7 @@ table that RFC 8878, 4.2.1, makes from the weights that `ReadTable` read: each e
 and length. This is for any input below 2^48 bytes. The weights are the ones that the input begins with,
 with 4 bits each or compressed by FSE, and `remain` is what follows them. If `ReadTable` returns an error, the
 input does not begin with weights that make a table, unless huff0's `prepare` refuses the `TableLog` that
-the caller has set in the `Scratch`. For compressed weights this is about tables of at most 64 states and
+the caller has set in the `Scratch`. It also leaves the same code for the next block that an encoder writes with it, as `prevTable`: `coded` in `huffgo/contracts.go` says this. For compressed weights this is about tables of at most 64 states and
 256 codes: RFC 8878, 4.1.1 and 4.2.1.2, allows no more.
 
 **Sequences.** Given the tables, states, bit reader and repeated offsets that `initialize` sets up,
@@ -386,8 +386,8 @@ In `Decompress4X`:
 
 In `ReadTable`:
 
-- What it needs only for encoding is left out: `prepare`, and the table `cTable`. So is the `Scratch` that
-  it returns, which is the one that it gets.
+- `prepare` is left out. So is the `Scratch` that it returns, which is the one that it gets.
+- `cTable` is new memory, where huff0 uses that of `prevTable`. `prevTable` gets it behind the loop, with the two fields that are set beside it, not before. `room` and `keys` stand for this.
 - The loops over the weights, and the two that write an entry, are functions of their own.
 - The call of `fse.Decompress` is `fseWeights`, a function of its own.
 - `*rank` is written out as `rankStats[w]`, and parts of the input are the results of two functions, `after` and `before`.
@@ -537,7 +537,6 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 ## What is not proved
 
-- That `ReadTable`'s table for encoding is right.
 - That the Go code between these functions passes on what each needs: that `prepareSequences` chooses the
   table that the block asks for, or the one of the block before (`Repeat_Mode`), and that the repeated
   offsets are never 0. A dictionary can bring its own, which `loadDict` checks.

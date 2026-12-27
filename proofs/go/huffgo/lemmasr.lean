@@ -72,7 +72,7 @@ theorem ranked_start {v : Scratch} {xs hw : Slice UInt8} {R R' : Slice UInt32} {
     (hi : b.toNat ≤ 15 ∧ ∀ r, 11 < r → r ≤ 15 → (R.data[r]!).toNat = 0) (T0 : ¬ T = 0) (hl : log2 T l) (h11 : ¬ 11 < l + 1)
     (hp : (if lw.toNat < 32 then 1 <<< UInt32.ofNat lw.toNat else 0) = restOf T l) (g : log2 (restOf T l) lw) (l1 : hw.data.size = v.huffWeight.data.size) (e1 : ∀ k : Nat, hw.data[k]! = if k = (conv v.symbolLen : Int64).toInt.toNat then conv (lw' + 1) else v.huffWeight.data[k]!) (g' : log2 (restOf T l) lw')
     (l2 : R'.data.size = R.data.size) (e2 : ∀ k : Nat, R'.data[k]! = if k = (conv (lw' + 1) : Int64).toInt.toNat then R.data[(conv (lw' + 1) : Int64).toInt.toNat]! + 1 else R.data[k]!) (two : 2 ≤ (R'.data[1]!).toNat) :
-    ranked { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw } R' 1 0 ∧ wsOf { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw } = nb xs ++ [lw'.toNat + 1] ∧ Codes (nb xs ++ [lw'.toNat + 1]) := by
+    ranked { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } R' 1 0 ∧ wsOf { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } = nb xs ++ [lw'.toNat + 1] ∧ Codes (nb xs ++ [lw'.toNat + 1]) := by
   obtain ⟨r1, r2, r3, r4, r5⟩ := rest_of T0 hl h11
   obtain ⟨w1, w2, w3⟩ := last_of' T0 hl h11 g'
   have ll : lw = lw' := UInt32.toNat_inj.1 (Eq.trans (b := Nat.log2 (restOf T l).toNat) g (Eq.symm g'))
@@ -83,7 +83,7 @@ theorem ranked_start {v : Scratch} {xs hw : Slice UInt8} {R R' : Slice UInt32} {
   have xl : (nb xs).length = v.symbolLen.toNat := by rw [f.nb, List.length_take, nb_len, Z.2]; omega
   have sl : (v.symbolLen + 1).toNat = v.symbolLen.toNat + 1 := by rw [UInt16.toNat_add, show (1 : UInt16).toNat = 1 from rfl]; omega
   have lg : (conv (l + 1) : UInt8).toNat = l.toNat + 1 := by rw [conv32_8, r4]; omega
-  have ws : wsOf { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw } = nb xs ++ [lw.toNat + 1] := by
+  have ws : wsOf { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } = nb xs ++ [lw.toNat + 1] := by
     unfold wsOf; dsimp only
     rw [sl, List.take_succ_eq_append_getElem (by rw [nb_len, l1, Z.2]; omega)]
     have k1 : v.symbolLen.toNat < hw.data.size := by rw [l1, Z.2]; omega
@@ -102,7 +102,7 @@ theorem ranked_start {v : Scratch} {xs hw : Slice UInt8} {R R' : Slice UInt32} {
       simp only [k1, getElem!_pos] at this
       simp only [List.getElem_map, Array.getElem_toList, this, conv32_8, w2]
       congr 1; omega
-  suffices q : ranked { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw } R' 1 0 ∧ Codes (nb xs ++ [lw.toNat + 1]) from ⟨q.1, ws, q.2⟩
+  suffices q : ranked { symbolLen := v.symbolLen + 1, actualTableLog := conv (l + 1), dt := v.dt, huffWeight := hw, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } R' 1 0 ∧ Codes (nb xs ++ [lw.toNat + 1]) from ⟨q.1, ws, q.2⟩
   obtain ⟨c1, c2, c3, c4, -⟩ := c
   have le : ∀ w ∈ nb xs, w ≤ 15 := fun w hw => Nat.le_trans (c4 w hw) hi.1
   have md : (nb xs).map (· % 16) = nb xs := by
@@ -214,10 +214,10 @@ theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt
     (h : (128 ≤ w.data[(Int64.toInt 0).toNat]! ∧ ¬ u.len < conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2) ∧ ∃ (s1 : Option Scratch) (n : UInt8),
           (((((¬ s1 = none ∧ ((s1.getD default).huffWeight.data.size : Int) = 256) ∧ C n) ∧ M n) ∧ halves (s1.getD default).huffWeight u n) ∧ ¬ n < w.data[(Int64.toInt 0).toNat]! - 127) ∧
           ∃ v1, s1 = some v1 ∧ ∃ a, (E1 a ∧ behind u (conv ((w.data[(Int64.toInt 0).toNat]! - 127 + 1) / 2)) a) ∧ x = a ∧
-            v = { symbolLen := conv (w.data[(Int64.toInt 0).toNat]! - 127), actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } ∧ G) ∨
+            v = { symbolLen := conv (w.data[(Int64.toInt 0).toNat]! - 127), actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight, prevTable := v1.prevTable, prevTableLog := v1.prevTableLog, canRestore := v1.canRestore } ∧ G) ∨
       ¬ 128 ≤ w.data[(Int64.toInt 0).toNat]! ∧ ¬ u.len < conv w.data[(Int64.toInt 0).toNat]! ∧ ∃ (_ : UInt8), C' ∧ ∃ a0, ((a0.data.size : Int) = (conv w.data[(Int64.toInt 0).toNat]! : Int64).toInt ∧ front u (conv w.data[(Int64.toInt 0).toNat]!) a0) ∧ ∃ (a : Int64) (e : Option Go2Lean.Err) (b : Option Scratch),
           (((¬ b = none ∧ (if ¬ b = none then ((b.getD default).huffWeight.data.size : Int) else 256) = 256) ∧ 0 ≤ a.toInt) ∧ (e = none ∧ a.toInt ≤ 255 → weighs a0 (b.getD default).huffWeight a) ∧ (¬ e = none ∨ 255 < a.toInt → weightless a0) ∧ E3 a0) ∧ ¬ e.isSome = true ∧ ¬ 255 < a ∧
-          ∃ v1, b = some v1 ∧ ∃ a2, (E2 a2 ∧ behind u (conv w.data[(Int64.toInt 0).toNat]!) a2) ∧ x = a2 ∧ v = { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } ∧ H') : From w.data[(Int64.toInt 0).toNat]! w u x v := by
+          ∃ v1, b = some v1 ∧ ∃ a2, (E2 a2 ∧ behind u (conv w.data[(Int64.toInt 0).toNat]!) a2) ∧ x = a2 ∧ v = { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight, prevTable := v1.prevTable, prevTableLog := v1.prevTableLog, canRestore := v1.canRestore } ∧ H') : From w.data[(Int64.toInt 0).toNat]! w u x v := by
   have w0 : 0 < w.data.size := by rw [Int64.le_iff_toInt_le, len_int, show Int64.toInt 1 = 1 from rfl] at h0; omega
   have hd := head_of w0 hb
   generalize w.data[(Int64.toInt 0).toNat]! = c at *
@@ -253,7 +253,7 @@ theorem from_ok {w u x : Slice UInt8} {v : Scratch} {C' G H' : Prop} {C M : UInt
     rw [conv8_i] at z
     rw [front_nb f, conv8_i, show a0.data.size = c.toNat by omega, show ((c.toNat : Nat) : Int).toNat = c.toNat from rfl] at good
     have cn : (conv a : UInt16).toNat = a.toInt.toNat := convi_16 q0 (by omega)
-    have E : wsOf { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight } = (nb v1.huffWeight).take a.toInt.toNat := by rw [← cn]
+    have E : wsOf { symbolLen := conv a, actualTableLog := v1.actualTableLog, dt := v1.dt, huffWeight := v1.huffWeight, prevTable := v1.prevTable, prevTableLog := v1.prevTableLog, canRestore := v1.canRestore } = (nb v1.huffWeight).take a.toInt.toNat := by rw [← cn]
     refine ⟨hd, ⟨c.toNat, by rw [E]; exact (Zstd.Input.weights_take (by omega) (by rw [nb_len]; omega)).2 good.1, by rw [ba.nb, conv8_i]; rfl⟩,
       fun ws used w => by rw [E]; exact good.2 ws used ((Zstd.Input.weights_take (by omega) (by rw [nb_len]; omega)).1 w), ⟨by dsimp only; omega, by dsimp only; omega⟩⟩
 /-! ### What an error says -/
@@ -437,9 +437,9 @@ theorem halves_step {w a b u : Slice UInt8} {c n : UInt8} (g : halves w u n) (hw
     by_cases q' : k = n.toNat
     · rw [ite_eq_left q', halves_get, ite_eq_left (by omega), show k / 2 = n.toNat / 2 by omega, nb_get (by omega), UInt8.toNat_shiftRight, Nat.shiftRight_eq_div_pow]; rfl
     · rw [ite_eq_right q']; exact g k (by omega)
-theorem taken_dt {w x : Slice UInt8} {s : Scratch} {d : dTable} (h : taken w s x) : taken w { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := d, huffWeight := s.huffWeight } x := h
+theorem taken_dt {w x : Slice UInt8} {s : Scratch} {d : dTable} (h : taken w s x) : taken w { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := d, huffWeight := s.huffWeight, prevTable := s.prevTable, prevTableLog := s.prevTableLog, canRestore := s.canRestore } x := h
 theorem taken_start {c0 : UInt8} {A v : Scratch} {n : UInt16} {l : UInt8} {w u x xs hw : Slice UInt8} {y : Nat} {P : Prop} (F : From c0 w u x v) (f : firsts v.huffWeight v.symbolLen xs)
-    (g : P ∧ wsOf { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := hw } = nb xs ++ [y] ∧ Codes (nb xs ++ [y])) (t : A.symbolLen = n ∧ A.actualTableLog = l ∧ A.huffWeight = hw ∧ A.dt.single.data.size = 2048) : taken w A x := by
+    (g : P ∧ wsOf { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := hw, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } = nb xs ++ [y] ∧ Codes (nb xs ++ [y])) (t : A.symbolLen = n ∧ A.actualTableLog = l ∧ A.huffWeight = hw ∧ A.dt.single.data.size = 2048) : taken w A x := by
   obtain ⟨t1, -, t3, -⟩ := t
   obtain ⟨-, g1, g2⟩ := g
   have e : wsOf A = nb xs ++ [y] := by rw [← g1]; unfold wsOf; rw [t1, t3]
@@ -457,15 +457,15 @@ theorem get_es {t : Slice dEntrySingle} {k : Nat} : (es t).getD k 0 = (t.data[k]
   · simp [List.getD_eq_getElem?_getD, h]
   · simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (l := es t) (i := k) (by simp; omega), getElem!_neg t.data k h]; rfl
 theorem table_of {A v : Scratch} {n : UInt16} {l : UInt8} {w : Slice UInt8} (h : (¬ v.dt.single.len = 2048 ∧ ∃ a : Slice dEntrySingle, ((a.data.size : Int) = Int64.toInt 2048 ∧ ∀ k : Nat, a.data[k]! = default) ∧
-      ∃ v1 : Scratch, { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w } = v1 ∧ A = { symbolLen := v1.symbolLen, actualTableLog := v1.actualTableLog, dt := { single := a }, huffWeight := v1.huffWeight }) ∨
-      v.dt.single.len = 2048 ∧ A = { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w }) :
+      ∃ v1 : Scratch, { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } = v1 ∧ A = { symbolLen := v1.symbolLen, actualTableLog := v1.actualTableLog, dt := { single := a }, huffWeight := v1.huffWeight, prevTable := v1.prevTable, prevTableLog := v1.prevTableLog, canRestore := v1.canRestore }) ∨
+      v.dt.single.len = 2048 ∧ A = { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore }) :
     A.symbolLen = n ∧ A.actualTableLog = l ∧ A.huffWeight = w ∧ A.dt.single.data.size = 2048 := by
   obtain ⟨-, a, ⟨h1, -⟩, _, rfl, rfl⟩ | ⟨h1, rfl⟩ := h
   · exact ⟨rfl, rfl, rfl, by rw [i2048] at h1; dsimp only; omega⟩
   · refine ⟨rfl, rfl, rfl, ?_⟩
     have := congrArg Int64.toInt h1
     rw [len_int, i2048] at this; dsimp only; omega
-theorem laid_start {A v : Scratch} {n : UInt16} {l : UInt8} {w : Slice UInt8} {R : Slice UInt32} {m : UInt8} {x : UInt32} (g : ranked { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w } R m x) (h : l.toNat < m.toNat)
+theorem laid_start {A v : Scratch} {n : UInt16} {l : UInt8} {w : Slice UInt8} {R : Slice UInt32} {m : UInt8} {x : UInt32} (g : ranked { symbolLen := n, actualTableLog := l, dt := v.dt, huffWeight := w, prevTable := v.prevTable, prevTableLog := v.prevTableLog, canRestore := v.canRestore } R m x) (h : l.toNat < m.toNat)
     (t : A.symbolLen = n ∧ A.actualTableLog = l ∧ A.huffWeight = w ∧ A.dt.single.data.size = 2048) : laid A R 0 := by
   obtain ⟨rfl, rfl, rfl, t⟩ := t
   exact Ranked.laid (e := es A.dt.single) g h (by simp [t])
@@ -548,7 +548,7 @@ theorem laid_step {s : Scratch} {R R' : Slice UInt32} {i : Int64} {xs : Slice UI
       then r.data[k - (conv R.data[(conv xs.data[i.toInt.toNat]! : Int64).toInt.toNat]! : Int64).toInt.toNat]! else s.dt.single.data[k]!)
     (l3 : (r.data.size : Int) = (conv (R.data[(conv xs.data[i.toInt.toNat]! : Int64).toInt.toNat]! + lenOf xs.data[i.toInt.toNat]!) : Int64).toInt - (conv R.data[(conv xs.data[i.toInt.toNat]! : Int64).toInt.toNat]! : Int64).toInt)
     (a : all r { entry := (conv (s.actualTableLog + 1 - xs.data[i.toInt.toNat]!) : UInt16) ||| (conv i : UInt16) <<< 8 }) :
-    laid { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := { single := T }, huffWeight := s.huffWeight } R' (i + 1) := by
+    laid { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := { single := T }, huffWeight := s.huffWeight, prevTable := s.prevTable, prevTableLog := s.prevTableLog, canRestore := s.canRestore } R' (i + 1) := by
   obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9⟩ := room_of g f h0 h z
   obtain ⟨b, c⟩ := weight_at f h0 h
   have g : Laid s.actualTableLog.toNat (wsOf s) (ns R) (es s.dt.single) i.toInt.toNat := g
@@ -570,4 +570,61 @@ theorem laid_step {s : Scratch} {R R' : Slice UInt32} {i : Int64} {xs : Slice UI
     by_cases q : (R.data[(xs.data[i.toInt.toNat]!).toNat]!).toNat ≤ x ∧ x < (R.data[(xs.data[i.toInt.toNat]!).toNat]!).toNat + 2 ^ ((xs.data[i.toInt.toNat]!).toNat - 1)
     · rw [ite_eq_left q, ite_eq_left q, a _ (by omega)]; exact v
     · rw [ite_eq_right q, ite_eq_right q]
+/-! ### The code for an encoder -/
+theorem conv32_16 (x : UInt32) : (conv x : UInt16).toNat = x.toNat % 65536 := by
+  simp [conv, GoInteger.toGoInt, GoInteger.ofGoInt, UInt16.ofInt]
+  omega
+theorem keyed_start {s : Scratch} {t : Slice cTableEntry} : keyed s t 0 := fun k hk => absurd hk (Nat.not_lt_zero k)
+theorem keyed_at {s : Scratch} {t u : Slice cTableEntry} {i : Int64} {xs : Slice UInt8} {x : cTableEntry} (g : keyed s t i) (h0 : 0 ≤ i.toInt) (h : i < xs.len) (e : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then x else t.data[k]!)
+    (n : Zstd.Written.Key s.actualTableLog.toNat (wsOf s) i.toInt.toNat x.nBits.toNat x.val.toNat) : keyed s u (i + 1) := by
+  intro k hk
+  rw [next_lt h] at hk
+  rw [e]
+  by_cases q : k = i.toInt.toNat
+  · rw [ite_eq_left q, q]; exact n
+  · rw [ite_eq_right q]; exact g k (by omega)
+theorem keyed_skip {s : Scratch} {t u : Slice cTableEntry} {i : Int64} {xs : Slice UInt8} (g : keyed s t i) (f : firsts s.huffWeight s.symbolLen xs) (h0 : 0 ≤ i.toInt) (h : i < xs.len) (z : xs.data[i.toInt.toNat]! = 0)
+    (e : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then { val := 0, nBits := 0 } else t.data[k]!) : keyed s u (i + 1) :=
+  keyed_at g h0 h e (.none (by rw [(weight_at f h0 h).2, z]; rfl))
+theorem keyed_step {s : Scratch} {R : Slice UInt32} {D : Slice dEntrySingle} {t u : Slice cTableEntry} {i : Int64} {xs : Slice UInt8} (g : keyed s t i) (l : laid s R i) (f : firsts s.huffWeight s.symbolLen xs) (h0 : 0 ≤ i.toInt) (h : i < xs.len) (z : ¬ xs.data[i.toInt.toNat]! = 0) (hn : (s.symbolLen.toNat : Int) ≤ 256)
+    (e : ∀ k : Nat, u.data[k]! = if k = i.toInt.toNat then { val := conv (if (xs.data[i.toInt.toNat]! - 1).toNat < 32 then R.data[(conv xs.data[i.toInt.toNat]! : Int64).toInt.toNat]! >>> UInt32.ofNat (xs.data[i.toInt.toNat]! - 1).toNat else 0), nBits := conv ((conv (s.actualTableLog + 1 - xs.data[i.toInt.toNat]!) : UInt16) ||| (conv i : UInt16) <<< 8) } else t.data[k]!) :
+    keyed { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := { single := D }, huffWeight := s.huffWeight, prevTable := s.prevTable, prevTableLog := s.prevTableLog, canRestore := s.canRestore } u (i + 1) := by
+  obtain ⟨r1, r2, r3, r4, r5, r6, r7, r8, r9⟩ := room_of l f h0 h z
+  obtain ⟨b, c⟩ := weight_at f h0 h
+  have i256 : i.toInt < 256 := by have := b; rw [wsOf, List.length_take] at this; omega
+  have v := entry_of (i := i) r1 r3 r4 h0 i256
+  have K := Zstd.Written.laid_key (show Laid s.actualTableLog.toNat (wsOf s) (ns R) (es s.dt.single) i.toInt.toNat from l) b (by rw [c]; omega)
+  rw [c, get_ns (by omega)] at K
+  obtain ⟨k1, k2⟩ := K
+  have p : 2 ^ s.actualTableLog.toNat ≤ 2 ^ 11 := Nat.pow_le_pow_right (by decide) r4
+  refine keyed_at (s := s) g h0 h e ?_
+  have w1 : (xs.data[i.toInt.toNat]! - 1).toNat = (xs.data[i.toInt.toNat]!).toNat - 1 := UInt8.toNat_sub_of_le _ _ (by rw [UInt8.le_iff_toNat_le]; exact r1)
+  have e1 : (conv ((conv (s.actualTableLog + 1 - xs.data[i.toInt.toNat]!) : UInt16) ||| (conv i : UInt16) <<< 8) : UInt8).toNat = s.actualTableLog.toNat + 1 - (xs.data[i.toInt.toNat]!).toNat := by rw [conv16_8, v]; omega
+  have e2 : (conv (if (xs.data[i.toInt.toNat]! - 1).toNat < 32 then R.data[(conv xs.data[i.toInt.toNat]! : Int64).toInt.toNat]! >>> UInt32.ofNat (xs.data[i.toInt.toNat]! - 1).toNat else 0) : UInt16).toNat =
+      (R.data[(xs.data[i.toInt.toNat]!).toNat]!).toNat / 2 ^ ((xs.data[i.toInt.toNat]!).toNat - 1) := by
+    rw [ite_eq_left (by omega), conv32_16, conv8_i, Int.toNat_natCast, UInt32.toNat_shiftRight, UInt32.toNat_ofNat', w1, Nat.mod_eq_of_lt (a := (xs.data[i.toInt.toNat]!).toNat - 1) (by omega), Nat.mod_eq_of_lt (a := (xs.data[i.toInt.toNat]!).toNat - 1) (by omega), Nat.shiftRight_eq_div_pow]
+    exact Nat.mod_eq_of_lt (by omega)
+  show Zstd.Written.Key _ _ _ (conv _ : UInt8).toNat (conv _ : UInt16).toNat
+  rw [e1, e2]; exact k2
+theorem keyed_end {s : Scratch} {R : Slice UInt32} {t r : Slice cTableEntry} {i : Int64} {xs w x : Slice UInt8} (g : keyed s t i) (l : laid s R i) (f : firsts s.huffWeight s.symbolLen xs) (h : ¬ i < xs.len) (T : taken w s x) (hn : (s.symbolLen.toNat : Int) ≤ 256) (hw : (s.huffWeight.data.size : Int) = 256) (ht : (t.data.size : Int) = 256)
+    (hr : firstKeys t s.symbolLen r) : coded { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := s.dt, huffWeight := s.huffWeight, prevTable := r, prevTableLog := s.actualTableLog, canRestore := false } := by
+  have l : Laid s.actualTableLog.toNat (wsOf s) (ns R) (es s.dt.single) i.toInt.toNat := l
+  rw [Int64.lt_iff_toInt_lt, len_int] at h
+  have lw : (wsOf s).length = s.symbolLen.toNat := by rw [wsOf, List.length_take, List.length_map, Array.length_toList]; omega
+  have a : (wsOf s).length ≤ i.toInt.toNat := by rw [wsOf, ← f.nb, nb_len]; omega
+  have hr : r.data.toList = t.data.toList.take s.symbolLen.toNat := hr
+  obtain ⟨_, _, _, -, C, -, -⟩ := T
+  have K := Zstd.Written.keys_code (lens := r.data.toList.map (·.nBits.toNat)) (vals := r.data.toList.map (·.val.toNat)) l.all C (by omega) (by rw [hr, List.length_map, List.length_take, Array.length_toList]; omega) fun k hk => by
+    have q := g k (by omega)
+    have tk : k < t.data.size := by omega
+    rw [getElem!_pos t.data k tk] at q
+    rw [hr, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_map, List.getElem?_take_of_lt (by omega), List.getElem?_eq_getElem (by simpa using tk)]
+    simpa using q
+  exact ⟨rfl, rfl, K.1, K.2⟩
+theorem keyed_in {s : Scratch} {t : Slice cTableEntry} {i : Int64} {xs : Slice UInt8} (f : firsts s.huffWeight s.symbolLen xs) (h : i < xs.len) (hn : (s.symbolLen.toNat : Int) ≤ 256) (ht : (t.data.size : Int) = 256) : i.toInt < (t.data.size : Int) := by
+  rw [Int64.lt_iff_toInt_lt, len_int] at h
+  have l : xs.data.size ≤ s.symbolLen.toNat := by rw [← nb_len, f.nb, List.length_take]; omega
+  omega
+theorem made_with {s : Scratch} {p : Slice cTableEntry} {l : UInt8} {c : Bool} (h : made s) : made { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := s.dt, huffWeight := s.huffWeight, prevTable := p, prevTableLog := l, canRestore := c } := h
+theorem taken_with {w x : Slice UInt8} {s : Scratch} {p : Slice cTableEntry} {l : UInt8} {c : Bool} (h : taken w s x) : taken w { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := s.dt, huffWeight := s.huffWeight, prevTable := p, prevTableLog := l, canRestore := c } x := h
 end huffgo

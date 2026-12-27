@@ -110,4 +110,27 @@ theorem weights.correct : weights.spec := by
   all_goals (try simp only [conv16_i] at *)
   all_goals first | exact firsts_of a! a! a! a! | zi
 go_spec weights.correct
+theorem room.correct : room.spec := by
+  intro t
+  vcgen [room]
+  all_goals first
+    | decide
+    | (rename_i h; obtain ⟨h, -⟩ := h; exact h)
+    | skip
+go_spec room.correct
+theorem firstKeys_of {w a : Slice cTableEntry} {n : UInt16} (hw : (w.data.size : Int) = 256) (hn : (n.toNat : Int) ≤ 256) (l : (a.data.size : Int) = n.toNat - Int64.toInt 0) (e : ∀ k : Nat, k < a.data.size → a.data[k]! = w.data[(Int64.toInt 0).toNat + k]!) : firstKeys w n a := by
+  have z : Int64.toInt 0 = 0 := rfl
+  refine List.ext_getElem (by rw [List.length_take, Array.length_toList, Array.length_toList]; omega) fun k a1 a2 => ?_
+  have a1 : k < a.data.size := by simpa using a1
+  have q := e k a1
+  rw [getElem!_pos a.data k a1, getElem!_pos w.data _ (by omega)] at q
+  simpa using q
+theorem keys.correct : keys.spec := by
+  intro w n
+  vcgen [keys]
+  all_goals go_zeta
+  all_goals z_ptr
+  all_goals (try simp only [conv16_i] at *)
+  all_goals first | exact firstKeys_of a! a! a! a! | zi
+go_spec keys.correct
 end huffgo

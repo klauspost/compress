@@ -149,7 +149,7 @@ SHARED={
   'func (b *blockEnc) encode(':('b|sp|parts|lits|seqs|pushed|parsed|q|org','3ab46d4c272018cd'),
   'func (b *blockEnc) splitParts(':('b|sp|seqs|cuts|src|q','5f4e1c34f72d09c6')},
  'huff0/decompress_asm.go':{'func (d *Decoder) Decompress4X(':('dst|out','f2f5305d2368287e')},
- 'huff0/decompress.go':{'func ReadTable(':('huffWeight|hw|w|b|fse','1ce6eaf777bf6f64')},
+ 'huff0/decompress.go':{'func ReadTable(':('huffWeight|hw|w|b|fse|cTable|prevTable','5c1e4612ce987277')},
  'huff0/huff0.go':{'func (c cTable) appendHeader(':('dst|op|hist|huffWeight|b|fse','1d0651c6fad5f00e'),
   'func (s *Scratch) prepare(':('Out|OutTable|OutData','0b181a369e114eb8'),
   'func (s *Scratch) TransferCTable(':('s|src','c33da20264c5f076'),
@@ -447,10 +447,12 @@ ensures eq(src, old(src)) && equal(*old(d), *d)'''
 READ='func ReadTable('
 S1='go2lean has one way to say which struct a result is: ReadTable writes to s, and does not return it too'
 S2='go2lean has no two names for the same memory: after, before and weights give copies of parts of a slice'
-S3='what ReadTable needs only for encoding, or to set up a Scratch, is left out'
+S3='ReadTable gets a new Scratch here. TCB/Call/Dict.lean says what prepare chooses for it'
+S7='go2lean has no two names for the same memory: cTable is s.prevTable, longer. The loop fills a copy, and then s.prevTable gets it, with the two lines behind it'
 S4='the call of fse.Decompress is fseWeights, whose contract huffgo/weights.lean proves from the one of fse.Decompress'
 S5='the loops over the weights are a function of their own, histogram'
 S6='the loops that write an entry are a function of their own, fill'
+RANK='go2lean has no address of an element: ReadTable says rankStats[w] for its *rank'
 HCUTS+=[
 ('''	// collect weight stats. Weights repeat, so four histograms keep each
 	// increment from waiting on the previous store to the same counter.
@@ -477,13 +479,7 @@ HCUTS+=[
 		weightTotal += rankStats[i] << (i - 1)
 	}
 ''','	rankStats, weightTotal, seen := histogram(weights(s.huffWeight, s.symbolLen))\n',S5),
-('''		rank := &rankStats[w]
-		cTable[n] = cTableEntry{
-			val:   uint16(*rank >> (w - 1)),
-			nBits: uint8(d.entry),
-		}
-
-		// length is a power of two; runs of 4 or more are filled 4 at a time.
+('''		// length is a power of two; runs of 4 or more are filled 4 at a time.
 		single := s.dt.single[*rank : *rank+length]
 		if length >= 4 {
 			for i := 0; i < len(single); i += 4 {
@@ -496,10 +492,11 @@ HCUTS+=[
 			}
 		}
 		*rank += length
-''','		fill(s.dt.single[rankStats[w]:rankStats[w]+length], d)\n		rankStats[w] += length\n',S6+'. '+S3+'. ReadTable says rankStats[w] for its *rank, because go2lean has no address of an element'),
+''','		fill(s.dt.single[rankStats[w]:rankStats[w]+length], d)\n		rankStats[w] += length\n',S6),
+('		rank := &rankStats[w]\n','',RANK),('uint16(*rank >> (w - 1))','uint16(rankStats[w] >> (w - 1))',RANK),
 ('ReadTable(in []byte, s *Scratch) (s2 *Scratch, remain []byte, err error)','ReadTable(in []byte, s *Scratch) (remain []byte, err error)',S1),
 ('	s, err = s.prepare(nil)\n	if err != nil {\n		return s, nil, err\n	}\n	if len(in) <= 1 {\n','	if len(in) <= 1 {\n',S3),
-('return s, nil, ','return nil, ',S1),('return s, in, nil','return in, nil',S1),
+('return s, nil, ','return nil, ',S1),
 ('	in = in[1:]\n','	in = after(in, 1)\n',S2),('		in = in[iSize:]\n','		in = after(in, int(iSize))\n',S2),
 ('''		// FSE compressed weights
 		s.fse.DecompressLimit = 255
@@ -519,9 +516,9 @@ HCUTS+=[
 	s.prevTableLog = s.actualTableLog
 	s.canRestore = false
 
-''','	ws := weights(s.huffWeight, s.symbolLen)\n',S3),
+''','	cTable := room(s.prevTable)\n\n	ws := weights(s.huffWeight, s.symbolLen)\n',S7),
+('return s, in, nil','	s.prevTable = keys(cTable, s.symbolLen)\n	s.prevTableLog = s.actualTableLog\n	s.canRestore = false\n\n	return in, nil',S7),
 ('	for n, w := range s.huffWeight[:s.symbolLen] {\n','	for n, w := range ws {\n',S2),
-('		if w == 0 {\n			cTable[n] = cTableEntry{\n				val:   0,\n				nBits: 0,\n			}\n			continue\n','		if w == 0 {\n			continue\n',S3),
 ('	var seen uint8\n	w := s.huffWeight[:s.symbolLen]\n','',S5),('	var rankStats [16]uint32\n	weightTotal := uint32(0)\n','',S5),
 ('	for _, v := range w {\n		hist[0][v&15]++\n		seen |= v\n','	for i := range w {\n		hist[0][w[i]&15]++\n		seen |= w[i]\n','the invariant needs a name for the number of the round: for _, v := range w has none'),
 ('rankStats[i] << (i - 1)','rankStats[i] << uint(i-1)','go2lean wants an unsigned number for a shift'),
@@ -542,18 +539,18 @@ decreases len(single) - i'''),
 decreases int(oSize) + 2 - int(n)'''),
 ('		for n := uint8(1); n < s.actualTableLog+1; n++ {','''invariant s != nil && 1 <= n && n <= s.actualTableLog+1 && ranked(*s, rankStats, n, nextRankStart)
 decreases 300 - int(n)'''),
-('	for n, w := range ws {','invariant s != nil && len(s.huffWeight) == 256 && s.symbolLen <= 256 && firsts(s.huffWeight, s.symbolLen, ws) && laid(*s, rankStats, n) && taken(old(in), *s, in)'),
+('	for n, w := range ws {','invariant s != nil && len(s.huffWeight) == 256 && s.symbolLen <= 256 && firsts(s.huffWeight, s.symbolLen, ws) && laid(*s, rankStats, n) && len(cTable) == 256 && keyed(*s, cTable, n) && taken(old(in), *s, in)'),
 ]
 HCONTRACTS[READ]='''requires s != nil && len(s.huffWeight) == 256 && len(in) < 1<<48
-ensures err == nil ==> s != nil && made(*s) && taken(in, *s, remain)
+ensures err == nil ==> s != nil && made(*s) && coded(*s) && taken(in, *s, remain)
 ensures err != nil ==> unfit(in)
 ensures eq(in, old(in))'''
-H=Package('huffgo','huff0',['bitreader.go','huff0.go','decompress.go','decompress_asm.go'],HCUTS,HLOOPS,HCONTRACTS)
+H=Package('huffgo','huff0',['bitreader.go','huff0.go','compress.go','decompress.go','decompress_asm.go'],HCUTS,HLOOPS,HCONTRACTS)
 H.write('bitreader.go','import (\n\t"errors"\n\t"fmt"\n\t"io"\n\t"math/bits"\n)\n',H.decl('type bitReaderShifted struct'),*(H.fn(x) for x in HCONTRACTS if x not in (DEC,DEC4,READ)))
 H.write('decompress.go','import (\n\t"errors"\n\t"fmt"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(H.const,['tableLogMax','fallback8BitSize','fastSymbols','fast8bSymbols','fast4bSymbols']))+'\n)\n\nvar '+H.find(r'^\t(ErrMaxDecodedSizeExceeded = .*)$','ErrMaxDecodedSizeExceeded').group(1)+'\n',
  H.decl('type dTable struct'),H.decl('type dEntrySingle struct'),H.decl('type Decoder struct'),H.fn(DEC),H.fn(DEC4))
 H.write('table.go','import (\n\t"errors"\n\t"fmt"\n)\n',H.find(r'^\tmaxSymbolValue = \d+$','maxSymbolValue').group(0).replace('\t','const ')+'\n',
-'// Scratch has the fields of huff0\'s that ReadTable makes for a Decoder.\ntype Scratch struct {\n'+H.fields('Scratch',['symbolLen','actualTableLog','dt','huffWeight'])+'\n}\n',
+'// Scratch has the fields of huff0\'s that ReadTable makes.\ntype Scratch struct {\n'+H.fields('Scratch',['symbolLen','actualTableLog','dt','huffWeight','prevTable','prevTableLog','canRestore'])+'\n}\n',H.decl('type cTableEntry struct'),H.decl('type cTable '),
 '''// histogram is what ReadTable does with the weights: how often each comes, 16 and more counted as their low bits, how many entries they fill, and
 // all bits that they have.
 //

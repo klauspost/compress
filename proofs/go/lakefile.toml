@@ -58,6 +58,7 @@ roots = [
   "Bridge.HuffSpec",
   "Bridge.InputFacts",
   "Bridge.InputTest",
+  "Bridge.KeyFacts",
   "Bridge.LiteralFacts",
   "Bridge.Load",
   "Bridge.Mem",

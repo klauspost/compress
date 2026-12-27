@@ -2,6 +2,7 @@
 //
 //lean:import TCB.Weight
 //lean:import TCB.Input
+//lean:import TCB.Coded
 package huffgo
 
 import "slices"
@@ -88,6 +89,11 @@ func (d *Decoder) decompress4X8bit(dst, src []byte) ([]byte, error) {
 	return nil, nil
 }
 
+// coded says that s has the code of the same weights for the next block: for each symbol the one that a decoder has.
+//
+//lean:def s.prevTableLog = s.actualTableLog ∧ s.canRestore = false ∧ s.prevTable.data.toList.map (·.nBits.toNat) = ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat).map (Zstd.Written.length s.actualTableLog.toNat) ∧ Zstd.Written.Code (s.prevTable.data.toList.map (·.nBits.toNat)) (s.prevTable.data.toList.map (·.val.toNat)) s.prevTableLog.toNat
+func coded(s Scratch) bool { return true }
+
 // made says that the table is one that a Decoder can use, for Decompress4X too, and the one that the format makes from the weights in s.
 //
 //lean:def valid ⟨s.dt, s.actualTableLog⟩ ∧ codes ⟨s.dt, s.actualTableLog⟩ ∧ Zstd.Huff.Whole s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) ∧ Zstd.Huff.Entries s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) (fun x => (s.dt.single.data.toList.map (·.entry.toNat)).getD x 0)
@@ -132,3 +138,14 @@ func before(b []byte, n int) []byte { return b[:n] }
 //lean:requires len(w) == 256 && n <= 256
 //lean:ensures len(result) == int(n) && firsts(w, n, result)
 func weights(w [256]byte, n uint16) []byte { return slices.Clone(w[:n]) }
+
+// room is where ReadTable makes the code: 256 entries of the memory that t has, or new ones. It says nothing of what they hold.
+//
+//lean:ensures len(result) == 256
+func room(t []cTableEntry) []cTableEntry { return make([]cTableEntry, 256) }
+
+// keys is t[:n].
+//
+//lean:requires len(t) == 256 && n <= 256
+//lean:ensures len(result) == int(n) && firstKeys(t, n, result)
+func keys(t []cTableEntry, n uint16) []cTableEntry { return slices.Clone(t[:n]) }

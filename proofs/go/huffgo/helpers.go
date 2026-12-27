@@ -1,5 +1,6 @@
 // What only the proofs need: nobody has to trust a word of it.
 //
+//lean:import Bridge.KeyFacts
 //lean:import Bridge.HuffSpec
 //lean:import Bridge.HuffLoop
 //lean:import Bridge.HuffLoop4
@@ -277,3 +278,13 @@ func front(b []byte, n int, r []byte) bool { return true }
 //
 //lean:def r.data.toList = w.data.toList.take n.toNat
 func firsts(w [256]byte, n uint16, r []byte) bool { return true }
+
+// firstKeys says that r is t[:n].
+//
+//lean:def r.data.toList = t.data.toList.take n.toNat
+func firstKeys(t []cTableEntry, n uint16, r []cTableEntry) bool { return true }
+
+// keyed says that the first n symbols have their codes in t.
+//
+//lean:def ∀ k : Nat, k < n.toInt.toNat → Zstd.Written.Key s.actualTableLog.toNat ((s.huffWeight.data.toList.map (·.toNat)).take s.symbolLen.toNat) k (t.data[k]!).nBits.toNat (t.data[k]!).val.toNat
+func keyed(s Scratch, t []cTableEntry, n int) bool { return true }

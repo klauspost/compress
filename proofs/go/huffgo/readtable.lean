@@ -7,7 +7,7 @@ set_option linter.unusedVariables false
 namespace huffgo
 /-- Numbers, once each conversion is gone. -/
 local macro "zc" : tactic => `(tactic| ((try simp only [Go2Lean.natCast_eq_cast, conv8_i, conv16_i, conv32_i, i12, i13, i14, i15, i2048, Int.toNat_natCast, show UInt16.toNat 1 = 1 from rfl] at *) <;> zi))
-attribute [local irreducible] made laid ranked counted firsts all fours log2 halves taken unfit behind front low6 weighs weightless
+attribute [local irreducible] made laid ranked counted firsts all fours log2 halves taken unfit behind front low6 weighs weightless keyed coded firstKeys
 set_option maxHeartbeats 4000000 in
 theorem ReadTable.correct : ReadTable.spec := by
   intro w s
@@ -41,6 +41,14 @@ theorem ReadTable.correct : ReadTable.spec := by
       | with_reducible exact halves_step a! a! a! a! a! a! a! a! a!
       | with_reducible exact taken_dt a!
       | with_reducible exact taken_start Z a! (ranked_start ⟨Z1, Z2⟩ a! a! (no_high a! a!) a! a! a! a! a! a! a! a! a! a! (two_of a! a!)) (table_of a!)
+      -- the table for the encoder
+      | with_reducible exact keyed_start
+      | with_reducible exact keyed_end a! a! a! a! a! a! a! a! a!
+      | with_reducible exact keyed_skip a! a! a! a! a! a!
+      | with_reducible exact keyed_step a! a! a! a! a! a! a! a!
+      | with_reducible exact keyed_in a! a! a! a!
+      | with_reducible exact made_with (laid_end a! a! a!)
+      | with_reducible exact taken_with a!
       -- the loops at the end
       | with_reducible exact laid_end a! a! a!
       | with_reducible exact laid_skip a! a! a! a! a!
