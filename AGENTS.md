@@ -13,6 +13,15 @@ README describes the packages themselves.
   build tags; use a fresh `GOCACHE` to confirm a stale-looking error.
 - `go test ./...` with and without `-tags=noasm` (and `nounsafe` if you
   touched `unsafe` code), on every architecture whose assembly changed.
+- zstd or huff0 assembly changes, and changes to a Go function or table of
+  `zstd`, `huff0` or `fse` that `proofs/go/annotate.py` or
+  `proofs/go/README.md` names: also `proofs/check/check.py`, which fails if a
+  proof no longer holds or a new assembly function has none (see
+  `proofs/README.md`).
+- What the proofs claim is in `proofs/Zstd/TCB`, `proofs/go/TCB`, the files
+  `proofs/go/*/contracts.go` and the contracts in `proofs/go/annotate.py`.
+  Never weaken one of these to make a proof pass: say in the pull request
+  what changed there and why.
 - gzhttp changes: also `go test ./...` in `gzhttp/_brotli`, a separate module
   that tests brotli with github.com/andybalholm/brotli, which `./...` skips.
 - Decoder changes: run the fuzzers CI runs (see `.github/workflows/go.yml`),
