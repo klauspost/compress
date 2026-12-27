@@ -79,6 +79,9 @@ def build(*m): return run('lake','build',*(m or ['Verify']))
 def model():
     must('annotate.py',sys.executable,'-I','annotate.py'); generate(*PACKAGES)
     print('model: up to date with the Go code')
+def audit(*more):
+    kind=lambda n:'contract' if n.endswith('.contract') else 'spec' if n.endswith('.correct') else 'is' if n in STATES else ''
+    return gaps.audit(MODULES+[*more],STD+[f'{p}.{t}.trusted' for p in PACKAGES for t in TRUSTED[p]],{n:(kind(n),a,[STATES[n]] if n in STATES else [],0) for n,a in AXIOMS.items()},[f'{p}.{p}_gen' for p in PACKAGES]+[*more])
 def proofs():
     r=build(); out=r.stdout+r.stderr
     if r.returncode:
@@ -90,9 +93,8 @@ def proofs():
         s=open(m.replace('.','/')+'.lean').read()
         if x:=re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b|^\s*axiom\b',s,re.M):
             if not m.endswith('_gen') or s.count('\naxiom ')!=len(TRUSTED[m.split('.')[0]]) or re.search(r'\b(sorry|sorryAx|admit|native_decide|skipKernelTC)\b',s): die(m,'has',x.group(0).strip())
-    kind=lambda n:'contract' if n.endswith('.contract') else 'spec' if n.endswith('.correct') else 'is' if n in STATES else ''
-    n,out=gaps.audit(MODULES,STD+[f'{p}.{t}.trusted' for p in PACKAGES for t in TRUSTED[p]],{n:(kind(n),a,[STATES[n]] if n in STATES else [],0) for n,a in AXIOMS.items()})
-    if not n: die('axioms:',out[:4000])
+    n,out=audit()
+    if not n: die('axioms and contracts:',out[:4000])
     k,out=trusted()
     if not k: die('something outside TCB and contracts.go says what is claimed, or could change what that means. If Lean calls it by a new name, read what it does, and then add it to `known` or `classes` in check/gaps.py:',out[:4000])
     print(f'trusted: all {k} definitions that the claims are made of are in TCB, Zstd/TCB, the files contracts.go or what go2lean makes of the Go code')
@@ -466,6 +468,15 @@ def planted(f,a,b,pkg=None):
             for g in ('go.mod','lakefile.toml'): shutil.copy(g,f'{T}/proofs/go/{g}')
             r=run(os.path.join(HERE,'.lake/go2lean.bin'),'gen','./'+pkg,cwd=f'{T}/proofs/go')
         return r.returncode,(r.stdout+r.stderr).strip()
+def beside(s,ask):
+    """What `ask` says when there is a module Planted with the text s."""
+    o='.lake/build/lib/lean/Planted.olean'
+    try:
+        with tempfile.TemporaryDirectory() as T:
+            open(T+'/Planted.lean','w').write(s); must('lean','lake','env','lean','--root='+T,'-o',os.path.abspath(o),T+'/Planted.lean')
+        return ask()
+    finally:
+        if os.path.exists(o): os.unlink(o)
 if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
     bad=0; open('.lake/mistake.log','w').close()
     c,o=planted('zstd/seqdec_amd64.go','package zstd\n','package zstd\n')
@@ -488,14 +499,11 @@ if '--mistakes' in sys.argv or '--all-mistakes' in sys.argv:
      'every if in a do block is true':('import Lean\nopen Lean Elab Do\n@[doElem_elab Lean.Parser.Term.doIf] def always : DoElab := fun _ _ => throwUnsupportedSyntax\n',[],'something of Lean.Elab.Do.doElemElabAttribute'),
      'a function in the place of one of the library':('def next (n : Nat) : Nat := n + 1\n@[csimp] theorem next_eq : @Nat.succ = @next := rfl\n',[],'something of Lean.Compiler.CSimp.ext'),
      'a definition with the name of a listing':('import Zstd.AMD64.Dec\ndef Zstd.AMD64.dec.limit : Nat := 1000\n',['Zstd.AMD64.dec.limit'],'to be trusted, but in Planted: Zstd.AMD64.dec.limit')}.items():
-        o='.lake/build/lib/lean/Planted.olean'
-        try:
-            with tempfile.TemporaryDirectory() as T:
-                open(T+'/Planted.lean','w').write(s); must('lean','lake','env','lean','--root='+T,'-o',os.path.abspath(o),T+'/Planted.lean')
-            k,out=trusted(*x,mods=['Planted'])
-        finally:
-            if os.path.exists(o): os.unlink(o)
+        k,out=beside(s,lambda:trusted(*x,mods=['Planted']))
         ok=not k and w in out; print('mistake in what is trusted','caught:' if ok else 'MISSED:',n); bad+=not ok
+    # As go2lean writes the contract of a new function, `//lean:ensures result == 7`.
+    k,out=beside('import decgo.decgo_gen\nopen Std.WP\nabbrev decgo.seven.spec : Prop := ∀ b, ⦃ True ⦄ decgo.bitReader.remain b ⦃ fun result => result.toNat = 7 ⦄\n',lambda:audit('Planted'))
+    ok=not k and 'nobody proves the contract of decgo.seven' in out; print('mistake in what is proved','caught:' if ok else 'MISSED:','a new contract without a proof'); bad+=not ok
     for n,(f,a,b,m,w) in {**MISTAKES,**(SLOW if '--all-mistakes' in sys.argv else {})}.items():
         p=f; d=os.path.dirname(f); s=open(p).read()
         if s.count(a)!=1: die('no place for the mistake:',n)

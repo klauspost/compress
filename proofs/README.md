@@ -84,7 +84,8 @@ catches a proof that a compiler option let through. `check/gaps.py` fails if Lea
 declaration, not only a theorem of the table, uses another axiom, and if a theorem does not have the form that its contract asks for.
 It asks Lean itself, and does not trust what a file prints. [go/check.py](go/README.md) fetches go2lean and does the same
 for the Go code. That part allows more axioms: the contracts of the functions that go2lean cannot translate. It proves those of the
-assembly functions from the theorems here (`go/Bridge/Contracts.lean`).
+assembly functions from the theorems here (`go/Bridge/Contracts.lean`). It also fails if a contract in the Go code has no proof
+and is not marked as trusted. Three short functions have no contract, and the proofs of their callers look at their code.
 
 The first run takes about half an hour, most of it for the Go code. Later runs only repeat what a change touches. Run `check.py`
 once before opening the proofs in an editor, and again after changing the assembly: the models and the listings are not in git.

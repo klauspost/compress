@@ -78,6 +78,17 @@ run_cmd
       let (as, s) := (axiomsOf env n).run seen
       seen := s; k := k + 1
       for a in as do unless allowed.contains a do logError m!"{n} depends on {a}"
+    -- A contract looks proved to a reader, and go2lean says nothing of one that is not. Where nobody wrote one, go2lean's says only that the function doesn't panic.
+    if models.contains m then for n in d.constNames do
+      let .str p "spec" := n | continue
+      let some v := (env.find? n).bind (·.value?) | continue
+      let t := v.getForallBody
+      if t.isAppOfArity `Std.WP.Triple 11 && t.getArg! 8 == mkConst ``True && (t.getArg! 9 matches .lam _ _ (.const ``True _) _) then continue
+      unless match env.find? (p ++ `trusted), env.find? (p ++ `correct) with
+        | some (.axiomInfo a), _ => a.type == mkConst n
+        | _, some (.thmInfo t) => t.type == mkConst n
+        | _, _ => false
+      do logError m!"nobody proves the contract of {p}"
   -- What a file prints about its own theorems could say anything, so this asks Lean what each one states and uses.
   for (n, kind, is, off, as) in claims do
     let some c := env.find? n | logError m!"there is no {n}"
@@ -96,12 +107,12 @@ run_cmd
     unless has.all as.contains && as.all has.contains do logError m!"{n} depends on {has}, and not on {as}"
   logInfo m!"looked at {k}"
 '''
-def audit(mods,allowed,claims):
+def audit(mods,allowed,claims,models=[]):
     """Whether every declaration of these modules uses only these axioms, and what Lean says. claims: theorem -> (what it must state, its axioms, names, a number). It must state
     'spec', the contract that go2lean wrote, 'contract', the same if the function is a run of the assembly, 'is', the definition that has the one name, or 'run', the names
-    say of what: see `isRun`. '' is anything."""
+    say of what: see `isRun`. '' is anything. Each contract in go2lean's `models` must have a theorem `correct`, or be trusted."""
     name=lambda x:'`'+x; names=lambda xs:'['+', '.join(map(name,xs))+']'
-    t='import Lean\n'+''.join(f'import {m}\n' for m in mods)+f'def mods : List Lean.Name := {names(mods)}\ndef allowed : List Lean.Name := {names(allowed)}\n'+\
+    t='import Lean\n'+''.join(f'import {m}\n' for m in mods)+f'def mods : List Lean.Name := {names(mods)}\ndef allowed : List Lean.Name := {names(allowed)}\ndef models : List Lean.Name := {names(models)}\n'+\
       'def claims : List (Lean.Name × String × List Lean.Name × Nat × List Lean.Name) := ['+',\n'.join(f'({name(n)}, "{k}", {names(i)}, {o}, {names(a)})' for n,(k,a,i,o) in claims.items())+']\n'+LEAN
     r=subprocess.run(['lake','env','lean','--stdin'],input=t,capture_output=True,text=True); out=r.stdout+r.stderr
     n=re.search(r'looked at (\d+)',out)
