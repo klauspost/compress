@@ -496,12 +496,8 @@ encodeLoop:
 					continue
 				}
 			}
-			// Find the offsets of our two matches.
-			coffsetL := s - (candidateL.offset - e.cur)
-			coffsetS := s - (candidateS.offset - e.cur)
-
-			// Check if we have a long match.
-			if coffsetL < e.maxMatchOff && uint32(cv) == candidateL.val {
+			// The whole block fits in the window. Reject positions from earlier frames.
+			if candidateL.offset >= e.cur && uint32(cv) == candidateL.val {
 				// Found a long match, likely at least 8 bytes.
 				// Reference encoder checks all 8 bytes, we only check 4,
 				// but the likelihood of both the first 4 bytes and the hash matching should be enough.
@@ -519,18 +515,17 @@ encodeLoop:
 			}
 
 			// Check if we have a short match.
-			if coffsetS < e.maxMatchOff && uint32(cv) == candidateS.val {
+			if candidateS.offset >= e.cur && uint32(cv) == candidateS.val {
 				// found a regular match
 				// See if we can find a long match at s+1
 				const checkAt = 1
 				cv := load6432(src, s+checkAt)
 				nextHashL = dFastHashL(cv, primeL)
 				candidateL = e.longTable[nextHashL]
-				coffsetL = s - (candidateL.offset - e.cur) + checkAt
 
 				// We can store it, since we have at least a 4 byte match.
 				e.longTable[nextHashL] = tableEntry{offset: s + checkAt + e.cur, val: uint32(cv)}
-				if coffsetL < e.maxMatchOff && uint32(cv) == candidateL.val {
+				if candidateL.offset >= e.cur && uint32(cv) == candidateL.val {
 					// Found a long match, likely at least 8 bytes.
 					// Reference encoder checks all 8 bytes, we only check 4,
 					// but the likelihood of both the first 4 bytes and the hash matching should be enough.
