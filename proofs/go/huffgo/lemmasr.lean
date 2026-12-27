@@ -607,7 +607,7 @@ theorem keyed_step {s : Scratch} {R : Slice UInt32} {D : Slice dEntrySingle} {t 
   show Zstd.Written.Key _ _ _ (conv _ : UInt8).toNat (conv _ : UInt16).toNat
   rw [e1, e2]; exact k2
 theorem keyed_end {s : Scratch} {R : Slice UInt32} {t r : Slice cTableEntry} {i : Int64} {xs w x : Slice UInt8} (g : keyed s t i) (l : laid s R i) (f : firsts s.huffWeight s.symbolLen xs) (h : ¬ i < xs.len) (T : taken w s x) (hn : (s.symbolLen.toNat : Int) ≤ 256) (hw : (s.huffWeight.data.size : Int) = 256) (ht : (t.data.size : Int) = 256)
-    (hr : firstKeys t s.symbolLen r) : coded { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := s.dt, huffWeight := s.huffWeight, prevTable := r, prevTableLog := s.actualTableLog, canRestore := false } := by
+    (hp : (s.prevTableLog.toNat : Int) = s.actualTableLog.toNat) (hc : ¬ s.canRestore = true) (hr : firstKeys t s.symbolLen r) : coded { symbolLen := s.symbolLen, actualTableLog := s.actualTableLog, dt := s.dt, huffWeight := s.huffWeight, prevTable := r, prevTableLog := s.prevTableLog, canRestore := s.canRestore } := by
   have l : Laid s.actualTableLog.toNat (wsOf s) (ns R) (es s.dt.single) i.toInt.toNat := l
   rw [Int64.lt_iff_toInt_lt, len_int] at h
   have lw : (wsOf s).length = s.symbolLen.toNat := by rw [wsOf, List.length_take, List.length_map, Array.length_toList]; omega
@@ -620,7 +620,8 @@ theorem keyed_end {s : Scratch} {R : Slice UInt32} {t r : Slice cTableEntry} {i 
     rw [getElem!_pos t.data k tk] at q
     rw [hr, List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_map, List.getElem?_take_of_lt (by omega), List.getElem?_eq_getElem (by simpa using tk)]
     simpa using q
-  exact ⟨rfl, rfl, K.1, K.2⟩
+  have hp : s.prevTableLog = s.actualTableLog := UInt8.toNat_inj.1 (Int.ofNat_inj.1 hp)
+  exact ⟨hp, Bool.eq_false_iff.2 hc, K.1, by rw [hp]; exact K.2⟩
 theorem keyed_in {s : Scratch} {t : Slice cTableEntry} {i : Int64} {xs : Slice UInt8} (f : firsts s.huffWeight s.symbolLen xs) (h : i < xs.len) (hn : (s.symbolLen.toNat : Int) ≤ 256) (ht : (t.data.size : Int) = 256) : i.toInt < (t.data.size : Int) := by
   rw [Int64.lt_iff_toInt_lt, len_int] at h
   have l : xs.data.size ≤ s.symbolLen.toNat := by rw [← nb_len, f.nb, List.length_take]; omega

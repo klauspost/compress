@@ -41,9 +41,10 @@ theorem ReadTable.correct : ReadTable.spec := by
       | with_reducible exact halves_step a! a! a! a! a! a! a! a! a!
       | with_reducible exact taken_dt a!
       | with_reducible exact taken_start Z a! (ranked_start ⟨Z1, Z2⟩ a! a! (no_high a! a!) a! a! a! a! a! a! a! a! a! a! (two_of a! a!)) (table_of a!)
+      | with_reducible exact taken_with (taken_start Z a! (ranked_start ⟨Z1, Z2⟩ a! a! (no_high a! a!) a! a! a! a! a! a! a! a! a! a! (two_of a! a!)) (table_of a!))
       -- the table for the encoder
       | with_reducible exact keyed_start
-      | with_reducible exact keyed_end a! a! a! a! a! a! a! a! a!
+      | with_reducible exact keyed_end a! a! a! a! a! a! a! a! a! a! a!
       | with_reducible exact keyed_skip a! a! a! a! a! a!
       | with_reducible exact keyed_step a! a! a! a! a! a! a! a!
       | with_reducible exact keyed_in a! a! a! a!

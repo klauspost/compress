@@ -393,7 +393,7 @@ In `Decompress4X`:
 In `ReadTable`:
 
 - `prepare` is left out. So is the `Scratch` that it returns, which is the one that it gets.
-- `cTable` is new memory, where huff0 uses that of `prevTable`. `prevTable` gets it behind the loop, with the two fields that are set beside it, not before. `room` and `keys` stand for this.
+- `cTable` is new memory, where huff0 uses that of `prevTable`. `prevTable` gets it behind the loop, not before. `room` and `keys` stand for this.
 - The loops over the weights, and the two that write an entry, are functions of their own.
 - The call of `fse.Decompress` is `fseWeights`, a function of its own.
 - `*rank` is written out as `rankStats[w]`, and parts of the input are the results of two functions, `after` and `before`.
@@ -568,7 +568,7 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 ## Mistakes
 
-CI does not run these. `./check.py --mistakes` plants 243 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
+CI does not run these. `./check.py --mistakes` plants 244 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
 It also plants fifty-eight in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
 them, `annotate.py` must stop: at forty-one. The other seventeen write to the input of a decoder, or to huff0's
