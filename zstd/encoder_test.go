@@ -2147,6 +2147,21 @@ func TestEncoder_MaxEncodedSizePadding(t *testing.T) {
 	}
 }
 
+func TestEncoder_MaxEncodedSizeLargePadding(t *testing.T) {
+	e, err := NewWriter(nil, WithEncoderConcurrency(1), WithEncoderPadding(1_000_000_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	const size = 1_200_000_000
+	got := e.MaxEncodedSize(size)
+	// The rounded bound fits in an int, so intermediate overflow must not
+	// produce a negative result on 32-bit targets.
+	if want := 2_000_000_000; got != want {
+		t.Fatalf("MaxEncodedSize(%d) = %d, want %d", size, got, want)
+	}
+}
+
 func TestEncoder_EncoderXML(t *testing.T) {
 	testEncoderRoundtrip(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
 	testEncoderRoundtripWriter(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
