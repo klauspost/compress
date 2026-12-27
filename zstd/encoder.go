@@ -927,7 +927,13 @@ func (e *Encoder) MaxEncodedSize(size int) int {
 		// rounding on 32-bit targets.
 		pad := int64(e.o.pad)
 		unpadded := int64(maxSz) + int64(skippableFrameHeader)
-		maxSz = int((unpadded + pad - 1) / pad * pad)
+		rounded := (unpadded + pad - 1) / pad * pad
+		// Clamp to the largest int instead of truncating the bound to a
+		// negative value on 32-bit targets.
+		if rounded > int64(math.MaxInt) {
+			rounded = int64(math.MaxInt)
+		}
+		maxSz = int(rounded)
 	}
 	return maxSz
 }

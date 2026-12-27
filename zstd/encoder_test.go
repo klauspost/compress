@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -2159,6 +2160,24 @@ func TestEncoder_MaxEncodedSizeLargePadding(t *testing.T) {
 	// produce a negative result on 32-bit targets.
 	if want := 2_000_000_000; got != want {
 		t.Fatalf("MaxEncodedSize(%d) = %d, want %d", size, got, want)
+	}
+
+	// A rounded bound that does not fit in an int must clamp instead of
+	// wrapping negative on 32-bit targets.
+	const clampPad = 1 << 30
+	e, err = NewWriter(nil, WithEncoderConcurrency(1), WithEncoderPadding(clampPad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	const clampSize = 1_073_717_234
+	got = e.MaxEncodedSize(clampSize)
+	want := int64(1 << 31)
+	if want > int64(math.MaxInt) {
+		want = int64(math.MaxInt)
+	}
+	if int64(got) != want {
+		t.Fatalf("MaxEncodedSize(%d) = %d, want %d", clampSize, got, want)
 	}
 }
 
