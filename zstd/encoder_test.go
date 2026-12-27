@@ -2112,6 +2112,41 @@ func TestWithEncoderPadding(t *testing.T) {
 		}
 	}
 }
+
+func TestEncoder_MaxEncodedSizePadding(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pad  int
+	}{
+		{"no padding", 0},
+		{"padding 2", 2},
+		{"padding 8", 8},
+		{"padding 64", 64},
+		{"padding 1024", 1024},
+		{"padding 4096", 4096},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts := []EOption{WithEncoderConcurrency(1)}
+			if tc.pad > 0 {
+				opts = append(opts, WithEncoderPadding(tc.pad))
+			}
+			e, err := NewWriter(nil, opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.Close()
+			for _, size := range []int{0, 1, 2, 3, 7, 8, 9, 100, 1000, 6000} {
+				rng := rand.New(rand.NewSource(1))
+				src := appendRandom(nil, rng, size)
+				want := e.EncodeAll(src, nil)
+				if len(want) > e.MaxEncodedSize(size) {
+					t.Errorf("size %d: encoded to %d bytes, MaxEncodedSize is %d", size, len(want), e.MaxEncodedSize(size))
+				}
+			}
+		})
+	}
+}
+
 func TestEncoder_EncoderXML(t *testing.T) {
 	testEncoderRoundtrip(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
 	testEncoderRoundtripWriter(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
