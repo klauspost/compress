@@ -415,9 +415,8 @@ encodeLoop:
 				cv = load6432(src, s)
 				continue
 			}
-			coffset0 := s - (candidate.offset - e.cur)
-			coffset1 := s - (candidate2.offset - e.cur) + 1
-			if coffset0 < e.maxMatchOff && uint32(cv) == candidate.val {
+			// The whole block fits in the window. Reject positions from earlier frames.
+			if candidate.offset >= e.cur && uint32(cv) == candidate.val {
 				// found a regular match
 				t = candidate.offset - e.cur
 				if debugAsserts && s <= t {
@@ -427,12 +426,12 @@ encodeLoop:
 					panic("s - t >e.maxMatchOff")
 				}
 				if debugAsserts && t < 0 {
-					panic(fmt.Sprintf("t (%d) < 0, candidate.offset: %d, e.cur: %d, coffset0: %d, e.maxMatchOff: %d", t, candidate.offset, e.cur, coffset0, e.maxMatchOff))
+					panic(fmt.Sprintf("t (%d) < 0, candidate.offset: %d, e.cur: %d", t, candidate.offset, e.cur))
 				}
 				break
 			}
 
-			if coffset1 < e.maxMatchOff && uint32(cv>>8) == candidate2.val {
+			if candidate2.offset >= e.cur && uint32(cv>>8) == candidate2.val {
 				// found a regular match
 				t = candidate2.offset - e.cur
 				s++
@@ -800,10 +799,17 @@ encodeLoop:
 
 // ResetDict will reset and set a dictionary if not nil
 func (e *fastEncoder) Reset(d *dict, singleBlock bool) {
-	e.resetBase(d, singleBlock)
 	if d != nil {
 		panic("fastEncoder: Reset with dict")
 	}
+	gap := e.maxMatchOff
+	if singleBlock {
+		// EncodeNoHist checks against the block start and advances cur by
+		// the input length. Keep zero for empty entries instead of skipping
+		// a whole window and clearing the tables every few hundred frames.
+		gap = 1
+	}
+	e.resetBaseWithGap(nil, singleBlock, gap)
 }
 
 func (e *fastEncoder) ResetPrefix(prefix []byte) {

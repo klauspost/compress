@@ -585,6 +585,38 @@ func encoderBase(enc encoder, collectPos bool) (*fastBase, []int32) {
 	panic(fmt.Sprintf("unexpected encoder %T", enc))
 }
 
+// TestEncodeNoHistReuse leaves matching entries from the previous frame
+// within the window. None of them may be used by the next frame.
+func TestEncodeNoHistReuse(t *testing.T) {
+	initPredefined()
+	src := make([]byte, 256)
+	for i := range src {
+		src[i] = byte(i)
+	}
+	for _, level := range []EncoderLevel{SpeedFastest, SpeedDefault} {
+		t.Run(level.String(), func(t *testing.T) {
+			var o encoderOptions
+			o.setDefault()
+			o.level = level
+			enc := o.encoder()
+			base, _ := encoderBase(enc, false)
+			enc.Reset(nil, true)
+			start := base.cur
+			enc.EncodeNoHist(enc.Block(), src)
+
+			enc.Reset(nil, true)
+			if base.cur <= start || base.cur-start >= base.maxMatchOff {
+				t.Fatalf("previous frame at %d is outside the window at %d", start, base.cur)
+			}
+			blk := enc.Block()
+			enc.EncodeNoHist(blk, src)
+			if len(blk.sequences) != 0 || !bytes.Equal(blk.literals, src) {
+				t.Fatal("matched data from the previous frame")
+			}
+		})
+	}
+}
+
 // TestEncoderPrefixRestart encodes a job in place whose history ends at the
 // position limit. The next prefix is shorter than the window, so shifting
 // the tables would keep entries from just before it, and positions must

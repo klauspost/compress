@@ -208,6 +208,10 @@ func (e *fastBase) resetBasePrefix(prefix []byte) (restart bool) {
 
 // Reset the encoding table.
 func (e *fastBase) resetBase(d *dict, singleBlock bool) {
+	e.resetBaseWithGap(d, singleBlock, e.maxMatchOff)
+}
+
+func (e *fastBase) resetBaseWithGap(d *dict, singleBlock bool, gap int32) {
 	e.inPlace(nil)
 	if e.blk == nil {
 		e.blk = &blockEnc{lowMem: e.lowMem}
@@ -231,10 +235,9 @@ func (e *fastBase) resetBase(d *dict, singleBlock bool) {
 		e.lowMem = low
 	}
 
-	// We offset current position so everything will be out of reach.
-	// If above reset line, history will be purged.
+	// Leave old positions out of reach. Above the reset line Encode clears the tables.
 	if e.cur < e.bufferReset {
-		e.cur += e.maxMatchOff + int32(len(e.hist))
+		e.cur += gap + int32(len(e.hist))
 	}
 	if d != nil {
 		// Set offsets (currently not used)
