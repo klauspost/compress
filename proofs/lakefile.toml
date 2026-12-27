@@ -1,0 +1,11 @@
+name = "zstdproofs"
+defaultTargets = ["Zstd"]
+
+# check/check.py fetches it.
+[[lean_lib]]
+name = "VerifiedGarbage"
+srcDir = ".lake/verified-garbage/lean"
+
+[[lean_lib]]
+name = "Zstd"
+globs = ["Zstd.+"]
