@@ -99,6 +99,7 @@ TRUSTED={
  'zstd/enc_base.go':{'func (e *fastBase) resetBase(':'f4191be0423bbda0','func (e *fastBase) CRC(':'1301b6d36904fe12','func (e *fastBase) Block(':'e42cb447bbd417f7'},
  'zstd/enc_ultra.go':{'func (e *ultraEncoder) WindowSize(':'3dd7599228593fa5'},
  'zstd/dict.go':{'func (d *dict) ID(':'041e592f76b2ed45'},
+ 'zstd/fse_predefined.go':{'func initPredefined(':'5d9dc631cef5dd01'},
  'zstd/fse_encoder.go':{'func (s *fseEncoder) copyFrom(':'5d509d07248c9edc','func (s *fseEncoder) Histogram(':'32494fde6b81e3db'},
  'zstd/fse_decoder_asm.go':{'type buildDtableAsmContext struct':'74be6e6abc9b5160','func (s *fseDecoder) fillDtable(':'760311d975895044'},
  'zstd/seqenc_asm.go':{'type seqEncCtx struct':'30a95fb7fb250f05','func encodeSeqsChunk(':'df2584c8ebb183cf'},

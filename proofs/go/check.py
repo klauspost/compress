@@ -379,6 +379,7 @@ SLOW={
 }
 # name: (a file of zstd, huff0 or fse, its code, what is there instead). The others change the copies that annotate.py makes; it must stop at these.
 SOURCE={
+ 'initPredefined swaps two probabilities between the tables of the decoder and the encoder':('zstd/fse_predefined.go','			// Create encoder as well\n','			f.norm[0], f.norm[1] = f.norm[1], f.norm[0]\n			// Create encoder as well\n'),
  'a match finder changes a predefined table':('zstd/enc_best.go','	ofTT, mlTT := fsePredefEnc[tableOffsets]','	fsePredefEnc[tableOffsets].ct.symbolTT[0].outBits = 1\n	ofTT, mlTT := fsePredefEnc[tableOffsets]'),
  'NewWriter does not make the predefined tables':('zstd/encoder.go','(*Encoder, error) {\n	initPredefined()\n','(*Encoder, error) {\n'),
  'loadDict keeps the bytes of the caller as the content of the dictionary':('zstd/dict.go','\td.content = make([]byte, br.remain())\n\tcopy(d.content, br.unread())\n','\td.content = br.unread()\n'),

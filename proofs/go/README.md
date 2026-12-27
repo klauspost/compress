@@ -322,7 +322,7 @@ and adds contracts and loop invariants as comments.
   A match finder also has to set `size` of the block to the number of bytes that it got. The model has that number itself, so `parse` doesn't say it.
 - That each `Reset` of a match finder does to the block and its encoders what `resetBase` does, and nothing more. `annotate.py` has hashes of `resetBase`, `reset`, `initNewEncode` and `pushOffsets`. It stops when a `Reset` doesn't call
   `resetBase` once or does more to the block than to set `dictMargin`, and when a match finder has a `WindowSize`, `CRC`, `AppendCRC` or `Block` that is not in the model.
-- That `initPredefined` has run before an encoder writes, and that nothing changes its tables later. `annotate.py` stops when `NewWriter` no longer calls it first, and when a line of zstd uses `fsePredefEnc` in a new way.
+- That `initPredefined` has run before an encoder writes, and that nothing changes its tables later. `annotate.py` stops when `NewWriter` no longer calls it first, and when a line of zstd uses `fsePredefEnc` in a new way. It has a hash of `initPredefined`, as the model leaves out what is between the parts that it takes.
 - That the options of an `Encoder` stay within the limits that the contract of `encodeAll` asks for. `annotate.py` has hashes of the functions that set them, and stops when the largest window or block changes.
 - That the checksum is a number that depends only on the bytes of the input (`hashed`), and that `crypto/rand` gives as many bytes as it is asked for (`random`). If it fails, `EncodeAll` panics. `stale` stands for old memory with anything in it.
 - That a function leaves its input as it was, where that is all a contract says: such a line is always true in Lean. It rests on go2lean, which
@@ -467,7 +467,7 @@ In `encode` and what it calls to split a block:
 
 In `EncodeAll`, which is `encodeAll` here, and what it calls:
 
-- What it uses of the `Encoder`, of the match finder and of its block are parameters. So nothing is said of `Encoder.initialize`, or of the pool that `EncodeAll` takes an encoder from.
+- What it uses of the `Encoder`, of the match finder and of its block are parameters. So nothing is said of `Encoder.initialize`, or of the pool that `EncodeAll` takes an encoder from. The jobs of a stream with `WithConcurrentBlocks` use the encoders of the same pool.
 - `parse` stands for `Encode` and `EncodeNoHist` of the match finders, and `begin` for what `Reset` does to the block and its encoders. What an input of one block needs is a function of its own, `encodeOne`.
 - The output of a block is new memory, and `src` and `dst` are copies in the loop over the blocks. Room that is only made in advance is left out.
 - The checksum is that of the whole input at once, where zstd adds one block after the other.
@@ -579,8 +579,8 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 CI does not run these. `./check.py --mistakes` plants 249 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants sixty in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
-them, `annotate.py` must stop: at forty-three. The other seventeen write to the input of a decoder, or to huff0's
+It also plants sixty-one in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
+them, `annotate.py` must stop: at forty-four. The other seventeen write to the input of a decoder, or to huff0's
 histogram, zstd's state table or its lists of extra bits through a second name, and go2lean must refuse to translate them.
 Four definitions that are not in the trusted files are put among the claims, eight things that could change what a trusted text means are put in another file, and
 four are written into `helpers.go` or a new file beside it. The check must name each.
