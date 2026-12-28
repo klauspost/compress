@@ -2112,6 +2112,42 @@ func TestWithEncoderPadding(t *testing.T) {
 		}
 	}
 }
+
+func TestWithEncoderPaddingZeroFrame(t *testing.T) {
+	const padding = 100
+	e, err := NewWriter(nil, WithEncoderPadding(padding), WithZeroFrames(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	d, err := NewReader(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	check := func(name string, enc []byte) {
+		t.Helper()
+		if len(enc) == 0 || len(enc)%padding != 0 {
+			t.Errorf("%s: wanted size to be multiple of %d, got size %d", name, padding, len(enc))
+		}
+		got, err := d.DecodeAll(enc, nil)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(got) != 0 {
+			t.Errorf("%s: wanted no output, got %d bytes", name, len(got))
+		}
+	}
+	check("EncodeAll", e.EncodeAll(nil, nil))
+
+	var buf bytes.Buffer
+	e.Reset(&buf)
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("Close", buf.Bytes())
+}
 func TestEncoder_EncoderXML(t *testing.T) {
 	testEncoderRoundtrip(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
 	testEncoderRoundtripWriter(t, "./testdata/xml.zst", []byte{0x56, 0x54, 0x69, 0x8e, 0x40, 0x50, 0x11, 0xe})
