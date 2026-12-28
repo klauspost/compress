@@ -241,14 +241,17 @@ func (w *Writer) ReadFrom(r io.Reader) (n int64, err error) {
 	}
 	for {
 		inbuf := w.buffers.Get().([]byte)[:w.blockSize+obufHeaderLen]
-		n2, err := io.ReadFull(r, inbuf[obufHeaderLen:])
-		if err != nil {
-			if err == io.ErrUnexpectedEOF {
-				err = io.EOF
-			}
-			if err != io.EOF {
-				return n, w.err(err)
-			}
+		// io.ReadFull does not tell a short last block from an io.ErrUnexpectedEOF returned by r.
+		buf := inbuf[obufHeaderLen:]
+		var n2 int
+		var err error
+		for n2 < len(buf) && err == nil {
+			var nn int
+			nn, err = r.Read(buf[n2:])
+			n2 += nn
+		}
+		if err != nil && err != io.EOF {
+			return n, w.err(err)
 		}
 		if n2 == 0 {
 			if cap(inbuf) >= w.obufLen {

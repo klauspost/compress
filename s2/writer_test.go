@@ -6,6 +6,7 @@ package s2
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/klauspost/compress/internal/snapref"
@@ -711,6 +713,32 @@ func TestWriterReadFromBuffer(t *testing.T) {
 					t.Fatal("reusing the source after ReadFrom changed the stream")
 				}
 			})
+		}
+	}
+}
+
+func TestWriterReadFromError(t *testing.T) {
+	errRead := errors.New("read error")
+	for _, conc := range []int{1, 4} {
+		for _, size := range []int{0, 1000, 64 << 10, 100 << 10} {
+			for _, want := range []error{io.ErrUnexpectedEOF, errRead} {
+				for _, withData := range []bool{false, true} {
+					t.Run(fmt.Sprintf("c-%d/size-%d/%v/with-data-%v", conc, size, want, withData), func(t *testing.T) {
+						w := NewWriter(io.Discard, WriterConcurrency(conc), WriterBlockSize(64<<10))
+						src := io.MultiReader(bytes.NewReader(make([]byte, size)), iotest.ErrReader(want))
+						if withData {
+							// Return the error together with the last bytes.
+							src = iotest.DataErrReader(src)
+						}
+						if _, err := w.ReadFrom(src); err != want {
+							t.Errorf("ReadFrom returned %v, want %v", err, want)
+						}
+						if err := w.Close(); err != want {
+							t.Errorf("Close returned %v, want %v", err, want)
+						}
+					})
+				}
+			}
 		}
 	}
 }
