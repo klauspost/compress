@@ -146,6 +146,9 @@ func (w *Writer) Reset(writer io.Writer) {
 
 	// Start a writer goroutine that will write all output in order.
 	w.writerWg.Go(func() {
+		// Only an output error stops the writes.
+		// Blocks queued before a read error in ReadFrom are still written.
+		var writeErr error
 
 		// Get a queued write.
 		for write := range toWrite {
@@ -157,7 +160,7 @@ func (w *Writer) Reset(writer io.Writer) {
 			}
 			in := input.b
 			if len(in) > 0 {
-				if w.err(nil) == nil {
+				if writeErr == nil {
 					// Don't expose data from previous buffers.
 					toWrite := in[:len(in):len(in)]
 					// Write to output.
@@ -165,9 +168,12 @@ func (w *Writer) Reset(writer io.Writer) {
 					if err == nil && n != len(toWrite) {
 						err = io.ErrShortWrite
 					}
-					_ = w.err(err)
-					w.err(w.index.add(w.written, input.startOffset))
+					if err == nil {
+						err = w.index.add(w.written, input.startOffset)
+					}
 					w.written += int64(n)
+					writeErr = err
+					_ = w.err(err)
 				}
 			}
 			if cap(in) >= w.obufLen {
