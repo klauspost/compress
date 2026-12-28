@@ -250,6 +250,7 @@ func (w *Writer) ReadFrom(r io.Reader) (n int64, err error) {
 			nn, err = r.Read(buf[n2:])
 			n2 += nn
 		}
+		n += int64(n2)
 		if err != nil && err != io.EOF {
 			return n, w.err(err)
 		}
@@ -259,7 +260,6 @@ func (w *Writer) ReadFrom(r io.Reader) (n int64, err error) {
 			}
 			break
 		}
-		n += int64(n2)
 		err2 := w.writeFull(inbuf[:n2+obufHeaderLen])
 		if w.err(err2) != nil {
 			break

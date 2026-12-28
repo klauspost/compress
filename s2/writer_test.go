@@ -730,8 +730,8 @@ func TestWriterReadFromError(t *testing.T) {
 							// Return the error together with the last bytes.
 							src = iotest.DataErrReader(src)
 						}
-						if _, err := w.ReadFrom(src); err != want {
-							t.Errorf("ReadFrom returned %v, want %v", err, want)
+						if n, err := w.ReadFrom(src); n != int64(size) || err != want {
+							t.Errorf("ReadFrom returned %v, %v, want %v, %v", n, err, size, want)
 						}
 						if err := w.Close(); err != want {
 							t.Errorf("Close returned %v, want %v", err, want)
