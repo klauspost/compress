@@ -784,7 +784,7 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 			blk.setSize(0)
 			blk.setType(blockTypeRaw)
 			blk.setLast(true)
-			dst = blk.appendTo(dst)
+			dst = e.appendPadding(blk.appendTo(dst))
 		}
 		return dst
 	}
@@ -841,8 +841,13 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 	if e.o.crc {
 		dst = enc.AppendCRC(dst)
 	}
-	// Add padding with content from crypto/rand.Reader
+	return e.appendPadding(dst)
+}
+
+// appendPadding pads dst to a multiple of the padding size, if one is set.
+func (e *Encoder) appendPadding(dst []byte) []byte {
 	if e.o.pad > 0 {
+		// Add padding with content from crypto/rand.Reader
 		add := calcSkippableFrame(int64(len(dst)), int64(e.o.pad))
 		var err error
 		dst, err = skippableFrame(dst, add, rand.Reader)
