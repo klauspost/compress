@@ -6,6 +6,7 @@ package s2
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/klauspost/compress/internal/snapref"
@@ -711,6 +713,59 @@ func TestWriterReadFromBuffer(t *testing.T) {
 					t.Fatal("reusing the source after ReadFrom changed the stream")
 				}
 			})
+		}
+	}
+}
+
+func TestWriterReadFromError(t *testing.T) {
+	const blockSize = 64 << 10
+	errRead := errors.New("read error")
+	data := make([]byte, 3*blockSize)
+	rand.New(rand.NewSource(1)).Read(data)
+	for _, conc := range []int{1, 4} {
+		for _, before := range []int{0, blockSize + 1} {
+			for _, size := range []int{0, 1000, blockSize, 100 << 10} {
+				for _, want := range []error{io.ErrUnexpectedEOF, errRead} {
+					for _, withData := range []bool{false, true} {
+						t.Run(fmt.Sprintf("c-%d/before-%d/size-%d/%v/with-data-%v", conc, before, size, want, withData), func(t *testing.T) {
+							// Keep the blocks queued until ReadFrom has returned.
+							release := make(chan struct{})
+							if conc == 1 {
+								close(release)
+							}
+							var out bytes.Buffer
+							w := NewWriter(&out, WriterConcurrency(conc), WriterBlockSize(blockSize), WriterCustomEncoder(func(_, _ []byte) int {
+								<-release
+								return -1
+							}))
+							if _, err := w.Write(data[:before]); err != nil {
+								t.Fatal(err)
+							}
+							src := io.MultiReader(bytes.NewReader(data[before:before+size]), iotest.ErrReader(want))
+							// Only the block with the error is lost.
+							written := size / blockSize * blockSize
+							if withData {
+								// Return the error together with the last bytes.
+								src = iotest.DataErrReader(src)
+								written = max(size-1, 0) / blockSize * blockSize
+							}
+							if n, err := w.ReadFrom(src); n != int64(size) || err != want {
+								t.Errorf("ReadFrom returned %v, %v, want %v, %v", n, err, size, want)
+							}
+							if conc > 1 {
+								close(release)
+							}
+							if err := w.Close(); err != want {
+								t.Errorf("Close returned %v, want %v", err, want)
+							}
+							got, err := io.ReadAll(NewReader(&out))
+							if err != nil || !bytes.Equal(got, data[:before+written]) {
+								t.Errorf("decoded %d bytes, %v, want the first %d", len(got), err, before+written)
+							}
+						})
+					}
+				}
+			}
 		}
 	}
 }
