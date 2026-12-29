@@ -139,7 +139,7 @@ run_cmd
   let env ← importModules (mods.toArray.map fun m => { module := m }) {}
   for h : i in [0:env.header.moduleNames.size] do
     let m := env.header.moduleNames[i]
-    if fetched.contains m.getRoot || (`TCB).isPrefixOf m || (`Zstd.TCB).isPrefixOf m then continue
+    if fetched.contains m.getRoot || spec.contains m || (`TCB).isPrefixOf m || (`Zstd.TCB).isPrefixOf m then continue
     let here (n : Name) := env.getModuleIdxFor? n == some i
     let bad (x : MessageData) := logError m!"changes what other files mean: {m} has {x}"
     for (e, xs) in env.header.moduleData[i]!.entries do
@@ -166,7 +166,7 @@ run_cmd
     let some i := env.getModuleIdxFor? n | logError m!"{n} is of no module"
     let m := env.header.moduleNames[i]!
     -- Of a listing only itself is left out, and the labels, which are the constructors of a type: a name that is only like one of theirs is not.
-    if fetched.contains m.getRoot || stops.contains (match c with | .ctorInfo v => v.induct | _ => n) then continue
+    if fetched.contains m.getRoot || spec.contains m || stops.contains (match c with | .ctorInfo v => v.induct | _ => n) then continue
     k := k + 1
     let go := goModels.contains m
     let told (f : Name) := do return (((← findDocString? env f).getD "").splitOn ".go:").head!.endsWith "(contracts"
@@ -181,12 +181,12 @@ run_cmd
     todo := (uses c).toList ++ todo
   logInfo m!"looked at {k}"
 '''
-def trusted(mods,roots,stops,fetched,models):
+def trusted(mods,roots,stops,fetched,spec,models):
     """Whether everything that the statements of `roots` are made of is in a folder TCB or in a contracts.go, and what Lean says. It follows each definition to all that it uses, but for proofs,
-    the bodies of Go functions in go2lean's `models`, `stops` and the libraries `fetched`. It sees what Lean made of a file and not the text, so no other file may have what can change what the text
+    the bodies of Go functions in go2lean's `models`, `stops`, the libraries `fetched` and the modules `spec`, which are upstream's. It sees what Lean made of a file and not the text, so no other file may have what can change what the text
     means: a second name for something (`export`), a coercion, an instance of another file, or syntax for anything but tactics."""
     names=lambda xs:'['+', '.join('`'+x for x in xs)+']'
-    t='import Lean\n'+''.join(f'def {k} : List Lean.Name := {names(v)}\n' for k,v in dict(mods=mods,roots=roots,stops=stops,fetched=fetched,goModels=models).items())+TRUST
+    t='import Lean\n'+''.join(f'def {k} : List Lean.Name := {names(v)}\n' for k,v in dict(mods=mods,roots=roots,stops=stops,fetched=fetched,spec=spec,goModels=models).items())+TRUST
     r=subprocess.run(['lake','env','lean','--stdin'],input=t,capture_output=True,text=True); out=r.stdout+r.stderr
     n=re.search(r'looked at (\d+)',out)
     return (int(n[1]) if n and not r.returncode else 0),out

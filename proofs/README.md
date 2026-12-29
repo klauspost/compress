@@ -44,6 +44,10 @@ change a trusted file or the check while Lean runs, so read a new `elab` or `run
 encoding tables for the predefined distributions. The RFC contradicts itself in three places: in Tables 25 and 26, in the last rows of Table 18, and on whether an
 FSE table may have only one symbol. `Test/Huff.lean`, `Test/Seq.lean` and `TCB/Fse.lean` say which reading we take.
 
+Upstream zstd has its own [specification in Lean](https://github.com/facebook/zstd/tree/dev/contrib/verified/spec), as a decoder. `check.py` fetches it at a
+fixed commit, and [go/](go/README.md) proves that it reads every file that `EncodeAll` may write, and gets the input back. No other proof uses it, so it
+need not be trusted. It is a check, by other authors, of what is written here about the format.
+
 What each function promises about memory is in its `Contract.lean`, the same for both architectures. Nobody has to trust those, except for xxhash's: the Go
 proofs use them, and a wrong one would have broken them. Each `Test.lean` beside a contract has a memory for which its assumptions hold.
 
@@ -77,7 +81,7 @@ that anything takes, Go's assembler for other versions of Go than the one that `
     proofs/check/check.py
 
 needs [elan](https://github.com/leanprover/elan) (or the Lean of `lean-toolchain`) and Go. It
-fetches Verified Garbage's models (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
+fetches Verified Garbage's models and upstream zstd's specification (the first time only), generates the listings from the assembly, has Lean check the proofs twice,
 allowing only its three standard axioms, and compares the listings with the linked functions.
 The second time is `leanchecker`, which
 catches a proof that a compiler option let through. `check/gaps.py` fails if Lean warns of a gap, if any

@@ -58,10 +58,10 @@ def Packs (four : Bool) (log : Nat) (src : List Nat) (d e : Held) (r : Result) :
 
 /-! What follows for a decoder. This speaks of the output and the input alone, but for `lens` and `L`, which are what the next block may reuse. -/
 /-- A new table: whatever a reader takes from the front of `out` are the weights `ws`, with one log for them, and the rest is `data`. With the table for them it gets `src` from
-`data`, and there is such a table. -/
+`data`, and there is such a table. The weights are written by the stricter rules of `Header`, so that readers that refuse more than Go does take them too. -/
 def Back (four : Bool) (src out lens : List Nat) (L : Nat) : Prop := ∃ ws data, Taken out ws data ∧ Whole L ws ∧ ws.map (length L) = lens ∧
   (∀ ws' rest', Taken out ws' rest' → ws' = ws ∧ rest' = data) ∧ (∀ L', Whole L' ws → L' = L) ∧
-  Streams four [] data src lens L ∧ ∃ T, Reads T lens L
+  Streams four [] data src lens L ∧ (∃ T, Reads T lens L) ∧ ∃ hdr, out = hdr ++ data ∧ Header hdr ws.dropLast
 /-- To prove from the contract. -/
 def PackedBack : Prop := ∀ four log src d e out table data, Packed four log src d e (.packed out table data false) → Back four src out e.prev.lens e.prev.L
 /-- To prove, for the start of the chain: a new `Scratch` is ready, and so is one after `RestorePrevTable` or `TransferCTable` from one that is. -/

@@ -22,7 +22,9 @@ theorem packedBack : PackedBack := by
   have c := (ok.resolve_left some).1
   obtain ⟨_, ws, e1, taken, whole, lens, one, log'⟩ := readBack [] table _ data _ c.complete hdr
   cases e1
-  exact ⟨ws, data, taken, whole, lens, one, log', st.alone, reads_some⟩
+  obtain ⟨_, e2, hdr⟩ := hdr
+  cases e2
+  exact ⟨ws, data, taken, whole, lens, one, log', st.alone, reads_some, _, rfl, by rw [← lens, List.map_dropLast, weights_back whole.low] at hdr; exact hdr⟩
 
 theorem Held.Ready.restored {d : Held} (h : d.Ready) : d.restored.Ready := by
   unfold Held.restored

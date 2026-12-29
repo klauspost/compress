@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks that the assembly that zstd uses is what the proofs in this directory are about, and that the proofs hold.
 
-  0. Fetches Verified Garbage's instruction models, at the commit VG, and go2lean, at the commit that go/check.py names.
+  0. Fetches Verified Garbage's instruction models and upstream zstd's specification of the format, at the commits in REPOS, and go2lean, at
+     the commit that go/check.py names.
   1. Writes the listings, the files Code.lean, from the assembly, and has go2lean write a model in Lean of the Go code
      around it. Git keeps neither.
   2. The proofs cover every assembly function that zstd uses, for any system or build tag, but for those in OTHERS.
@@ -20,21 +21,24 @@ def die(*a): print('FAIL:',*a); sys.exit(1)
 def go(stage):
     if subprocess.run([sys.executable,'go/check.py',stage]).returncode: sys.exit(1)
 
-# Git names a commit by a hash of its files, so this fixes what the models say.
-VG='5dc5451069df4f38adb965d7b678796b816e373a'
-def git(*a): return subprocess.run(['git','-C','.lake/verified-garbage',*a],check=True,capture_output=True,text=True).stdout.strip()
-def have():
-    try: return git('rev-parse','--show-prefix','HEAD').split()==[VG] and not git('status','--porcelain')
-    except (OSError,subprocess.CalledProcessError): return False
-if not have():
-    shutil.rmtree('.lake/verified-garbage',ignore_errors=True); os.makedirs('.lake/verified-garbage')
-    try:
-        git('init','-q'); git('remote','add','origin','https://github.com/pyca/verified-garbage')
-        git('sparse-checkout','set','--no-cone','/lean/VerifiedGarbage/TCB/','/LICENSE*')
-        git('fetch','-q','--depth=1','--filter=blob:none','origin',VG); git('-c','advice.detachedHead=false','checkout','-q',VG)
-    except subprocess.CalledProcessError as e: die('cannot fetch Verified Garbage:',e.stderr.strip())
-    if not have(): die('.lake/verified-garbage is not Verified Garbage at',VG)
-print('fetched: verified-garbage at',VG[:12])
+# The files that it uses of each repository. Git names a commit by a hash of its files, so this fixes what they say.
+REPOS={'verified-garbage':('https://github.com/pyca/verified-garbage','5dc5451069df4f38adb965d7b678796b816e373a',['/lean/VerifiedGarbage/TCB/','/LICENSE*']),
+  'zstd':('https://github.com/facebook/zstd','9943ea1f2693dc150750b9b90ab728544431091d',['/contrib/verified/spec/Zstd/*.lean','/LICENSE'])}
+for name,(url,commit,files) in REPOS.items():
+    repo='.lake/'+name
+    def git(*a): return subprocess.run(['git','-C',repo,*a],check=True,capture_output=True,text=True).stdout.strip()
+    def have():
+        try: return git('rev-parse','--show-prefix','HEAD').split()==[commit] and not git('status','--porcelain')
+        except (OSError,subprocess.CalledProcessError): return False
+    if not have():
+        shutil.rmtree(repo,ignore_errors=True); os.makedirs(repo)
+        try:
+            git('init','-q'); git('remote','add','origin',url)
+            git('sparse-checkout','set','--no-cone',*files)
+            git('fetch','-q','--depth=1','--filter=blob:none','origin',commit); git('-c','advice.detachedHead=false','checkout','-q',commit)
+        except subprocess.CalledProcessError as e: die('cannot fetch',url+':',e.stderr.strip())
+        if not have(): die(repo,'is not',url,'at',commit)
+    print(f'fetched: {name} at',commit[:12])
 go('fetch')
 
 for n in gen.FUNCS:

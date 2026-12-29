@@ -160,6 +160,21 @@ The dictionary here is what the encoder has loaded: tables, repeated offsets and
 the repeated offsets and the content that the encoder takes it to have. `Dictionary` in `TCB/File.lean` says what such a decoder has, and `dictionary` in `encgo/contracts.go` states the claim. Nothing is claimed if it returns an error,
 so not that it takes every dictionary, and nothing of the tables that it makes for zstd's own decoder. `encgo/fresh.lean` proves this of `newDictSeqEncoder`, `reads.lean` of the byte reader and `dicts.lean` of `loadDict`, with `Bridge/DictRead.lean`.
 
+**Upstream's specification agrees.** Upstream zstd describes the format in Lean as a decoder, in [`contrib/verified/spec`](https://github.com/facebook/zstd/tree/dev/contrib/verified/spec).
+Its strictest form, `decodeStrict`, reads every file that `EncodeAll` may write, `File`, with a dictionary or without, and returns the input: `Zstd.Upstream.decoded`. So two
+descriptions of the format, by different authors, agree on these files. This holds if:
+
+- the window is below 4 GiB, or the frame is a single segment, and the input is below 2^64 - 2 bytes. The limits above ensure both
+- the checksum, if there is one, is upstream's XXH64 of the input. Nothing here proves that of Go's
+- a dictionary with tables also keeps two rules that `loadDict` doesn't check: the table for the Huffman weights names no weight above 11, even one that isn't used, and each FSE table has two codes or more. Upstream
+  refuses a dictionary that breaks one. `Strict` also leaves out two kinds that both read: a spare half byte behind the weights that isn't 0, and a stream of weights that ends within the bits of a state
+- a dictionary that is only content has the number 0. `WithEncoderDictRaw` takes others, and upstream then says that the number is wrong
+- the decoder gets this file and nothing else, and the file isn't empty. With `WithZeroFrames(false)`, nothing is written for an empty input, and upstream refuses that
+
+`TCB/Upstream.lean` says this, and `Bridge/UpstreamTables.lean`, `UpstreamBlock.lean` and `UpstreamFile.lean` prove it. The proof is about what the encoder may write. **It doesn't say that zstd's decoder
+accepts only what upstream's does**, and it accepts more: a table for Huffman weights that names one above 11, an FSE table with one symbol, a compressed block that is longer than a small frame of a single segment, a frame that says that it has 2^64 - 1 bytes, and
+a byte repeated 0 times in a frame of 0 bytes.
+
 **A new encoder.** What a call of `EncodeAll` leaves is what the next one needs, and the first call finds it too. `initPredefined` makes the tables of RFC 8878, 3.1.1.3.2.2, for the encoder, with the
 extra bits of their codes, and `blockEnc.init` makes encoders and a `Scratch` that `encodeAll` can start with. `encodeNew` calls `encodeAll` with these. Its contract asks only for the options, the match finder and
 the dictionary, and promises the same file. `encgo/new.lean` proves this.
@@ -359,6 +374,7 @@ The words of what is proved are in `TCB/`, in the files `contracts.go`, and in w
 | `TCB/Header`, `Literals`, `Section`, `Block` | What a block is: its header, the literals, and the sequences with their tables |
 | `TCB/File`, `Whole` | What a frame is, with a dictionary or without, what the match finders promise, and what `EncodeAll` writes |
 | `TCB/Steps` | What one claim gives the next |
+| `TCB/Upstream` | When upstream's decoder must read a file of `EncodeAll`. Only `Zstd.Upstream.decoded` uses it |
 | `TCB/Asm`, `Call/`, `Values` | That a call is a run of the machine code, and where it finds Go's values |
 | `contracts.go` in each package | The same words for go2lean, and the contracts of the functions that it takes as given |
 

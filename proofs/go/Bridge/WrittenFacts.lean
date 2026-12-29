@@ -153,6 +153,14 @@ theorem whole_log {L L' : Nat} {ws : List Nat} (h : Whole L ws) (h' : Whole L' w
     · exact acc_more h.low q
     · exact (acc_more h'.low q).symm
   exact (Nat.pow_right_inj (by decide)).1 e
+theorem weights_back {L : Nat} {ws : List Nat} (h : ∀ w ∈ ws, w ≤ L) : (ws.map (length L)).map (weight L) = ws := by
+  rw [List.map_map]
+  refine (List.map_congr_left fun w hw => ?_).trans (List.map_id _)
+  have := h w hw
+  simp only [Function.comp_apply, length, weight, id]
+  split
+  · next z => simp [z]
+  · rw [ite_eq_right (by omega)]; omega
 theorem lengths_back {L : Nat} {lens : List Nat} (h : ∀ l ∈ lens, l ≤ L) : (lens.map (weight L)).map (length L) = lens := by
   rw [List.map_map]
   refine (List.map_congr_left fun l hl => ?_).trans (List.map_id lens)

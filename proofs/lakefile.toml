@@ -9,3 +9,11 @@ srcDir = ".lake/verified-garbage/lean"
 [[lean_lib]]
 name = "Zstd"
 globs = ["Zstd.+"]
+
+# What upstream zstd says of the format, for go/. Its modules are named Zstd too, so this has to come after ours: Lake takes the last library that
+# can have a module. A root stands for all that begins with it, so only one that begins none of ours can be here.
+[[lean_lib]]
+name = "ZstdSpec"
+srcDir = ".lake/zstd/contrib/verified/spec"
+roots = ["Zstd.Decode"]
+globs = ["Zstd.Basic", "Zstd.Bits", "Zstd.Block", "Zstd.Decode", "Zstd.Dictionary", "Zstd.Execution", "Zstd.Frame", "Zstd.Fse", "Zstd.History", "Zstd.Huffman", "Zstd.Literals", "Zstd.Sequences", "Zstd.Xxhash64"]

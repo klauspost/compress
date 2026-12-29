@@ -1,6 +1,7 @@
 import TCB.Coded
 import Bridge.WeightFacts
 import Bridge.ValueFacts
+import Bridge.WrittenFacts
 /-! The code that `ReadTable` makes for an encoder, from the start of each symbol's entries in the decoding table. -/
 namespace Zstd.Written
 open Zstd.Huff
@@ -23,14 +24,6 @@ theorem laid_key {L n : Nat} {ws r e : List Nat} (g : Laid L ws r e n) (h : n < 
   rw [show L = (L + 1 - ws.getD n 0) + m by omega, Nat.pow_add] at w3
   have : (q + cnt (ws.take n) (m + 1) + 1) * 2 ^ m ≤ 2 ^ (L + 1 - ws.getD n 0) * 2 ^ m := by rw [Nat.add_mul, Nat.one_mul]; exact w3
   exact Nat.le_of_mul_le_mul_right this p
-theorem weights_back {L : Nat} {ws : List Nat} (h : ∀ w ∈ ws, w ≤ L) : (ws.map (length L)).map (weight L) = ws := by
-  rw [List.map_map]
-  refine (List.map_congr_left fun w hw => ?_).trans (List.map_id _)
-  have := h w hw
-  simp only [Function.comp_apply, length, weight, id]
-  split
-  · next z => simp [z]
-  · rw [ite_eq_right (by omega)]; omega
 /-- **All codes, at the end.** -/
 theorem keys_code {L : Nat} {ws lens vals : List Nat} (W : Whole L ws) (C : Zstd.Huff.Codes ws) (n : ws.length ≤ 256) (h1 : lens.length = ws.length) (h : ∀ k, k < ws.length → Key L ws k (lens.getD k 0) (vals.getD k 0)) : lens = ws.map (length L) ∧ Code lens vals L := by
   have e : lens = ws.map (length L) := by

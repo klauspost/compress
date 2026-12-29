@@ -101,7 +101,7 @@ theorem literals_one {t t1 t2 a a' x y lits lits'} (g : ∀ lens L, t = some (le
       rw [List.append_assoc, List.append_assoc] at e
       obtain ⟨rfl, n, m, rfl, e2⟩ := sizes_one s z e
       obtain ⟨rfl, rfl⟩ := List.append_inj e2 m
-      obtain ⟨ws, d, -, -, l, u, v, st, T, r⟩ := b; obtain ⟨ws', d', t', w', l', -, -, st', -⟩ := b'
+      obtain ⟨ws, d, -, -, l, u, v, st, ⟨T, r⟩, -⟩ := b; obtain ⟨ws', d', t', w', l', -, -, st', -⟩ := b'
       obtain ⟨rfl, rfl⟩ := u _ _ t'; obtain rfl := v _ w'; obtain rfl := l.symm.trans l'
       exact ⟨rfl, rfl, rfl, streams_one T r n st st'⟩
     | again o' z b' =>
@@ -130,7 +130,7 @@ theorem literals_good {t t' a lits} (g : ∀ lens L, t = some (lens, L) → ∃ 
   cases A with
   | raw _ => exact g
   | rle _ _ => exact g
-  | packed _ b => intro _ _ e; cases e; obtain ⟨_, _, _, _, _, _, _, _, r⟩ := b; exact r
+  | packed _ b => intro _ _ e; cases e; obtain ⟨_, _, _, _, _, _, _, _, r, _⟩ := b; exact r
   | again _ _ _ => exact g
 
 /-- A decoder that agrees with the encoder and takes a section from the front of these bytes, in whatever way, takes this one, gets these literals, and agrees with the encoder then. -/
