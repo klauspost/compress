@@ -43,6 +43,11 @@ func DecodedLen(src []byte) (int, error) {
 // The dst and src must not overlap. It is valid to pass a nil dst.
 //
 // Decode handles the Snappy block format, not the Snappy stream format.
+//
+// The length declared in the block header is allocated before src is
+// validated, so Decode allocates up to that length from a header of a few
+// bytes. For untrusted input, call DecodedLen first and reject lengths you
+// are not willing to allocate.
 func Decode(dst, src []byte) ([]byte, error) {
 	return s2.Decode(dst, src)
 }
