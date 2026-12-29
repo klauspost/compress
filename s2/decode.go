@@ -55,6 +55,11 @@ const (
 // Otherwise, a newly allocated slice will be returned.
 //
 // The dst and src must not overlap. It is valid to pass a nil dst.
+//
+// The length declared in the block header is allocated before src is
+// validated, so Decode allocates up to that length from a header of a few
+// bytes. For untrusted input, call DecodedLen first and reject lengths you
+// are not willing to allocate.
 func Decode(dst, src []byte) ([]byte, error) {
 	dLen, s, err := decodedLen(src)
 	if err != nil {
