@@ -112,7 +112,7 @@ func (i *Index) Find(offset int64) (compressedOff, uncompressedOff int64, err er
 			return i.info[n].uncompressedOffset > offset
 		})
 		if n == 0 {
-			n = 1
+			return 0, 0, nil
 		}
 		return i.info[n-1].compressedOffset, i.info[n-1].uncompressedOffset, nil
 	}
