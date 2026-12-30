@@ -328,7 +328,7 @@ func (e *Encoder) nextBlock(final bool) error {
 		var tmp [maxHeaderSize]byte
 		fh := frameHeader{
 			ContentSize:   uint64(s.frameContentSize),
-			WindowSize:    uint32(s.encoder.WindowSize(s.frameContentSize)),
+			WindowSize:    uint64(s.encoder.WindowSize(s.frameContentSize)),
 			SingleSegment: false,
 			Checksum:      e.o.crc,
 			DictID:        e.o.dict.ID(),
@@ -796,7 +796,7 @@ func (e *Encoder) encodeAll(enc encoder, src, dst []byte) []byte {
 	}
 	fh := frameHeader{
 		ContentSize:   uint64(len(src)),
-		WindowSize:    uint32(enc.WindowSize(int64(len(src)))),
+		WindowSize:    uint64(enc.WindowSize(int64(len(src)))),
 		SingleSegment: single,
 		Checksum:      e.o.crc,
 		DictID:        e.o.dict.ID(),

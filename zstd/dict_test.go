@@ -1856,7 +1856,7 @@ func testNewTables(b []byte) int {
 
 // testEncodeFrame encodes src as a frame with e and d, sizing tables for hint.
 func testEncodeFrame(e encoder, d *dict, src []byte, hint int64) []byte {
-	fh := frameHeader{ContentSize: uint64(len(src)), WindowSize: uint32(e.WindowSize(int64(len(src)))), DictID: d.ID()}
+	fh := frameHeader{ContentSize: uint64(len(src)), WindowSize: uint64(e.WindowSize(int64(len(src)))), DictID: d.ID()}
 	e.WindowSize(hint)
 	e.Reset(d, false)
 	blk := e.Block()

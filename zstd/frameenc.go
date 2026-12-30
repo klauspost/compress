@@ -14,7 +14,7 @@ import (
 
 type frameHeader struct {
 	ContentSize   uint64
-	WindowSize    uint32
+	WindowSize    uint64
 	SingleSegment bool
 	Checksum      bool
 	DictID        uint32
@@ -64,9 +64,7 @@ func (f frameHeader) appendTo(dst []byte) []byte {
 
 	dst = append(dst, fhd)
 	if !f.SingleSegment {
-		const winLogMin = 10
-		windowLog := (bits.Len32(f.WindowSize-1) - winLogMin) << 3
-		dst = append(dst, uint8(windowLog))
+		dst = append(dst, windowDescriptor(f.WindowSize))
 	}
 	if f.DictID > 0 {
 		dst = append(dst, dictIDContent...)
@@ -89,6 +87,22 @@ func (f frameHeader) appendTo(dst []byte) []byte {
 		panic("invalid fcs")
 	}
 	return dst
+}
+
+// windowDescriptor returns the Window_Descriptor for the smallest
+// window that is at least windowSize.
+// Powers of two are stored with a zero mantissa.
+func windowDescriptor(windowSize uint64) uint8 {
+	const winLogMin = 10
+	if windowSize <= 1<<winLogMin {
+		return 0
+	}
+	// base < windowSize <= 2*base
+	exp := bits.Len64(windowSize-1) - 1
+	step := uint64(1) << exp / 8
+	mantissa := (windowSize - 1<<exp + step - 1) / step
+	// A mantissa of 8 carries into the exponent.
+	return uint8(exp-winLogMin)<<3 + uint8(mantissa)
 }
 
 const skippableFrameHeader = 4 + 4
