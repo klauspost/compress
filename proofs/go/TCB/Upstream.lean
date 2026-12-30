@@ -1,6 +1,7 @@
 import TCB.Whole
+import TCB.Sync
 import Zstd.Decode
-/-! What our claims about `EncodeAll` mean for the decoder that upstream zstd publishes in Lean, `contrib/verified/spec`. That one is a program, not a description, and refuses more than Go does. -/
+/-! What our claims about `EncodeAll`, and about the parts of Go's decoder, mean for the decoder that upstream zstd publishes in Lean, `contrib/verified/spec`. That one is a program, not a description, and refuses more than Go does. -/
 namespace Zstd.Upstream
 open Zstd.Written Zstd.Input Zstd.Seq Zstd.Dec
 /-- Bytes, as a list of numbers. -/
@@ -26,4 +27,62 @@ inductive Same (id : Nat) : (a : At) → (d : DecodeDictionary) → Prop
 /-- **Upstream's strictest decoder reads what `EncodeAll` writes**: from the file it gets the bytes that were compressed, and no error. -/
 def Decoded : Prop := ∀ (sum : List Nat → Nat) (bare : Prop) (h : Head) (g : Option FromDict) (a : At) (d : DecodeDictionary) (org file : ByteArray),
   File sum bare h g (nums org) (nums file) → Starts g a → Same h.id a d → Asks sum h org file → decodeStrict file d = .ok org.data
+
+/-! ### The decoders of sequences
+`decode`, `executeSimple` and `decodeSyncSimple` have claims in `TCB/Dec.lean`, `Exe.lean` and `Sync.lean`. This says that upstream's decoder does the same with the same block. -/
+/-- Upstream's own `buildTable` makes the table `t` of the probabilities of `k`. It wants two codes or more. -/
+inductive Builds : Kept → Fse.Table → Prop
+  | rle {k} : Builds (.rle k) (.rle k)
+  | fse {L c t} : Fse.Valid L c → Fse.buildTable c L = .ok t → Builds (.fse L c) t
+/-- What upstream's `decodeCompressedBlock` does with `n` sequences once it has the tables `t` and the literals: `bs` is the bitstream, and the block makes at most `most` bytes. -/
+def run (t : Part → Fse.Table) (bs : ByteArray) (n window most : Nat) (h : History) (lits : ByteArray) (prev : Prev) : DecodeResult (Array UInt8 × Execution.Reps) := do
+  let r ← Bits.BackwardBits.fromBytes .sequences bs
+  let q ← Sequences.decodeSequences (t .ll) (t .off) (t .ml) r n
+  Execution.executeSequences strictestConfig window most h lits q ⟨prev.r1, prev.r2, prev.r3⟩
+/-- Go, with `g` and `b`, and upstream are in front of the same sequences. `g` is what `initialize` leaves for the bitstream `bs`, and has the tables of `k`. The frame has made `before`. The functions that
+have claims get a dictionary only if the block ends within the window, and it is then added to the window: `canUseDictAsHist`. The loops in `execute` and `decodeSync` use one for longer, and have no claims. -/
+structure Fronts (g : In) (b : Sync.Block) (most : Nat) (k : Part → Kept) (t : Part → Fse.Table) (bs lits dict : ByteArray) (before : Array UInt8) (w : Nat) : Prop where
+  stream : g.inn = nums bs ∧ g.inn.getLastD 0 ≠ 0 ∧ g.Begun (Huff.start g.inn)
+  tables : ∀ p, Builds (k p) (t p) ∧ (k p).log = g.log p ∧ ∀ u, u < 2 ^ g.log p → (k p).cell p u = some (g.table p u)
+  lits : b.lits = nums lits
+  hist : b.his ++ b.out = nums dict ++ nums ⟨before⟩
+  window : b.window = w + dict.size
+  near : dict.size = 0 ∨ ∀ l x, g.decoded b.n b.lits.length = some (l, x) → x.p = 0 → made l + x.lits ≤ most → before.size + (made l + x.lits) ≤ w
+/-- Upstream adds to the output what `out` has more than `old`, and then has the repeated offsets `r`. -/
+def Adds (up : DecodeResult (Array UInt8 × Execution.Reps)) (old out : List Nat) (r : Prev) : Prop :=
+  ∃ new, up = .ok (new, ⟨r.r1, r.r2, r.r3⟩) ∧ Exe.by8 out = Exe.by8 old ++ new.toList.map (·.toBitVec)
+def Fails (up : DecodeResult (Array UInt8 × Execution.Reps)) : Prop := ∃ e, up = .error e
+/-- **Upstream decodes the sequences of a block as Go does, and refuses them when Go does**: in one step, and in two. -/
+def Agrees : Prop := ∀ (g : In) (b : Sync.Block) (most : Nat) (k : Part → Kept) (t : Part → Fse.Table) (bs lits dict : ByteArray) (before : Array UInt8) (window : Nat), Fronts g b most k t bs lits dict before window →
+  let up := run t bs b.n window most (History.forBlock dict before window) lits g.prev
+  (∀ out left r size, b.Done g most out left r size → Adds up b.out out r) ∧ (b.Refused g most → Fails up) ∧
+  (∀ seqs r size, g.Done b.n b.lits.length most seqs r size → (∀ out left, Exe.Whole b.window seqs b.his b.out b.lits out left → Adds up b.out out r) ∧
+    (Exe.Fails b.window seqs b.his b.out b.lits b.out.length → Fails up)) ∧ (g.Refused b.n b.lits.length most → Fails up)
+
+/-! ### The decoders of Huffman streams -/
+/-- Go's table `T` and upstream's `t` are made of the same weights. The last one isn't in the input. Upstream works it out. -/
+def Weighed (T : Huff.Table) (t : Huffman.Table) : Prop :=
+  ∃ ws, Huff.Whole T.L ws ∧ Huff.Codes ws ∧ ws.length ≤ 256 ∧ Huff.Entries T.L ws T.entry ∧ Huffman.buildFromWeights ws.dropLast Huffman.frameMaxCodeBits = .ok t
+/-- What upstream's `decodeLiterals` does with one stream of `n` bytes. -/
+def oneStream (t : Huffman.Table) (bs : ByteArray) (n : Nat) : DecodeResult (Array UInt8) := do
+  let r ← Bits.BackwardBits.fromBytes .huffman bs
+  let (a, _) ← t.decodeStream r n
+  return a
+/-- **Upstream decodes Huffman streams as our claims about `Decompress1X` and `Decompress4X` say**, and refuses all others. For less than 6 bytes there are no four streams. -/
+def Decompresses : Prop := ∀ (T : Huff.Table) (t : Huffman.Table), Weighed T t → ∀ (bs : ByteArray) (n : Nat) (a : Array UInt8),
+  (oneStream t bs n = .ok a ↔ a.size = n ∧ (nums bs).getLastD 0 ≠ 0 ∧ Huff.Decodes T (Huff.stream (nums bs)) (Huff.start (nums bs)) (nums ⟨a⟩)) ∧
+  (Literals.decode4Streams t bs n = .ok a ↔ a.size = n ∧ 6 ≤ n ∧ Huff.Decodes4 T (nums bs) (nums ⟨a⟩))
+
+/-! ### The descriptions of tables -/
+/-- **Upstream reads the description of an FSE table as we say it is written**, and refuses all others. `top` is the largest table log, and `most` the largest code, that are allowed. `used` is how many bytes it takes. The table
+must have two codes or more: `buildTable` says so. For offsets, `most` is 30 in Go and 31 in upstream's decoder, so Go refuses a table that names code 31. -/
+def Describes : Prop := ∀ (k : StreamKind) (bs : ByteArray) (top most used : Nat) (t : Fse.Table), top ≤ 9 →
+  ((∃ r, Fse.decodeTable ⟨bs, 0, k⟩ top most = .ok (t, r) ∧ r.bytesConsumed = used) ↔
+    ∃ L c, Input.Probabilities (nums bs) L c used ∧ L ≤ top ∧ c.length ≤ most + 1 ∧ Fse.buildTable c L = .ok t)
+/-- The description of a Huffman table begins with no FSE table that names a weight above 11. Such a name has no use, because no weight is that large. Go doesn't look for one, and upstream refuses the table. -/
+def Narrow (inp : List Nat) : Prop := ∀ L c n, inp.headD 0 < 128 → Input.Probabilities ((inp.drop 1).take (inp.headD 0)) L c n → n < inp.headD 0 → c.length ≤ 12
+/-- **Upstream reads the description of a Huffman table as we say it is written**, if it is `Narrow`, and refuses all others. `rest` is what comes behind it. -/
+def Unpacks : Prop := ∀ (bs : ByteArray) (rest : List Nat) (t : Huffman.Table),
+  (∃ c, Huffman.decodeHeader ⟨bs, 0⟩ Huffman.frameMaxCodeBits = .ok (t, c) ∧ nums c.rest = rest) ↔
+    ∃ ws, Huff.Taken (nums bs) ws rest ∧ Narrow (nums bs) ∧ Huffman.buildFromWeights ws.dropLast Huffman.frameMaxCodeBits = .ok t
 end Zstd.Upstream

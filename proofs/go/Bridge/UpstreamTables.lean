@@ -896,7 +896,7 @@ structure Like (t : Huffman.Table) (lens : List Nat) (L : Nat) : Prop where
   good : ∀ i, i < 2 ^ L → ∃ e, t.entries[i]? = some e ∧ e.symbol < 256 ∧ 1 ≤ e.numBits ∧ e.numBits ≤ L
   reads : Written.Reads ⟨L, entryOf t⟩ lens L
 
-theorem sums : ∀ (l : List Nat) (k : Nat), (∀ w ∈ l, w ≤ 11) → ∃ s, forIn (m := DecodeResult) l k (fun w s => if w > 11 + 1 then do
+theorem sums : ∀ (l : List Nat) (k : Nat), (∀ w ∈ l, w ≤ 12) → ∃ s, forIn (m := DecodeResult) l k (fun w s => if w > 11 + 1 then do
         throw DecodeError.weightTooLarge
         if (w != 0) = true then pure (.yield (s + 2 ^ (w - 1))) else pure (.yield s)
       else if (w != 0) = true then pure (.yield (s + 2 ^ (w - 1))) else pure (.yield s)) = .ok s ∧ s = k + acc (cnt l) 15
@@ -953,7 +953,7 @@ theorem huffman (W : Whole L ws) (C : Codes ws) (h256 : ws.length ≤ 256) : ∃
     have p2 : 2 ^ L' = 2 * 2 ^ (L' - 1) := by rw [← Nat.pow_succ']; congr 1; omega
     have := (Nat.log2_eq_iff l1 (k := L' - 1)).2 ⟨by omega, by rw [show L' - 1 + 1 = L' by omega]; omega⟩
     omega
-  obtain ⟨T, t1, t2⟩ := sums wd 0 le
+  obtain ⟨T, t1, t2⟩ := sums wd 0 fun w hw => Nat.le_succ_of_le (le w hw)
   rw [Nat.zero_add] at t2
   rw [← t2] at l1 l3 l4 eL
   have hL : Fse.highestBit T + 1 = L := eL

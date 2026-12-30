@@ -48,6 +48,7 @@ import Bridge.FileFacts
 import Bridge.WholeFacts
 import Bridge.DictFacts
 import Bridge.UpstreamFile
+import Bridge.UpstreamRead
 import Bridge.FitFacts
 import Bridge.Enc
 import Bridge.Contracts
@@ -135,6 +136,10 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms Zstd.Written.oneBlock
 #print axioms Zstd.Written.returned
 #print axioms Zstd.Upstream.decoded
+#print axioms Zstd.Upstream.agrees
+#print axioms Zstd.Upstream.decompresses
+#print axioms Zstd.Upstream.describes
+#print axioms Zstd.Upstream.unpacks
 #print axioms Zstd.Written.chain
 #print axioms zstdgo.fseDecoder.fillDtable.contract
 #print axioms huffgo.Decoder.decompress1x_4b_main_loop_asm.contract

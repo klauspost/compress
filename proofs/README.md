@@ -45,8 +45,8 @@ encoding tables for the predefined distributions. The RFC contradicts itself in 
 FSE table may have only one symbol. `Test/Huff.lean`, `Test/Seq.lean` and `TCB/Fse.lean` say which reading we take.
 
 Upstream zstd has its own [specification in Lean](https://github.com/facebook/zstd/tree/dev/contrib/verified/spec), as a decoder. `check.py` fetches it at a
-fixed commit, and [go/](go/README.md) proves that it reads every file that `EncodeAll` may write, and gets the input back. No other proof uses it, so it
-need not be trusted. It is a check, by other authors, of what is written here about the format.
+fixed commit, and [go/](go/README.md) proves that it reads every file that `EncodeAll` may write, and gets the input back, and that it decodes sequences, Huffman
+streams and tables as the claims about Go's decoder say. No other proof uses it, so it need not be trusted. It is a check, by other authors, of what is written here about the format.
 
 What each function promises about memory is in its `Contract.lean`, the same for both architectures. Nobody has to trust those, except for xxhash's: the Go
 proofs use them, and a wrong one would have broken them. Each `Test.lean` beside a contract has a memory for which its assumptions hold.
