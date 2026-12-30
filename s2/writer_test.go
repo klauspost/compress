@@ -856,3 +856,47 @@ func BenchmarkIndexFind(b *testing.B) {
 		})
 	}
 }
+
+func TestIndexFindBeforeFirstEntry(t *testing.T) {
+	const step = int64(minIndexDist)
+	const firstUncomp = int64(4096)
+	const firstComp = int64(256)
+
+	for _, entries := range []int{10, 200, 201, 500} {
+		t.Run(fmt.Sprintf("entries-%d", entries), func(t *testing.T) {
+			var src Index
+			src.reset(int(step))
+			for j := 0; j < entries; j++ {
+				if err := src.add(firstComp+int64(j)*1024, firstUncomp+int64(j)*step); err != nil {
+					t.Fatal(err)
+				}
+			}
+			totalUncomp := firstUncomp + int64(entries)*step
+			totalComp := firstComp + int64(entries)*1024
+			raw := src.appendTo(nil, totalComp, totalUncomp)
+
+			var idx Index
+			if _, err := idx.Load(raw); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, off := range []int64{0, 1, firstUncomp - 1} {
+				cOff, uOff, err := idx.Find(off)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cOff != 0 || uOff != 0 {
+					t.Fatalf("Find(%d) = (%d, %d), want (0, 0)", off, cOff, uOff)
+				}
+			}
+
+			cOff, uOff, err := idx.Find(firstUncomp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cOff != firstComp || uOff != firstUncomp {
+				t.Fatalf("Find(%d) = (%d, %d), want (%d, %d)", firstUncomp, cOff, uOff, firstComp, firstUncomp)
+			}
+		})
+	}
+}
