@@ -541,4 +541,24 @@ theorem decompresses : Decompresses := fun T t ⟨ws, W, C, n256, E, B⟩ bs n a
       obtain ⟨a', g1, g2⟩ := streams_ok (out := nums ⟨a⟩) K (by omega) fun T' R => decodes4_same (T := T) R.1.symm (fun x hx => entries_same W' (by rw [weights_back W.low]; exact E) R.2 hx) h3
       obtain rfl : a' = a := Array.toList_inj.1 ((List.map_inj_right fun _ _ h => UInt8.toNat_inj.1 h).1 g2)
       rw [nl] at g1; exact g1
+
+/-! ### In front of the sequences -/
+theorem fronted : Fronted := by
+  intro b inn s t prev w out hist cap k T most B S K D
+  obtain ⟨b1, -, -, -, b5, b6⟩ := B
+  obtain ⟨s1, s2, -⟩ := S
+  have e : (decgo.inp t).inn = inn.data.toList.map (·.toNat) := by show ((t.br.getD default).«in».data.toList.map _) = _; rw [s2, b1]
+  refine ⟨⟨e, by rw [e]; exact b6, ?_⟩, K, rfl, ?_, rfl, ?_⟩
+  · rw [e, ← b5]; exact s1
+  · show (if t.dict.data.size = 0 then _ else _) ++ _ = _
+    by_cases h : t.dict.data.size = 0
+    · have : t.dict.data = #[] := Array.eq_empty_of_size_eq_zero h
+      simp [nums, this]
+    · rw [ite_eq_right h]; simp [nums, (D h).1]
+  · by_cases h : t.dict.data.size = 0
+    · exact .inl h
+    · refine .inr fun l x _ _ q => ?_
+      have := D h
+      have : (hist.data ++ t.out.data).size = t.out.data.size := by simp [this.1]
+      omega
 end Zstd.Upstream

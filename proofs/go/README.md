@@ -176,14 +176,16 @@ descriptions of the format, by different authors, agree on these files. This hol
 The parts of the decoders agree too, as far as our claims go. For the same input, upstream's decoder does what the claims about these functions say, and it has an error where they say that nothing can be decoded:
 
 - `decode`, `executeSimple` and `decodeSyncSimple`: the same bytes and repeated offsets for the sequences of a block, `Zstd.Upstream.agrees`. Each FSE table must have two codes or more, and with a dictionary the block must
-  end within the window, because that is as long as these functions get one (`canUseDictAsHist`). The theorem starts from what `initialize` leaves, `Fronts`. That this follows from the contract of `initialize` isn't proved
+  end within the window, because that is as long as these functions get one (`canUseDictAsHist`). The theorem starts from what `initialize` leaves, `Fronts`.
+  For `decodeSyncSimple` that follows from the contracts of `bitReader.init` and `initialize`, `Zstd.Upstream.fronted`, except for two assumptions: Go's tables are those that the block describes, and upstream builds the same ones, and
+  a dictionary is used only without a history, and only if the output so far and the longest block fit in the window. The code checks the second in `canUseDictAsHist`. For `decode` and `executeSimple` it isn't proved
 - `Decompress1X` and `Decompress4X`: the same bytes for one stream and for four, `Zstd.Upstream.decompresses`. Upstream refuses four streams for fewer than 6 bytes
 - `readNCount` and `ReadTable`: the same descriptions of tables, `Zstd.Upstream.describes` and `Zstd.Upstream.unpacks`, but for those that upstream refuses: an FSE table with one code, and a table for Huffman weights that names one above 11.
   This is for the same largest code. For offsets Go allows 30 and upstream 31, so Go refuses a table that names code 31, even if no sequence uses it
 
 `Bridge/UpstreamDecode.lean` and `UpstreamRead.lean` prove this, and `TCB/Upstream.lean` states all of it. **Nothing compares whole blocks or frames that Go decodes**, because nothing here is claimed about the code that puts these parts together.
-There Go refuses offset code 31, which upstream and C read. Otherwise Go accepts more: besides the tables above, a match that reaches the dictionary from a block that ends behind the window, which the loops in `execute` and `decodeSync` copy,
-a compressed block that is longer than a small frame of a single segment, a frame that says that it has 2^64 - 1 bytes, and a byte repeated 0 times in a frame of 0 bytes.
+There Go refuses offset code 31, which upstream and C read. Otherwise Go accepts more: besides the tables above, a match that begins at or behind the end of the window and still reaches the dictionary, in a block that begins no later than that end, which the loops in
+`execute` and `decodeSync` copy, a compressed block that is longer than a small frame of a single segment, a frame that says that it has 2^64 - 1 bytes, and a byte repeated 0 times in a frame of 0 bytes.
 
 **A new encoder.** What a call of `EncodeAll` leaves is what the next one needs, and the first call finds it too. `initPredefined` makes the tables of RFC 8878, 3.1.1.3.2.2, for the encoder, with the
 extra bits of their codes, and `blockEnc.init` makes encoders and a `Scratch` that `encodeAll` can start with. `encodeNew` calls `encodeAll` with these. Its contract asks only for the options, the match finder and

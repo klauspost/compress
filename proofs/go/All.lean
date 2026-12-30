@@ -137,6 +137,7 @@ theorem fencgo.huffTable.appendHeader'.correct : fencgo.huffTable.appendHeader'.
 #print axioms Zstd.Written.returned
 #print axioms Zstd.Upstream.decoded
 #print axioms Zstd.Upstream.agrees
+#print axioms Zstd.Upstream.fronted
 #print axioms Zstd.Upstream.decompresses
 #print axioms Zstd.Upstream.describes
 #print axioms Zstd.Upstream.unpacks

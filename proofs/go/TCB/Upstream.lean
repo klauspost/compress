@@ -1,5 +1,6 @@
 import TCB.Whole
 import TCB.Sync
+import TCB.Call.Sync
 import Zstd.Decode
 /-! What our claims about `EncodeAll`, and about the parts of Go's decoder, mean for the decoder that upstream zstd publishes in Lean, `contrib/verified/spec`. That one is a program, not a description, and refuses more than Go does. -/
 namespace Zstd.Upstream
@@ -58,6 +59,19 @@ def Agrees : Prop := ∀ (g : In) (b : Sync.Block) (most : Nat) (k : Part → Ke
   (∀ out left r size, b.Done g most out left r size → Adds up b.out out r) ∧ (b.Refused g most → Fails up) ∧
   (∀ seqs r size, g.Done b.n b.lits.length most seqs r size → (∀ out left, Exe.Whole b.window seqs b.his b.out b.lits out left → Adds up b.out out r) ∧
     (Exe.Fails b.window seqs b.his b.out b.lits b.out.length → Fails up)) ∧ (g.Refused b.n b.lits.length most → Fails up)
+section
+open Go2Lean decgo
+/-- The block that `decodeSyncSimple`'s contract speaks of. -/
+abbrev block (s : sequenceDecs) (hist : Slice UInt8) : Sync.Block :=
+  ⟨if s.dict.data.size = 0 then hist.data.toList.map (·.toNat) else s.dict.data.toList.map (·.toNat), s.out.data.toList.map (·.toNat), s.literals.data.toList.map (·.toNat), s.nSeqs.toInt.toNat, s.windowSize.toInt.toNat + s.dict.data.size⟩
+/-- **`decodeSyncSimple` is in front of the same sequences as upstream** after `bitReader.init` (`begins`) and `initialize` (`started`), if two things hold that isn't proved of zstd: Go's tables are those of `k`, for which upstream builds the
+same, and a dictionary is only used without a history and if the block ends within the window, which `canUseDictAsHist` checks. -/
+def Fronted : Prop := ∀ (b : bitReader) (inn : Slice UInt8) (s t : sequenceDecs) (prev : Slice Int64) (w : Int64) (out hist : Slice UInt8) (cap : Int64) (k : Part → Kept) (T : Part → Fse.Table) (most : Nat),
+  begins b inn → started b s t prev w out cap →
+  (∀ p, Builds (k p) (T p) ∧ (k p).log = (inp t).log p ∧ ∀ u, u < 2 ^ (inp t).log p → (k p).cell p u = some ((inp t).table p u)) →
+  (t.dict.data.size ≠ 0 → hist.data = #[] ∧ t.out.data.size + most ≤ t.windowSize.toInt.toNat) →
+  Fronts (inp t) (block t hist) most k T ⟨inn.data⟩ ⟨t.literals.data⟩ ⟨t.dict.data⟩ (hist.data ++ t.out.data) t.windowSize.toInt.toNat
+end
 
 /-! ### The decoders of Huffman streams -/
 /-- Go's table `T` and upstream's `t` are made of the same weights. The last one isn't in the input. Upstream works it out. -/
