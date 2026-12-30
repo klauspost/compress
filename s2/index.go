@@ -249,6 +249,11 @@ func (i *Index) Load(b []byte) ([]byte, error) {
 	if len(b) < chunkLen {
 		return b, io.ErrUnexpectedEOF
 	}
+	rem := b[chunkLen:]
+	b = b[:chunkLen]
+	if len(b) < len(S2IndexHeader) {
+		return b, ErrCorrupt
+	}
 	if !bytes.Equal(b[:len(S2IndexHeader)], []byte(S2IndexHeader)) {
 		return b, ErrUnsupported
 	}
@@ -297,7 +302,7 @@ func (i *Index) Load(b []byte) ([]byte, error) {
 	i.info = i.info[:entries]
 
 	if len(b) < 1 {
-		return b, io.ErrUnexpectedEOF
+		return b, ErrCorrupt
 	}
 	hasUncompressed := b[0]
 	b = b[1:]
@@ -360,17 +365,19 @@ func (i *Index) Load(b []byte) ([]byte, error) {
 		}
 		i.info[idx].compressedOffset = cOff
 	}
-	if len(b) < 4+len(S2IndexTrailer) {
-		return b, io.ErrUnexpectedEOF
+	if len(b) != 4+len(S2IndexTrailer) {
+		return b, ErrCorrupt
 	}
-	// Skip size...
+	if binary.LittleEndian.Uint32(b[:4]) != uint32(chunkLen+skippableFrameHeader) {
+		return b, ErrCorrupt
+	}
 	b = b[4:]
 
 	// Check trailer...
-	if !bytes.Equal(b[:len(S2IndexTrailer)], []byte(S2IndexTrailer)) {
+	if !bytes.Equal(b, []byte(S2IndexTrailer)) {
 		return b, ErrCorrupt
 	}
-	return b[len(S2IndexTrailer):], nil
+	return rem, nil
 }
 
 // LoadStream will load an index from the end of the supplied stream.

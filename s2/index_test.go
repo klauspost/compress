@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -629,4 +630,71 @@ func TestRemoveIndexHeadersShortChunk(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIndexLoadChunkBounds(t *testing.T) {
+	var compressed bytes.Buffer
+	enc := s2.NewWriter(&compressed, s2.WriterBlockSize(4<<10))
+	for i := range 1000 {
+		fmt.Fprintf(enc, "Item %019d\n", i)
+	}
+	index, err := enc.CloseIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origChunkLen := len(index) - 4
+
+	// Valid index with trailing data returns the exact trailing slice.
+	trailing := []byte("trailing")
+	withTrail := append(append([]byte(nil), index...), trailing...)
+	var idx s2.Index
+	rem, err := idx.Load(withTrail)
+	if err != nil {
+		t.Fatalf("Load(valid+trailing) unexpected error: %v", err)
+	}
+	if !bytes.Equal(rem, trailing) {
+		t.Fatalf("Load(valid+trailing) rem = %q, want %q", rem, trailing)
+	}
+
+	// Short chunkLen values must not read past the declared chunk boundary.
+	for _, chunkLen := range []int{0, 1, len(s2.S2IndexHeader) - 1, len(s2.S2IndexHeader), origChunkLen - 1} {
+		t.Run(fmt.Sprintf("short_chunkLen=%d", chunkLen), func(t *testing.T) {
+			b := append([]byte(nil), index...)
+			b[1], b[2], b[3] = uint8(chunkLen), uint8(chunkLen>>8), uint8(chunkLen>>16)
+			var dst s2.Index
+			if _, err := dst.Load(b); !errors.Is(err, s2.ErrCorrupt) {
+				t.Fatalf("Load(chunkLen=%d) err = %v, want %v", chunkLen, err, s2.ErrCorrupt)
+			}
+		})
+	}
+
+	// Oversized chunkLen with extra bytes inside the chunk must be rejected.
+	t.Run("trailing_bytes_inside_chunk", func(t *testing.T) {
+		b := append(append([]byte(nil), index...), 0xaa, 0xbb, 0xcc, 0xdd)
+		cl := origChunkLen + 4
+		b[1], b[2], b[3] = uint8(cl), uint8(cl>>8), uint8(cl>>16)
+		var dst s2.Index
+		if _, err := dst.Load(b); !errors.Is(err, s2.ErrCorrupt) {
+			t.Fatalf("Load(extra inside chunk) err = %v, want %v", err, s2.ErrCorrupt)
+		}
+	})
+
+	// Mismatched 4-byte total size field before trailer must be rejected.
+	t.Run("mismatched_total_size", func(t *testing.T) {
+		b := append([]byte(nil), index...)
+		sizeOff := len(b) - len(s2.S2IndexTrailer) - 4
+		b[sizeOff] ^= 1
+		var dst s2.Index
+		if _, err := dst.Load(b); !errors.Is(err, s2.ErrCorrupt) {
+			t.Fatalf("Load(bad size field) err = %v, want %v", err, s2.ErrCorrupt)
+		}
+	})
+
+	// Truncated buffer shorter than declared chunkLen returns io.ErrUnexpectedEOF.
+	t.Run("truncated_input", func(t *testing.T) {
+		var dst s2.Index
+		if _, err := dst.Load(index[:len(index)-1]); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("Load(truncated) err = %v, want %v", err, io.ErrUnexpectedEOF)
+		}
+	})
 }
