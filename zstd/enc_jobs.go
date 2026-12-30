@@ -372,7 +372,7 @@ func (e *Encoder) dispatchJob(final bool) error {
 		var tmp [maxHeaderSize]byte
 		fh := frameHeader{
 			ContentSize:   uint64(s.frameContentSize),
-			WindowSize:    uint32(s.encoder.WindowSize(s.frameContentSize)),
+			WindowSize:    uint64(s.encoder.WindowSize(s.frameContentSize)),
 			SingleSegment: false,
 			Checksum:      e.o.crc,
 			DictID:        0,

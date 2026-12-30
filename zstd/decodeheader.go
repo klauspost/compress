@@ -251,7 +251,7 @@ func (h *Header) AppendTo(dst []byte) ([]byte, error) {
 	}
 	f := frameHeader{
 		ContentSize:   h.FrameContentSize,
-		WindowSize:    uint32(h.WindowSize),
+		WindowSize:    h.WindowSize,
 		SingleSegment: h.SingleSegment,
 		Checksum:      h.HasCheckSum,
 		DictID:        h.DictionaryID,

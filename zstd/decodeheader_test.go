@@ -96,3 +96,43 @@ func TestHeader_Decode(t *testing.T) {
 		t.SkipNow()
 	}
 }
+
+func TestHeader_AppendToWindowSize(t *testing.T) {
+	// Every Window_Descriptor must survive Decode -> AppendTo -> Decode.
+	for wd := range 256 {
+		in := []byte{0x28, 0xb5, 0x2f, 0xfd, 0, byte(wd)}
+		var h Header
+		if err := h.Decode(in); err != nil {
+			t.Fatal(err)
+		}
+		out, err := h.AppendTo(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(in, out) {
+			t.Errorf("window size %d: got header %x, want %x", h.WindowSize, out, in)
+		}
+	}
+	// Sizes between descriptors round up to the next one.
+	for _, tc := range []struct{ size, want uint64 }{
+		{size: 1 << 10, want: 1 << 10},
+		{size: 1<<10 + 1, want: 1<<10 + 1<<7},
+		{size: 3 << 19, want: 3 << 19},
+		{size: 1<<20 + 1, want: 1<<20 + 1<<17},
+		{size: 1<<21 - 1, want: 1 << 21},
+		{size: 1 << 21, want: 1 << 21},
+		{size: 1 << 33, want: 1 << 33},
+	} {
+		h := Header{WindowSize: tc.size}
+		out, err := h.AppendTo(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Decode(out); err != nil {
+			t.Fatal(err)
+		}
+		if h.WindowSize != tc.want {
+			t.Errorf("window size %d: got %d, want %d", tc.size, h.WindowSize, tc.want)
+		}
+	}
+}
