@@ -99,6 +99,11 @@ var (
 //
 // The Reset function can be used to initiate a new stream, which will considerably
 // reduce the allocations normally caused by NewReader.
+//
+// By default, streaming from untrusted input is not size-limited: a frame may
+// declare a window of up to 512 MiB, which the decoder can allocate before
+// decoding it. Use WithDecoderMaxWindow or WithDecoderMaxMemory to lower the
+// limit for untrusted input.
 func NewReader(r io.Reader, opts ...DOption) (*Decoder, error) {
 	initPredefined()
 	var d Decoder
