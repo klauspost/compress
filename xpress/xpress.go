@@ -199,8 +199,7 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 		return out, errTooLarge
 	}
 
-	lens := make([]uint16, xpressNumSymbols)
-	table := make([]uint16, xpressTableSize)
+	var table xpressTable
 	i := 0
 	bits := uint32(0)
 	nbits := 0
@@ -212,7 +211,7 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 
 	for len(out)-base < decompressed_size || blockEnd < 0 {
 		if len(out)-base >= blockEnd {
-			if err := xpressHuffTable(lens, table, in[i:]); err != nil {
+			if err := xpressHuffTable(&table, in[i:]); err != nil {
 				return out[:base], err
 			}
 			i += 256
@@ -229,8 +228,11 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 				break
 			}
 		}
-		sym := int(table[(bits>>17)&0x7FFF])
-		clen := int(lens[sym])
+		e := table.root[bits>>(32-xpressRootBits)]
+		if e == 0 {
+			e = table.long[int(bits>>17)-table.longStart]
+		}
+		sym, clen := int(e&0x1FF), int(e>>9)
 		if clen > nbits {
 			return out[:base], errTruncated
 		}
@@ -332,39 +334,80 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 	return out, nil
 }
 
+// xpressTable is a two-level canonical decode table. Codes of up to
+// xpressRootBits bits are decoded by root, indexed by the next
+// xpressRootBits bits of the stream. The longer codes are the last ones
+// in canonical order, so they fill the end of the code space: from
+// longStart up in the next xpressTableBits bits, which index long. An
+// entry holds the symbol in the low 9 bits and the code length above
+// them. A root entry of 0 means the code is longer.
+type xpressTable struct {
+	root      [1 << xpressRootBits]uint16
+	long      [xpressLongSize]uint16
+	longStart int
+}
+
+const (
+	// Number of stream bits that index the root table.
+	xpressRootBits = 10
+
+	// Space for the codes longer than xpressRootBits: each of the 512
+	// symbols takes at most 1<<(xpressTableBits-xpressRootBits-1)
+	// entries.
+	xpressLongSize = xpressNumSymbols << (xpressTableBits - xpressRootBits - 1)
+)
+
 // xpressHuffTable reads the 512 4-bit code lengths at the start of in
-// into lens and fills table in canonical (length, symbol) order.
-func xpressHuffTable(lens, table []uint16, in []byte) error {
+// and fills t in canonical (length, symbol) order.
+func xpressHuffTable(t *xpressTable, in []byte) error {
 	if len(in) < 256 {
 		return errTruncated
 	}
 
 	// 512 4-bit code lengths, even symbol in the low nibble.
+	var lens [xpressNumSymbols]uint8
 	for l := range 256 {
-		lens[l*2] = uint16(in[l] & 0x0F)
-		lens[l*2+1] = uint16(in[l] >> 4)
+		lens[l*2] = in[l] & 0x0F
+		lens[l*2+1] = in[l] >> 4
 	}
 
-	// Decode table filled in canonical (length, symbol) order.
-	entry := 0
-	for l := 1; l <= xpressTableBits; l++ {
-		for s := range xpressNumSymbols {
-			if lens[s] == uint16(l) {
-				for k := 1 << (xpressTableBits - l); k > 0; k-- {
-					if entry >= xpressTableSize {
-						// Oversubscribed codes: the table cannot hold
-						// this many entries.
-						return errInvalidCode
-					}
-					table[entry] = uint16(s)
-					entry++
-				}
-			}
-		}
+	// The code lengths must form a complete prefix code: one that fills
+	// the code space exactly, neither oversubscribed nor incomplete.
+	var count [xpressTableBits + 1]int
+	for _, l := range lens {
+		count[l]++
 	}
-	if entry != xpressTableSize {
-		// The code lengths must form a complete prefix code.
+	var next [xpressTableBits + 1]int
+	space := 0
+	for l := 1; l <= xpressTableBits; l++ {
+		next[l] = space
+		space += count[l] << (xpressTableBits - l)
+	}
+	if space != xpressTableSize {
 		return errInvalidCode
 	}
+
+	// Each symbol takes 1<<(xpressTableBits-l) entries of the code
+	// space, from next[l] up.
+	t.longStart = next[xpressRootBits+1]
+	const shift = xpressTableBits - xpressRootBits
+	for s, l := range lens {
+		if l == 0 {
+			continue
+		}
+		pos, n := next[l], 1<<(xpressTableBits-l)
+		next[l] += n
+		e := uint16(s) | uint16(l)<<9
+		var dst []uint16
+		if l <= xpressRootBits {
+			dst = t.root[pos>>shift : (pos+n)>>shift]
+		} else {
+			dst = t.long[pos-t.longStart : pos-t.longStart+n]
+		}
+		for k := range dst {
+			dst[k] = e
+		}
+	}
+	clear(t.root[t.longStart>>shift:])
 	return nil
 }
