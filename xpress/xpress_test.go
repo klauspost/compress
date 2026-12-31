@@ -39,6 +39,95 @@ func TestXpressHuffman(t *testing.T) {
 	}
 }
 
+func TestXpressHuffmanLongCodes(t *testing.T) {
+	// The first block gives all 512 symbols 9-bit codes. The second
+	// block gives literals 0..15 codes of 1 to 15 bits, so the decoder
+	// must use the codes longer than xpressRootBits, and must not use
+	// what the first table left in the same table positions.
+	var lens1, lens2 [xpressNumSymbols]uint8
+	for s := range lens1 {
+		lens1[s] = 9
+	}
+	for s := range 14 {
+		lens2[s] = uint8(s + 1)
+	}
+	lens2[14], lens2[15] = 15, 15
+
+	var want []byte
+	for i := range 65536 {
+		want = append(want, byte(i*7))
+	}
+	for i := range 1000 {
+		want = append(want, byte(i%16))
+	}
+
+	var in []byte
+	var acc uint32
+	var nacc uint
+	put := func(code uint32, n uint8) {
+		acc = acc<<n | code
+		nacc += uint(n)
+		for nacc >= 16 {
+			w := uint16(acc >> (nacc - 16))
+			in = append(in, byte(w), byte(w>>8))
+			nacc -= 16
+		}
+	}
+	block := func(lens *[xpressNumSymbols]uint8, data []byte) {
+		for s := 0; s < xpressNumSymbols; s += 2 {
+			in = append(in, lens[s]|lens[s+1]<<4)
+		}
+		// Canonical codes in (length, symbol) order.
+		var codes [xpressNumSymbols]uint32
+		code := uint32(0)
+		for l := uint8(1); l <= xpressTableBits; l++ {
+			for s := range lens {
+				if lens[s] == l {
+					codes[s] = code
+					code++
+				}
+			}
+			code <<= 1
+		}
+		for _, b := range data {
+			put(codes[b], lens[b])
+		}
+		if nacc > 0 {
+			put(0, uint8(16-nacc))
+		}
+	}
+	block(&lens1, want[:65536])
+	// The decoder keeps a whole word loaded ahead of the bits it used,
+	// and the next table follows that word.
+	in = append(in, 0, 0)
+	block(&lens2, want[65536:])
+	in = append(in, 0, 0, 0, 0)
+
+	out, err := AppendHDecompressed(nil, in, len(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out, want) {
+		t.Fatalf("mismatched output (%d bytes)", len(out))
+	}
+}
+
+func TestAppendMatch(t *testing.T) {
+	for moff := 1; moff <= 20; moff++ {
+		for mlen := 3; mlen <= 70; mlen++ {
+			prev := []byte("0123456789abcdefghij")
+			want := append([]byte{}, prev...)
+			for range mlen {
+				want = append(want, want[len(want)-moff])
+			}
+			got := appendMatch(append(make([]byte, 0, len(prev)), prev...), moff, mlen)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("offset %d, length %d: got %q, want %q", moff, mlen, got, want)
+			}
+		}
+	}
+}
+
 func TestXpressTruncated(t *testing.T) {
 	var byName = func(name string) xpressVector {
 		for _, v := range xpressVectors {
