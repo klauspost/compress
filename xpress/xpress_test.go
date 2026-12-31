@@ -112,6 +112,22 @@ func TestXpressHuffmanLongCodes(t *testing.T) {
 	}
 }
 
+func TestAppendMatch(t *testing.T) {
+	for moff := 1; moff <= 20; moff++ {
+		for mlen := 3; mlen <= 70; mlen++ {
+			prev := []byte("0123456789abcdefghij")
+			want := append([]byte{}, prev...)
+			for range mlen {
+				want = append(want, want[len(want)-moff])
+			}
+			got := appendMatch(append(make([]byte, 0, len(prev)), prev...), moff, mlen)
+			if !bytes.Equal(got, want) {
+				t.Fatalf("offset %d, length %d: got %q, want %q", moff, mlen, got, want)
+			}
+		}
+	}
+}
+
 func TestXpressTruncated(t *testing.T) {
 	var byName = func(name string) xpressVector {
 		for _, v := range xpressVectors {

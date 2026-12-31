@@ -50,6 +50,7 @@ package xpress
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 )
 
 // MaxSize is the maximum size a single stream may decompress to. Both
@@ -326,12 +327,21 @@ func AppendHDecompressed(out, in []byte, decompressed_size int) ([]byte, error) 
 		if mlen > decompressed_size-(len(out)-base) {
 			return out[:base], errCorrupt
 		}
-		start := len(out) - moff
-		for j := 0; j < mlen; j++ {
-			out = append(out, out[start+j])
-		}
+		out = appendMatch(out, moff, mlen)
 	}
 	return out, nil
+}
+
+// appendMatch appends mlen bytes copied from moff bytes back in out.
+// When the match overlaps its own output, the copied run doubles each
+// round, which keeps the period of the repeated bytes.
+func appendMatch(out []byte, moff, mlen int) []byte {
+	n := len(out)
+	out = slices.Grow(out, mlen)[:n+mlen]
+	for d := n; d < n+mlen; {
+		d += copy(out[d:n+mlen], out[n-moff:d])
+	}
+	return out
 }
 
 // xpressTable is a two-level canonical decode table. Codes of up to
