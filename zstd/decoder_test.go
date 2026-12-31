@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -4811,5 +4812,34 @@ func TestDecoderReservedFrameHeaderBit(t *testing.T) {
 			t.Errorf("concurrency %d: Read: got %v, want %v", concurrency, err, ErrReservedFrameHeaderBit)
 		}
 		dec.Close()
+	}
+}
+
+func TestDecoderReservedFrameContentSize(t *testing.T) {
+	// The format reserves 2^64-2 and 2^64-1.
+	for _, fcs := range []uint64{math.MaxUint64 - 1, math.MaxUint64} {
+		frame := append([]byte(frameMagic), 0xc0, 0) // 8 byte content size, 1KB window
+		frame = binary.LittleEndian.AppendUint64(frame, fcs)
+		frame = append(frame, 0x19, 0, 0, 'A', 'B', 'C') // last raw block
+		var h Header
+		if err := h.Decode(frame); !errors.Is(err, ErrReservedFrameContentSize) {
+			t.Errorf("%#x: Header.Decode: got %v, want %v", fcs, err, ErrReservedFrameContentSize)
+		}
+		for _, concurrency := range []int{1, 4} {
+			dec, err := NewReader(nil, WithDecoderConcurrency(concurrency))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dec.DecodeAll(frame, nil); !errors.Is(err, ErrReservedFrameContentSize) {
+				t.Errorf("%#x: concurrency %d: DecodeAll: got %v, want %v", fcs, concurrency, err, ErrReservedFrameContentSize)
+			}
+			if err := dec.Reset(bytes.NewReader(frame)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.ReadAll(dec); !errors.Is(err, ErrReservedFrameContentSize) {
+				t.Errorf("%#x: concurrency %d: Read: got %v, want %v", fcs, concurrency, err, ErrReservedFrameContentSize)
+			}
+			dec.Close()
+		}
 	}
 }
