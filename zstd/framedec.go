@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"io"
+	"math"
 
 	"github.com/klauspost/compress/zstd/internal/xxhash"
 )
@@ -216,6 +217,10 @@ func (d *frameDec) reset(br byteBuffer) error {
 			d1 := uint32(b[0]) | (uint32(b[1]) << 8) | (uint32(b[2]) << 16) | (uint32(b[3]) << 24)
 			d2 := uint32(b[4]) | (uint32(b[5]) << 8) | (uint32(b[6]) << 16) | (uint32(b[7]) << 24)
 			d.FrameContentSize = uint64(d1) | (uint64(d2) << 32)
+			// 2^64-2 and 2^64-1 are reserved values.
+			if d.FrameContentSize >= math.MaxUint64-1 {
+				return ErrReservedFrameContentSize
+			}
 		}
 		if debugDecoder {
 			println("Read FCS:", d.FrameContentSize)

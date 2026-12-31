@@ -78,6 +78,10 @@ var (
 	// ErrUnknownDictionary is returned if the dictionary ID is unknown.
 	ErrUnknownDictionary = errors.New("unknown dictionary")
 
+	// ErrReservedFrameContentSize is returned when a frame header has a reserved content size.
+	// Typically this indicates wrong or corrupted input.
+	ErrReservedFrameContentSize = errors.New("reserved frame content size")
+
 	// ErrFrameSizeExceeded is returned if the stated frame size is exceeded.
 	// This is only returned if SingleSegment is specified on the frame.
 	ErrFrameSizeExceeded = errors.New("frame size exceeded")
