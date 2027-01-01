@@ -172,7 +172,7 @@ theorem slt_eq (a b : BitVec 64) : ((a + ~~~b + BitVec.ofNat 64 true.toNat).msb 
       (9223372036854775808 ≤ x ∧ (x + 9223372036854775808) % W64 = x - 9223372036854775808) := by omega
   have m1 := m _ h1; have m2 := m _ h2
   have m3 : (b.toNat ≤ a.toNat ∧ (2 ^ 64 - b.toNat + a.toNat) % 2 ^ 64 = a.toNat - b.toNat) ∨
-    (a.toNat < b.toNat ∧ (2 ^ 64 - b.toNat + a.toNat) % 2 ^ 64 = 18446744073709551616 - b.toNat + a.toNat) := by omega
+    (a.toNat < b.toNat ∧ (2 ^ 64 - b.toNat + a.toNat) % 2 ^ 64 = 18446744073709551616 - b.toNat + a.toNat) := by clear i1 i2 i3 m1 m2; omega
   generalize (2 ^ 64 - b.toNat + a.toNat) % 2 ^ 64 = z at *
   generalize (a.toNat + 9223372036854775808) % W64 = z1 at *; generalize (b.toNat + 9223372036854775808) % W64 = z2 at *
   simp only [Bool.toNat_true, ne_eq, decide_not]
