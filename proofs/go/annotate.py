@@ -1819,13 +1819,17 @@ SAYS='s != nil && bw != nil && ready(*s) && known(*s, {0}) && len({0}) < 1<<30 &
 def holds(n,a,b,w='src',most=63): return f'bw != nil && clean(*bw) && bw.nBits <= {most} && halfway(*s, {w}, {n}, {a}.state, {b}.state, *bw)'
 first=w[w.index('	// Our two states'):w.index('	src = src[:ip]\n')]; WPARTS=[split(W,WX,first,WCUTS,[],('// first writes two to five symbols, so that the number of those that are left is divisible by 4.\n//\n'+lean(f"""requires {SAYS.format("src")} && len(src) > 2 && bw.nBits == 0 && bw.bitContainer == 0 && eq(bw.out, s.Out)
 ensures 0 <= left && left < len(src) && int(left)%4 == 0 && {holds("left","r1","r2",most=27)}""")+'func (s *Scratch) first(src []byte, bw *bitWriter) (r1, r2 cState, left int) {\n','	return c1, c2, ip\n}\n'))]
-WCALLS=[(first,'	c1, c2, ip := s.first(src, bw)\n',PARTS),('	src = src[:ip]\n','',PARTS)]
+WCALLS=[(first+'	src = src[:ip]\n','	c1, c2, ip := s.first(src, bw)\n',PARTS)]
 for x,doc,small in (('fours','is for tables of up to 8 bits without symbols of 0 bits',1),('foursTwice','is for the other tables without symbols of 0 bits',0),('foursZero','is for tables of up to 8 bits',1),('foursZeroTwice','is for all tables',0)):
     t=re.findall(r'^\t\tfor ; .*\{\n(?:.*\n)*?\t\t\}\n',w,re.M)[len(WPARTS)-1]
     WPARTS.append(split(W,WX,t,WCUTS,[WLOOP],(f'// {x} {doc}. It writes the first ip symbols, four at a time.\n//\n'+lean(f"""requires {SAYS.format("all")}{" && s.actualTableLog <= 8" if small else ""} && 0 <= ip && ip <= len(all) && int(ip)%4 == 0
 requires {holds("ip","c1","c2","all")}
 ensures {holds(0,"r1","r2","all")}""")+f'func (s *Scratch) {x}(all []byte, ip int, bw *bitWriter, c1, c2 cState) (r1, r2 cState) {{\n	src := all[:ip]\n','	return c1, c2\n}\n')))
     WCALLS.append((t,f'		c1, c2 = s.{x}(src, ip, bw, c1, c2)\n',PARTS))
+# The pieces get src as it was and a number, where fse makes src shorter. So nothing else behind the first piece may use either.
+left=w[w.index(first)+len(WCALLS[0][0]):]
+for a,_,_ in WCALLS[1:]: left=left.replace(a,'')
+if m:=re.search(r'^.*\b(?:src|ip)\b.*$',left,re.M): die('fse/compress.go: compress uses src or ip outside its loops, where the model has other values for them:\n'+m.group(0))
 # A cut that only the pieces need is none of W's.
 rest=w
 for a,b,_ in WCALLS: rest=rest.replace(a,b)

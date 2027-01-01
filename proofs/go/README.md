@@ -608,8 +608,8 @@ In `Compress1X`, `Compress4X` and what they call, which are in `packgo/`:
 
 CI does not run these. `./check.py --mistakes` plants 249 mistakes in the Go code or its contracts, a few for each function and each contract of the assembly. Lean must reject each
 one, and the condition that it cannot prove must be the one that the mistake breaks.
-It also plants sixty-one in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
-them, `annotate.py` must stop: at forty-four. The other seventeen write to the input of a decoder, or to huff0's
+It also plants sixty-two in the code of zstd, huff0 and fse itself, in a copy. Where the translation does not see
+them, `annotate.py` must stop: at forty-five. The other seventeen write to the input of a decoder, or to huff0's
 histogram, zstd's state table or its lists of extra bits through a second name, and go2lean must refuse to translate them.
 Four definitions that are not in the trusted files are put among the claims, eight things that could change what a trusted text means are put in another file, and
 four are written into `helpers.go` or a new file beside it. The check must name each. It must also name a new contract that has no proof.
