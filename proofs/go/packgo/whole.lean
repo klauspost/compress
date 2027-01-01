@@ -106,7 +106,7 @@ theorem compress.correct : compress.spec := by
           | exact N0.1.sized
           | exact N0.2
           | skip
-        all_goals subst_vars
+        all_goals z_subst
         all_goals have N := new_next N0.1 _ (by assumption)
         all_goals have O := old_wrote O1 (by assumption)
         all_goals clear N0 O1

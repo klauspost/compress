@@ -206,7 +206,7 @@ theorem fseEncoder.setBits.correct : fseEncoder.setBits.spec := by
   intro s x
   vcgen [fseEncoder.setBits]
   all_goals w_ptr s
-  all_goals (try subst_vars)
+  all_goals (try z_subst)
   all_goals first
     | with_reducible assumption
     | with_reducible contradiction

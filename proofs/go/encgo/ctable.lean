@@ -51,7 +51,7 @@ theorem fseEncoder.buildCTable.correct : fseEncoder.buildCTable.spec := by
   z_all
     all_goals z_dead
     all_goals z_ptr
-    all_goals (try subst_vars)
+    all_goals (try z_subst)
     all_goals (try dsimp only at *)
     all_goals try
       z_or fseEncoder.symbolLen o

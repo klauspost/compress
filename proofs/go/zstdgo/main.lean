@@ -80,7 +80,7 @@ theorem fseDecoder.readNCount.correct_below (bound : Nat) : fseDecoder.readNCoun
       all_goals z_ands
       all_goals z_join
       all_goals z_one
-        try subst_vars
+        try z_subst
         all_goals z_ptr
         all_goals z_ret
         all_goals first
@@ -96,7 +96,7 @@ theorem fseDecoder.readNCount.correct_below (bound : Nat) : fseDecoder.readNCoun
              all_goals z_use use_long
              all_goals z_facts
              all_goals z_vars
-             all_goals try subst_vars
+             all_goals try z_subst
              all_goals z_count
              all_goals first | exact absurd True.intro (by with_reducible assumption) | (exfalso; z_noors; omega) | z_close)
 

@@ -47,7 +47,7 @@ theorem compareSwap.correct : compareSwap.spec := by
   all_goals go_zeta
   all_goals z_ptr
   all_goals try assumption
-  all_goals (try simp only [equal] at *) <;> (try subst_vars) <;> unfold swapped
+  all_goals (try simp only [equal] at *) <;> (try z_subst) <;> unfold swapped
   · rw [ite_eq_left (by assumption)]; exact ⟨rfl, rfl⟩
   · exact ⟨rfl, rfl⟩
   · rw [ite_eq_right (by assumption), ite_eq_right (by assumption)]; exact ⟨rfl, rfl⟩

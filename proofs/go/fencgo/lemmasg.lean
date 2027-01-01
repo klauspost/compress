@@ -47,20 +47,4 @@ theorem second_if (hr : ready s) (hk : known s src) (small : (src.data.size : In
     obtain ⟨k, b2⟩ := k.step hr hk pre_self h2 (by omega) (by omega) (by omega)
     exact ⟨bn, cl, by omega, k, by omega, by omega, by omega⟩
   · exact ⟨g1, g2, by omega, g4, g5, g6, by omega⟩
-/-- What each of the four loops leaves. -/
-abbrev Left (s : Scratch) (src : Slice UInt8) (p : Slice UInt8) (w : Option bitWriter) (c1 c2 : cState) : Prop :=
-  ∃ p' w' c1' c2', ((((((¬ w' = none ∧ clean (w'.getD default)) ∧ ((w'.getD default).nBits.toNat : Int) ≤ 63) ∧ pre p' src) ∧ (p'.data.size : Int).tmod 4 = 0) ∧ held s src p' c1'.state c2'.state (w'.getD default)) ∧ ¬ 4 ≤ p'.len) ∧
-    p = p' ∧ w = w' ∧ c1 = c1' ∧ c2 = c2'
-theorem left_all {p : Slice UInt8} {z : Bool} {c1 c2 : cState} {w : Option bitWriter} (small : (src.data.size : Int) < 1073741824)
-    (h : (z = true ∧ Left s src p w c1 c2) ∨ ¬ z = true ∧ ∃ a, s = a ∧ (((!a.zeroBits) = true ∧ Left s src p w c1 c2) ∨ ¬ (!a.zeroBits) = true ∧ ∃ a, s = a ∧ ((a.actualTableLog ≤ 8 ∧ Left s src p w c1 c2) ∨ ¬ a.actualTableLog ≤ 8 ∧ Left s src p w c1 c2))) :
-    ¬ w = none ∧ clean (w.getD default) ∧ ((w.getD default).nBits.toNat : Int) ≤ 63 ∧ heldN s src 0 c1.state c2.state (w.getD default) := by
-  have h : Left s src p w c1 c2 := by
-    rcases h with ⟨-, h⟩ | ⟨-, _, rfl, ⟨-, h⟩ | ⟨-, _, rfl, ⟨-, h⟩ | ⟨-, h⟩⟩⟩ <;> exact h
-  obtain ⟨p, w, c1, c2, ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, rfl, rfl, rfl, rfl⟩ := h
-  obtain ⟨l, l0, -⟩ := ends_pre h4 small
-  rw [Int64.le_iff_toInt_le, show Int64.toInt 4 = 4 from rfl] at h7
-  rw [tmod4] at h5
-  refine ⟨h1, h2, h3, ?_⟩
-  have g := held.toN h6
-  rw [show p.data.size = 0 by omega] at g; exact g
 end fencgo

@@ -66,7 +66,7 @@ theorem rle_of {st : Slice UInt16} {sy : Slice symbolTransform} {v : UInt8} (q :
   have s3 := s.2.2
   cases f; cases d
   dsimp only at *
-  subst_vars
+  z_subst
   exact ⟨⟨rfl, Int.ofNat.inj z⟩, rfl, rfl, rfl, Int.ofNat.inj h1, h2.trans s3, by dsimp only; rw [g], by dsimp only; rw [g]⟩
 theorem state_room (s : sized f) : 1 ≤ f.ct.stateTable.data.size := by rw [s.2.1]; exact Nat.two_pow_pos _
 theorem byte_room {v : UInt8} (s : sized f) : (conv v : Int64).toInt < (f.ct.symbolTT.data.size : Int) := by rw [s.2.2, conv8_i]; have := v.toNat_lt; omega

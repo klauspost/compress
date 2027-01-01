@@ -75,7 +75,7 @@ theorem Scratch.writeCount.correct : Scratch.writeCount.spec := by
       | with_reducible exact (mid.index a! a! a!).2
       | with_reducible exact (zeros.index a! a! a! a! a!).1
       | with_reducible exact (zeros.index a! a! a! a! a!).2
-      | (try subst_vars
+      | (try z_subst
          with_reducible first
            | exact zeros.less a! a! a! a! a!
            | exact three_less a! a! a!

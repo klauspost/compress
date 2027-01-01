@@ -80,7 +80,7 @@ theorem Scratch.decompress.correct : Scratch.decompress.spec := by
   z_all
     all_goals z_dead
     all_goals z_ptr
-    all_goals (try subst_vars)
+    all_goals (try z_subst)
     all_goals (try dsimp only at *)
     all_goals (try simp only [true_implies, Int.toNat_natCast, Bool.not_eq_true', Bool.not_eq_true] at *)
     all_goals z_ands
@@ -92,7 +92,7 @@ theorem Scratch.decompress.correct : Scratch.decompress.spec := by
     all_goals first
       | (z_get p0 := @same.pos; try (z_get n0 := @Pos.not; z_get p1 := @Pos.load; z_get p2 := @And.left; try (z_get p3 := @Pos.first; try (z_get n3 := @Pos.not; try z_get p4 := @Pos.second))))
       -- Between the loops.
-      | (z_or turning j; rcases j with ⟨-, _, _, _, _, _, _, _, ⟨j1, j2, j3⟩, j4, j5, j6, j7, j8, j9, j10, j11⟩ | ⟨-, _, _, _, _, _, _, _, ⟨j1, j2, j3⟩, j4, j5, j6, j7, j8, j9, j10, j11⟩ <;> subst_vars <;> z_ptr <;> (try (z_get e := @unchanged.eq; subst e)))
+      | (z_or turning j; rcases j with ⟨-, _, _, _, _, _, _, _, ⟨j1, j2, j3⟩, j4, j5, j6, j7, j8, j9, j10, j11⟩ | ⟨-, _, _, _, _, _, _, _, ⟨j1, j2, j3⟩, j4, j5, j6, j7, j8, j9, j10, j11⟩ <;> z_subst <;> z_ptr <;> (try (z_get e := @unchanged.eq; subst e)))
       | skip
     all_goals (try simp only [Option.getD_some])
     d_end

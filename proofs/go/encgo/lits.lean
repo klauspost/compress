@@ -51,8 +51,8 @@ theorem blockEnc.dropUnwrittenTable.correct : blockEnc.dropUnwrittenTable.spec :
   all_goals first
     | with_reducible assumption
     | exact (a! : huffReady _).1
-    | exact ⟨a!, by subst_vars; rfl⟩
-    | (subst_vars; exact dropped_again a!)
+    | exact ⟨a!, by z_subst; rfl⟩
+    | (z_subst; exact dropped_again a!)
     | exact ⟨ready_logs a! a! a!, by rw [ite_eq_right a!, ite_eq_left a!]; exact (a! : restored _ _)⟩
     | exact ⟨ready_reuse (m := 0) a!, by rw [ite_eq_right a!, ite_eq_right a!]; rfl⟩
     | skip

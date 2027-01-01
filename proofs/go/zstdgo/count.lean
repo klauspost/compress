@@ -49,8 +49,8 @@ elab "z_vars" : tactic => liftMetaTactic (joined true)
 
 /-- There was no return: open what the loops say in that case. -/
 macro "z_ret" : tactic => `(tactic| (
-  z_use ret_none <;> z_use ret_some <;> (try subst_vars) <;>
-  (try simp only [eq_self, true_implies, forall_const, reduceCtorEq, false_implies, implies_true, true_and, and_true] at *) <;> (try subst_vars) <;>
+  z_use ret_none <;> z_use ret_some <;> (try z_subst) <;>
+  (try simp only [eq_self, true_implies, forall_const, reduceCtorEq, false_implies, implies_true, true_and, and_true] at *) <;> (try z_subst) <;>
   (try simp only [eq_self, true_implies, forall_const, reduceCtorEq, false_implies, implies_true, true_and, and_true] at *) <;> z_ands))
 /-- Comparisons and arithmetic of Go's integers, as numbers. -/
 macro "z_num" : tactic => `(tactic| (
@@ -85,9 +85,9 @@ macro "z_side" : tactic => `(tactic| first
   | ((try simp only [UInt64.toNat_add, UInt16.toNat_add, and7, and31, and3, and65535, shr3, conv_uint32_uint16, sub_conv, UInt64.reduceToNat, UInt16.reduceToNat, UInt32.reduceToNat, Int32.reduceToInt, Nat.reducePow, Nat.reduceMod, true_and])
      first
        | z_omega
-       | omega
        | (intro _; omega)
-       | (split <;> z_omega)))
+       | (split <;> z_omega)
+       | omega))
 open Lean Elab Tactic in
 /-- Try `tac` with each hypothesis about `n`, the latest first. -/
 def withEach (n : Name) (tac : Term → TacticM Unit) : TacticM Unit := withMainContext do

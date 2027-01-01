@@ -175,7 +175,7 @@ theorem histMax.correct : histMax.spec := by
   all_goals go_zeta
   all_goals z_dead
   all_goals z_ptr
-  all_goals (try subst_vars)
+  all_goals (try z_subst)
   all_goals first
     | with_reducible exact seen_start
     | with_reducible exact (top_of a! a! a! a! a! a! a!).1
@@ -385,7 +385,7 @@ theorem blockEnc.genCodes.correct : blockEnc.genCodes.spec := by
   all_goals go_zeta
   all_goals z_dead
   all_goals z_ptr
-  all_goals (try subst_vars)
+  all_goals (try z_subst)
   all_goals first
     | with_reducible exact up_low a! a!
     | with_reducible exact up_high a! a!

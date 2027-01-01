@@ -24,7 +24,7 @@ theorem sequenceDecs.executeSimple.correct : sequenceDecs.executeSimple.spec := 
       | skip
     all_goals obtain ⟨g0, g1, g2, g3, l32, l0⟩ := sums (s := s) a! a! (by omega) a!
     all_goals try simp only [Bool.not_eq_true, Bool.not_eq_false, Bool.not_eq_true', Bool.not_eq_false', decide_eq_true_eq, decide_eq_false_iff_not] at *
-    all_goals try subst_vars
+    all_goals try z_subst
     all_goals try simp only [true_implies, false_implies, not_true_eq_false, Bool.false_eq_true, not_false_eq_true] at *
     all_goals z_ands
     all_goals try

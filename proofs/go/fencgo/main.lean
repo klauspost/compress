@@ -15,7 +15,7 @@ theorem Scratch.countSimple.correct : Scratch.countSimple.spec := by
   all_goals z_dead
   all_goals go_zeta
   all_goals z_ptr
-  all_goals try subst_vars
+  all_goals try z_subst
   all_goals first
     | with_reducible assumption
     | with_reducible exact encgo.up_low a! a!

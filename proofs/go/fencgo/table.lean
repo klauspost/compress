@@ -52,7 +52,7 @@ theorem Scratch.buildCTable.correct : Scratch.buildCTable.spec := by
   z_all
     all_goals z_dead
     all_goals z_ptr
-    all_goals (try subst_vars)
+    all_goals (try z_subst)
     all_goals (try dsimp only at *)
     all_goals (try simp only [eq, counted, valid_e, same_e, sized_e, sums_e, lows_e, going_e, gone_e, free_e, rest_e, spread_e, placed_e, filed_e, begins_e, logOf_e, steps_e] at *)
     all_goals try

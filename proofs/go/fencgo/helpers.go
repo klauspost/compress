@@ -86,6 +86,11 @@ func known(d Scratch, src []byte) bool { return true }
 //lean:def ∃ l, w.out.data.toList.map (·.toNat) = d.Out.data.toList.map (·.toNat) ++ l ∧ Zstd.Written.Midway d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) (src.data.toList.map (·.toNat)) p.data.size a.toNat b.toNat ⟨w.bitContainer.toNat, w.nBits.toNat, l⟩
 func held(d Scratch, src, p []byte, a, b uint16, w bitWriter) bool { return true }
 
+// halfway says the same of all symbols of src but the first n.
+//
+//lean:def ∃ l, w.out.data.toList.map (·.toNat) = d.Out.data.toList.map (·.toNat) ++ l ∧ Zstd.Written.Midway d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) (src.data.toList.map (·.toNat)) n.toInt.toNat a.toNat b.toNat ⟨w.bitContainer.toNat, w.nBits.toNat, l⟩
+func halfway(d Scratch, src []byte, n int, a, b uint16, w bitWriter) bool { return true }
+
 // coded says that what out has behind d.Out is a stream that is decoded to src with the table for d.
 //
 //lean:def ∃ l, out.data.toList.map (·.toNat) = d.Out.data.toList.map (·.toNat) ++ l ∧ Zstd.Written.Coded d.actualTableLog.toNat ((d.norm.data.toList.map (·.toInt)).take d.symbolLen.toNat) l (src.data.toList.map (·.toNat))

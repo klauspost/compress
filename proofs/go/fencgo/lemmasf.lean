@@ -9,6 +9,8 @@ def heldN (d : Scratch) (src : Slice UInt8) (n : Nat) (a b : UInt16) (w : bitWri
   ∃ l, nats w.out = nats d.Out ++ l ∧ Midway (lg d) (pr d) (nats src) n a.toNat b.toNat ⟨w.bitContainer.toNat, w.nBits.toNat, l⟩
 theorem held.toN (h : held d src p a b w) : heldN d src p.data.size a b w := h
 theorem heldN.held (h : heldN d src n a b w) (e : p.data.size = n) : held d src p a b w := by subst e; exact h
+theorem halfway.toN {i : Int64} (h : halfway d src i a b w) : heldN d src i.toInt.toNat a b w := h
+theorem heldN.halfway {i : Int64} (h : heldN d src n a b w) (e : i.toInt.toNat = n) : halfway d src i a b w := by subst e; exact h
 theorem pre.at (h : pre p src) {k : Nat} (hk : k < p.data.size) : p.data[k]! = src.data[k]! := by
   have l := h.2
   have e := congrArg (fun x : List Nat => x.getD k 0) (show nats p = (nats src).take p.data.size from h.1)
@@ -118,10 +120,39 @@ theorem ends2 {i : Int64} (h0 : 0 ≤ i.toInt) (h : i.toInt < 1073741824) : (i -
   have h1 : Int64.toInt 1 = 1 := rfl
   have h2 : Int64.toInt 2 = 2 := rfl
   refine ⟨?_, ?_⟩ <;> rw [sub_small] <;> omega
-/-- The first loop is for small tables. -/
-theorem log8 {b : Prop} (h : (b ∧ ∃ a, d = a ∧ true = decide (a.actualTableLog ≤ 8)) ∨ ¬ b ∧ False) : (d.actualTableLog.toNat : Int) ≤ 8 := by
-  rcases h with ⟨-, _, rfl, h⟩ | ⟨-, ⟨⟩⟩
-  exact Int.ofNat_le.2 (UInt8.le_iff_toNat_le.1 (of_decide_eq_true h.symm))
+theorem four_le {x : Int} {n : Nat} (e : x = n) (h : 4 ≤ x) : 4 ≤ n := by omega
+theorem none_left {x : Int} {n : Nat} (e : x = n) (h : ¬ 4 ≤ x) (m : n % 4 = 0) : Int.toNat (Int64.toInt 0) = n := by rw [show Int64.toInt 0 = 0 from rfl]; omega
+theorem by4 {i : Int} {n : Nat} (h0 : 0 ≤ i) (h : i.tmod 4 = 0) (e : (n : Int) = i) : n % 4 = 0 := by
+  rw [Int.tmod_eq_emod_of_nonneg h0] at h; omega
+section
+/-! The last four symbols of `p`, one lemma for each, so that no proof counts for itself. -/
+variable (hr : ready d) (hk : known d src) (hp : pre p src) (h4 : 4 ≤ p.data.size)
+include hr hk hp h4
+theorem goes1 (e : (p.len - 1).toInt = p.data.size - 1) (g : heldN d src p.data.size a b w) : goes d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 1).toInt.toNat]! : Int64).toInt.toNat]! b :=
+  g.goes hr hk hp (by omega) (by omega) (by omega)
+theorem step1 (e : (p.len - 1).toInt = p.data.size - 1) (g : heldN d src p.data.size a b w) (o : gone d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 1).toInt.toNat]! : Int64).toInt.toNat]! b b' w w') :
+    heldN d src (p.data.size - 1) b' a w' ∧ (w'.nBits.toNat : Int) ≤ w.nBits.toNat + d.actualTableLog.toNat := by
+  have t := g.step hr hk hp o (by omega) (by omega) (by omega)
+  rwa [show (p.len - 1).toInt.toNat = p.data.size - 1 by omega] at t
+theorem goes2 (e : (p.len - 2).toInt = p.data.size - 2) (g : heldN d src (p.data.size - 1) a b w) : goes d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 2).toInt.toNat]! : Int64).toInt.toNat]! b :=
+  g.goes hr hk hp (by omega) (by omega) (by omega)
+theorem step2 (e : (p.len - 2).toInt = p.data.size - 2) (g : heldN d src (p.data.size - 1) a b w) (o : gone d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 2).toInt.toNat]! : Int64).toInt.toNat]! b b' w w') :
+    heldN d src (p.data.size - 2) b' a w' ∧ (w'.nBits.toNat : Int) ≤ w.nBits.toNat + d.actualTableLog.toNat := by
+  have t := g.step hr hk hp o (by omega) (by omega) (by omega)
+  rwa [show (p.len - 2).toInt.toNat = p.data.size - 2 by omega] at t
+theorem goes3 (e : (p.len - 3).toInt = p.data.size - 3) (g : heldN d src (p.data.size - 2) a b w) : goes d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 3).toInt.toNat]! : Int64).toInt.toNat]! b :=
+  g.goes hr hk hp (by omega) (by omega) (by omega)
+theorem step3 (e : (p.len - 3).toInt = p.data.size - 3) (g : heldN d src (p.data.size - 2) a b w) (o : gone d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 3).toInt.toNat]! : Int64).toInt.toNat]! b b' w w') :
+    heldN d src (p.data.size - 3) b' a w' ∧ (w'.nBits.toNat : Int) ≤ w.nBits.toNat + d.actualTableLog.toNat := by
+  have t := g.step hr hk hp o (by omega) (by omega) (by omega)
+  rwa [show (p.len - 3).toInt.toNat = p.data.size - 3 by omega] at t
+theorem goes4 (e : (p.len - 4).toInt = p.data.size - 4) (g : heldN d src (p.data.size - 3) a b w) : goes d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 4).toInt.toNat]! : Int64).toInt.toNat]! b :=
+  g.goes hr hk hp (by omega) (by omega) (by omega)
+theorem step4 (e : (p.len - 4).toInt = p.data.size - 4) (g : heldN d src (p.data.size - 3) a b w) (o : gone d.ct.stateTable d.ct.symbolTT.data[(conv p.data[(p.len - 4).toInt.toNat]! : Int64).toInt.toNat]! b b' w w') :
+    heldN d src (p.data.size - 4) b' a w' ∧ (w'.nBits.toNat : Int) ≤ w.nBits.toNat + d.actualTableLog.toNat := by
+  have t := g.step hr hk hp o (by omega) (by omega) (by omega)
+  rwa [show (p.len - 4).toInt.toNat = p.data.size - 4 by omega] at t
+end
 theorem and_small {a c : Nat} (h : c < 4) : a &&& c = a % 4 &&& c := by
   have k : ∀ c : Fin 4, 3 &&& c.val = c.val := by decide
   rw [← Nat.and_two_pow_sub_one_eq_mod a 2, Nat.and_assoc, show 2 ^ 2 - 1 = 3 from rfl, k ⟨c, h⟩]

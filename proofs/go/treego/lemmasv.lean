@@ -144,9 +144,10 @@ theorem finding_skip (h : uneven d k) (g : isBits (d.nodes.data[k.toInt.toNat]!)
 theorem finding.byte (F : finding e r k c pos) : c.toNat ≤ e.actualTableLog.toNat := F.2.2.2.1
 theorem rank_high (h : uneven d k) (sz : r.data.size = 13) (le : b'.toNat ≤ d.actualTableLog.toNat) : (conv (d.actualTableLog - b') : Int64).toInt < r.data.size := by
   rw [conv8_i, sub8_nat le]; have := h.nums; omega
-theorem finding_put (h : uneven d k) (g : isBits (d.nodes.data[k.toInt.toNat]!) b) (l : ¬ b ≤ d.actualTableLog) (C : cutting d e k n cost)
-    (t : ¬ d.actualTableLog < (conv (e.nodes.data[(conv n : Int64).toInt.toNat]! >>> 56) : UInt8)) (K : kept d e) (h0 : 0 ≤ pos) (F : finding e r k c pos) (g' : isBits (e.nodes.data[pos.toInt.toNat]!) b') (g2 : isBits (e.nodes.data[pos.toInt.toNat]!) nb)
-    (le : ¬ c ≤ b') (hs : r1.data.size = r.data.size) (hk : ∀ q : Nat, r1.data[q]! = if q = (conv (d.actualTableLog - nb) : Int64).toInt.toNat then (conv pos : UInt32) else r.data[q]!) : finding e r1 k nb (pos - 1) := by
+theorem finding_put (h : uneven d k) (F : finding e r k c pos) (le : ¬ c ≤ b') (g' : isBits (e.nodes.data[pos.toInt.toNat]!) b') (g2 : isBits (e.nodes.data[pos.toInt.toNat]!) nb)
+    (g : isBits (d.nodes.data[k.toInt.toNat]!) b) (l : ¬ b ≤ d.actualTableLog) (C : cutting d e k n cost)
+    (t : ¬ d.actualTableLog < (conv (e.nodes.data[(conv n : Int64).toInt.toNat]! >>> 56) : UInt8)) (K : kept d e) (h0 : 0 ≤ pos)
+    (hs : r1.data.size = r.data.size) (hk : ∀ q : Nat, r1.data[q]! = if q = (conv (d.actualTableLog - nb) : Int64).toInt.toNat then (conv pos : UInt32) else r.data[q]!) : finding e r1 k nb (pos - 1) := by
   have g' : b'.toNat = bs e.nodes pos.toInt.toNat := g'; have g2 : nb.toNat = bs e.nodes pos.toInt.toNat := g2
   rw [Int64.le_iff_toInt_le, show (0 : Int64).toInt = 0 from rfl] at h0; rw [UInt8.le_iff_toNat_le] at le
   have p := pred_low h0; have N := h.nums; have by' := F.byte; rw [K.log] at by'

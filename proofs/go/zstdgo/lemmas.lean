@@ -411,7 +411,7 @@ elab "z_use " id:ident : tactic => do
           unless ← m.isAssigned do
             if ← isProp (← m.getType) then
               try withReducibleAndInstances m.assumption catch _ =>
-                let r ← evalTacticAt (← `(tactic| first | z_omega | omega)) m
+                let r ← evalTacticAt (← `(tactic| z_omega)) m
                 unless r.isEmpty do throwError "no"
         let pf ← instantiateMVars (mkAppN c ms)
         let new := (← instantiateMVars (← inferType pf)).headBeta

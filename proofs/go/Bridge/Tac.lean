@@ -102,10 +102,29 @@ elab "z_one " t:tacticSeq : tactic => do
   g.assign e
   setGoals gs
 
+open Lean Elab Tactic Meta in
+/-- `subst_vars`, but only for what says `x = e` or `e = x` of a variable, as it stands or by one definition. `subst_vars` computes both sides of each equation in the context first, to see if that
+gives a variable, which took most of the time in some proofs. -/
+elab "z_subst" : tactic => do
+  repeat
+    let done ← withMainContext do
+      for d in ← getLCtx do
+        if d.isImplementationDetail then continue
+        let t ← instantiateMVars d.type
+        let some (_, a, b) := t.eq? <|> ((← unfoldDefinition? t).bind (·.headBeta.eq?)) | continue
+        -- A `let` is no variable: to put something in its place would lose what it stands for.
+        let free (e : Expr) : MetaM Bool := do if e.isFVar then return !(← e.fvarId!.getDecl).isLet else return false
+        unless (← free a) || (← free b) do continue
+        if let some (_, g) ← substCore? (← getMainGoal) d.fvarId (symm := ← free b) (tryToSkip := true) then
+          replaceMainGoal [g]
+          return false
+      return true
+    if done then return
+
 /-- Undo the pairs that `vcgen` leaves, and name the values behind the pointers. -/
 macro "z_ptr" : tactic => `(tactic| (
-  (try dsimp only at *) <;> (try subst_vars) <;>
-  (try simp only [Option.getD_some, reduceCtorEq, not_false_eq_true, Option.some.injEq, true_and, and_true] at *) <;> (try subst_vars) <;>
+  (try dsimp only at *) <;> (try z_subst) <;>
+  (try simp only [Option.getD_some, reduceCtorEq, not_false_eq_true, Option.some.injEq, true_and, and_true] at *) <;> (try z_subst) <;>
   (try simp only [Std.WP.Variant.evalsTo_ofMeasure, Std.WP.Assertion.NondetFun.evalsTo_pure, Std.WP.Variant.evalsBelow_ofMeasure_nat, Lean.Order.meet_prop_eq_and,
     Lean.Order.CompleteLattice.ofProp_prop_eq, true_implies, false_implies, true_and, and_true, Classical.not_not, ne_eq, not_true_eq_false,
     Bool.false_and, Bool.false_eq_true, not_false_eq_true] at *) <;>

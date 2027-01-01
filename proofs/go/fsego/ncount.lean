@@ -106,7 +106,7 @@ theorem Scratch.readNCount.correct : Scratch.readNCount.spec := by
     all_goals z_ands
     all_goals z_join
     all_goals z_one
-      try subst_vars
+      try z_subst
       all_goals z_ptr
       all_goals z_ret
       all_goals first
@@ -122,7 +122,7 @@ theorem Scratch.readNCount.correct : Scratch.readNCount.spec := by
            all_goals (try simp only [UInt64.toNat_add, UInt64.reduceToNat, Nat.reducePow, Int.not_le] at *)
            all_goals n_facts
            all_goals z_vars
-           all_goals try subst_vars
+           all_goals try z_subst
            all_goals (z_use use_word; z_got; z_use use_low; z_use use_high; z_use use_high'; z_use use_room; z_use use_step; z_ands; z_use use_halve; z_ands)
            all_goals first | exact absurd True.intro (by with_reducible assumption) | (exfalso; z_noors; omega) | n_close)
 go_spec Scratch.readNCount.correct

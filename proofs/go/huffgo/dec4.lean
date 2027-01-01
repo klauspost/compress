@@ -127,14 +127,14 @@ theorem Decoder.Decompress4X.correct : Decoder.Decompress4X.spec := by
       -- with the assembly, or without
       | (z_or prepared4 big
          rcases big with ⟨-, br1, i2, ⟨-, q1, q2, q3⟩, -, y1, y2, y3, l, ret, br2, i4, ⟨-, r1, r2, -, r3⟩, e0, e⟩ | e
-         · subst e0; z_ands; subst_vars
+         · subst e0; z_ands; z_subst
            obtain ⟨r4, r5⟩ := r2 rfl
            first
              | with_reducible rfl
              | with_reducible trivial
              | with_reducible exact r4
              | with_reducible exact outer_mid r5 (not_lt_len r1 (r3 rfl)) (size_small r4 a!)
-         · z_ands; subst_vars
+         · z_ands; z_subst
            first
              | with_reducible rfl
              | with_reducible trivial

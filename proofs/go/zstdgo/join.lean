@@ -99,8 +99,8 @@ theorem fseDecoder.buildDtable.correct : fseDecoder.buildDtable.spec := by
   intro s ext
   vcgen [fseDecoder.buildDtable, decSymbol.addBits']
   all_goals go_zeta
-  all_goals (try dsimp only at *) <;> (try subst_vars)
-  all_goals (try simp only [Option.getD_some, Option.some.injEq, reduceCtorEq, not_false_eq_true, true_and, and_true] at *) <;> (try subst_vars)
+  all_goals (try dsimp only at *) <;> (try z_subst)
+  all_goals (try simp only [Option.getD_some, Option.some.injEq, reduceCtorEq, not_false_eq_true, true_and, and_true] at *) <;> (try z_subst)
   all_goals (try dsimp only at *)
   all_goals z_ands
   -- Each `skip` leaves what is missing, so that Lean shows it if the code is wrong.

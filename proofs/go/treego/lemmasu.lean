@@ -306,7 +306,7 @@ theorem finding.byte' (F : finding e r k c pos) (K : kept d e) (l : ¬ c ≤ b) 
 theorem blank_len0 {hs} : (0 : Int64).toInt ≤ (Slice.ofList (List.replicate 13 (0 : UInt32)) hs).len.toInt := by rw [blank_len]; decide
 theorem blank_size {hs} : ((Slice.ofList (List.replicate 13 (0 : UInt32)) hs).data.size : Int) = (Slice.ofList (List.replicate 13 (0 : UInt32)) hs).len.toInt := (len_int _).symm
 theorem pos_int (h : 0 ≤ pos) : 0 ≤ pos.toInt := Int64.le_iff_toInt_le.1 h
-theorem rank_at (g : isBits w nb) (g' : isBits w b) (l : ¬ c ≤ b) (h : uneven d k) (K : kept d e) (F : finding e r k c pos) : (conv (d.actualTableLog - nb) : Int64).toInt < r.data.size := by
+theorem rank_at (F : finding e r k c pos) (l : ¬ c ≤ b) (g' : isBits w b) (g : isBits w nb) (h : uneven d k) (K : kept d e) : (conv (d.actualTableLog - nb) : Int64).toInt < r.data.size := by
   have := F.byte' K l; have e : nb.toNat = b.toNat := Eq.trans g (Eq.symm g')
   exact rank_high h F.1 (by omega)
 end treego

@@ -127,48 +127,49 @@ theorem blockEnc.encodeParts.correct : blockEnc.encodeParts.spec := by
   vcgen +jp [blockEnc.encodeParts]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_ptr
-  all_goals (try exact absurd (a! : (none : Option Err).isSome = true) (by decide))
-  all_goals (try (have rn := (a! : _ = none); subst rn))
-  all_goals (try simp only [Go2Lean.natCast_eq_cast, Int64.lt_iff_toInt_lt, len_int, Int.toNat_natCast, forall_const] at *)
-  all_goals z_ptr
-  all_goals have z0 : Int64.toInt 0 = 0 := rfl
-  all_goals (try first | with_reducible assumption | exact Option.some_ne_none _ | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl | exact Iff.trans a! a!)
-  all_goals (try (have zp := parsed_size a!))
-  all_goals (try (have T := turn_facts a! a! a! a! a! a! zp; obtain ⟨u, v, w, j, k, t, H, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, L, G⟩ := T))
-  all_goals (try (have pn := piece_nums a! a! a! t1 t4 t12; obtain ⟨pn, pz, po⟩ := pn))
-  all_goals (try have pm := piece_makes G H t10 t1 t2 t3)
-  all_goals (try have ol := nb_slice a! a! t3 t6 t14)
-  all_goals (try have ll := nb_slice a! a! t2 t5 t13)
-  all_goals (try (have ud := unused_dt a! a!; obtain ⟨dx, dr⟩ := ud))
-  all_goals (try have ug := or_used a!)
-  all_goals (try have uq := or_reps a! a!)
-  all_goals (try (have un := near_reps uq a! a! a! a!; obtain ⟨un, uz⟩ := un))
-  all_goals (try have hb := hdr_in a!)
-  all_goals (try have np := noted_parts a!)
-  all_goals (try have ns := noted_size a!)
-  all_goals (try have rs := rewritten_parts a!)
-  all_goals first
-    | with_reducible assumption
-    | exact Option.some_ne_none _
-    | omega
-    | exact rewritten_none (by omega)
-    | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl
-    | exact ongoing_none a!
-    | (exfalso; have := leftover_some a!; omega)
-    | exact rewritten_all a! (by omega)
-    | exact (a! : _ → completed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) (by omega)
-    | exact followed_some pn a! pm
-    | exact piece_made pn a! (by omega) ol ll pm
-    | exact dr a! a!
-    | exact waits_before a! dx
-    | exact waits_after a! dx ug
-    | exact Iff.trans a! a!
-    | exact rewritten_turn a! a! a! a! t1 t4 t12 (by omega) pz a! a! (len_int sequences_1) (by rw [len_int]; assumption) a! a! (by simp only [len_int, Int.toNat_natCast]; assumption)
-    | exact leftover_parts (leftover_next L H (by omega) (by omega) t4 t5 t6) np
-    | (have S := step_on G a! H t10 t1 t2 t3 pn a! (by omega) ol ll dx ug (by omega) uq (last_of a! a! a! t10)
-       first | exact S.1 _ _ _ (by omega) t4 t5 t6 | exact S.2 (by omega))
-    | skip
+  z_all
+    all_goals z_ptr
+    all_goals (try exact absurd (a! : (none : Option Err).isSome = true) (by decide))
+    all_goals (try (have rn := (a! : _ = none); subst rn))
+    all_goals (try simp only [Go2Lean.natCast_eq_cast, Int64.lt_iff_toInt_lt, len_int, Int.toNat_natCast, forall_const] at *)
+    all_goals z_ptr
+    all_goals have z0 : Int64.toInt 0 = 0 := rfl
+    all_goals (try first | with_reducible assumption | exact Option.some_ne_none _ | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl | exact Iff.trans a! a!)
+    all_goals (try (have zp := parsed_size a!))
+    all_goals (try (have T := turn_facts a! a! a! a! a! a! zp; obtain ⟨u, v, w, j, k, t, H, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t13, t14, t15, t16, t17, L, G⟩ := T))
+    all_goals (try (have pn := piece_nums a! a! a! t1 t4 t12; obtain ⟨pn, pz, po⟩ := pn))
+    all_goals (try have pm := piece_makes G H t10 t1 t2 t3)
+    all_goals (try have ol := nb_slice a! a! t3 t6 t14)
+    all_goals (try have ll := nb_slice a! a! t2 t5 t13)
+    all_goals (try (have ud := unused_dt a! a!; obtain ⟨dx, dr⟩ := ud))
+    all_goals (try have ug := or_used a!)
+    all_goals (try have uq := or_reps a! a!)
+    all_goals (try (have un := near_reps uq a! a! a! a!; obtain ⟨un, uz⟩ := un))
+    all_goals (try have hb := hdr_in a!)
+    all_goals (try have np := noted_parts a!)
+    all_goals (try have ns := noted_size a!)
+    all_goals (try have rs := rewritten_parts a!)
+    all_goals first
+      | with_reducible assumption
+      | exact Option.some_ne_none _
+      | omega
+      | exact rewritten_none (by omega)
+      | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl
+      | exact ongoing_none a!
+      | (exfalso; have := leftover_some a!; omega)
+      | exact rewritten_all a! (by omega)
+      | exact (a! : _ → completed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) (by omega)
+      | exact followed_some pn a! pm
+      | exact piece_made pn a! (by omega) ol ll pm
+      | exact dr a! a!
+      | exact waits_before a! dx
+      | exact waits_after a! dx ug
+      | exact Iff.trans a! a!
+      | exact rewritten_turn a! a! a! a! t1 t4 t12 (by omega) pz a! a! (len_int sequences_1) (by rw [len_int]; assumption) a! a! (by simp only [len_int, Int.toNat_natCast]; assumption)
+      | exact leftover_parts (leftover_next L H (by omega) (by omega) t4 t5 t6) np
+      | (have S := step_on G a! H t10 t1 t2 t3 pn a! (by omega) ol ll dx ug (by omega) uq (last_of a! a! a! t10)
+         first | exact S.1 _ _ _ (by omega) t4 t5 t6 | exact S.2 (by omega))
+      | skip
 end
 go_spec blockEnc.encodeParts.correct
 section
@@ -190,48 +191,49 @@ theorem blockEnc.encode.correct : blockEnc.encode.spec := by
   all_goals vcgen [blockEnc.encode]
   all_goals z_dead
   all_goals go_zeta
-  all_goals z_ptr
-  all_goals (try exact absurd (a! : (none : Option Err).isSome = true) (by decide))
-  all_goals (try simp only [Go2Lean.natCast_eq_cast, len_int, Int.toNat_natCast, forall_const, reduceCtorEq, false_implies, true_implies, not_false_eq_true] at *)
-  all_goals z_ptr
-  all_goals (try first | with_reducible assumption | exact Option.some_ne_none _ | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl | exact Iff.trans a! a!)
-  all_goals (have mm := made_small a! a!; obtain ⟨m1, m2, m3⟩ := mm)
-  all_goals have mz := measured_of a! a! a!
-  all_goals (try have N : numbered sq _ := a!)
-  all_goals (try have nz := numbered_size N)
-  all_goals (try have cu := completed_cut a! (by rw [len_int]; exact a!) a!)
-  all_goals (try subst cu)
-  all_goals (try have cl := completed_len a!)
-  all_goals (try have pz := rewritten_size a!)
-  all_goals (try have pa := put_all a! a! N (by omega))
-  all_goals (try have es := emptied_size a!)
-  all_goals have z0 : Int64.toInt 0 = 0 := rfl
-  all_goals first
-    | with_reducible assumption
-    | omega
-    | exact mz
-    | exact able_ready a!
-    | exact (a! : ¬ d = none → huffReady (d.getD default)) a!
-    | exact made_numbered a! pa
-    | exact made_numbered a! N
-    | exact parsed_numbered a! N
-    | exact small_same N m1
-    | exact leftover_all a! a! a!
-    | exact splits_blocked a! N a! a!
-    | exact splits_blocked a! numbered_rfl a! a!
-    | (have o3 : Int64.toInt 3 = 3 := rfl
-       have y : _ - _ ≤ org.len + 3 := a!
-       have lo := len_int o; have lg := len_int org
-       have y := Int64.le_iff_toInt_le.1 y
-       rw [sub_less (by omega) (by rw [len_int, len_int]; exact cl), add_ok ⟨by omega, by omega, by omega, by omega⟩, len_int] at y
-       first | omega | exact splits_completed a! N rfl a! (by omega))
-    | exact rewritten_within a! (by omega)
-    | exact waits_saved a! a! a!
-    | exact (saved_previous (S := s) a! a!).1 a!
-    | exact (saved_previous (S := s) a! a!).2.1 a!
-    | exact (saved_previous (S := s) a! a!).2.2 a!
-    | exact splits_restored a! a! a! pa a! a!
-    | skip
+  z_all
+    all_goals z_ptr
+    all_goals (try exact absurd (a! : (none : Option Err).isSome = true) (by decide))
+    all_goals (try simp only [Go2Lean.natCast_eq_cast, len_int, Int.toNat_natCast, forall_const, reduceCtorEq, false_implies, true_implies, not_false_eq_true] at *)
+    all_goals z_ptr
+    all_goals (try first | with_reducible assumption | exact Option.some_ne_none _ | exact huffEqual_rfl | exact eq_rfl | exact equal_rfl | exact fun _ => huffEqual_rfl | exact Iff.trans a! a!)
+    all_goals (have mm := made_small a! a!; obtain ⟨m1, m2, m3⟩ := mm)
+    all_goals have mz := measured_of a! a! a!
+    all_goals (try have N : numbered sq _ := a!)
+    all_goals (try have nz := numbered_size N)
+    all_goals (try have cu := completed_cut a! (by rw [len_int]; exact a!) a!)
+    all_goals (try subst cu)
+    all_goals (try have cl := completed_len a!)
+    all_goals (try have pz := rewritten_size a!)
+    all_goals (try have pa := put_all a! a! N (by omega))
+    all_goals (try have es := emptied_size a!)
+    all_goals have z0 : Int64.toInt 0 = 0 := rfl
+    all_goals first
+      | with_reducible assumption
+      | omega
+      | exact mz
+      | exact able_ready a!
+      | exact (a! : ¬ d = none → huffReady (d.getD default)) a!
+      | exact made_numbered a! pa
+      | exact made_numbered a! N
+      | exact parsed_numbered a! N
+      | exact small_same N m1
+      | exact leftover_all a! a! a!
+      | exact splits_blocked a! N a! a!
+      | exact splits_blocked a! numbered_rfl a! a!
+      | (have o3 : Int64.toInt 3 = 3 := rfl
+         have y : _ - _ ≤ org.len + 3 := a!
+         have lo := len_int o; have lg := len_int org
+         have y := Int64.le_iff_toInt_le.1 y
+         rw [sub_less (by omega) (by rw [len_int, len_int]; exact cl), add_ok ⟨by omega, by omega, by omega, by omega⟩, len_int] at y
+         first | omega | exact splits_completed a! N rfl a! (by omega))
+      | exact rewritten_within a! (by omega)
+      | exact waits_saved a! a! a!
+      | exact (saved_previous (S := s) a! a!).1 a!
+      | exact (saved_previous (S := s) a! a!).2.1 a!
+      | exact (saved_previous (S := s) a! a!).2.2 a!
+      | exact splits_restored a! a! a! pa a! a!
+      | skip
 end
 go_spec blockEnc.encode.correct
 end encgo

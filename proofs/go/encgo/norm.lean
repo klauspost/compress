@@ -84,7 +84,7 @@ theorem built {ns : Slice Int16} {l m : UInt8} {N : Nat} (z : ns.data.size = 256
   have n := t.nums
   cases f; cases d
   dsimp only at *
-  subst_vars
+  z_subst
   exact ⟨⟨rfl, z⟩, by omega, u, ⟨nofun, fun e => absurd (Int64.toInt_inj.1 e) w⟩, s⟩
 set_option Elab.async false
 set_option maxErrors 1000

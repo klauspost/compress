@@ -36,7 +36,7 @@ theorem Scratch.SetHistogram.correct : Scratch.SetHistogram.spec := by
   all_goals z_dead
   all_goals go_zeta
   all_goals z_ptr
-  all_goals try subst_vars
+  all_goals try z_subst
   all_goals first
     | h_loop
     | exact ⟨Int.ofNat.inj (by with_reducible assumption : (Scratch.count _ |>.data.size : Int) = 256), fun k hk => absurd hk (Nat.not_lt_zero k), rfl⟩
@@ -52,7 +52,7 @@ theorem front.correct : front.spec := by
   all_goals z_dead
   all_goals go_zeta
   all_goals z_ptr
-  all_goals try subst_vars
+  all_goals try z_subst
   all_goals first
     | c_num
     | (have := n.toNat_lt; rw [Bridge.conv8_i]; omega)
@@ -65,7 +65,7 @@ theorem huffScratch.setWeights.correct : huffScratch.setWeights.spec := by
   all_goals z_dead
   all_goals go_zeta
   all_goals z_ptr
-  all_goals try subst_vars
+  all_goals try z_subst
   all_goals first
     | h_loop
     | exact ⟨rfl, fun k => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -83,7 +83,7 @@ theorem huffTable.appendHeader'.of (compress : Compress.spec) : huffTable.append
   all_goals go_zeta
   z_all
     all_goals z_ptr
-    all_goals try subst_vars
+    all_goals try z_subst
     all_goals try simp only [Option.getD_some] at *
     all_goals (try have A := back_able a! a! a! a! a! a!)
     all_goals (try have O := back_others a! a! a!)

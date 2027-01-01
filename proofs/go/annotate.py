@@ -1797,13 +1797,47 @@ ensures s != nil && len(s.count) == 256 && len(s.norm) == 256 && eq(old(in), in)
 ensures result1 == nil ==> written(old(in), result0)''',
 })
 for x in ('func (b byteReader) remain() ','func highBits(','func tableStep(','func Compress(','func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(','func (s *Scratch) writeCount(','func (s *Scratch) normalizeCount(','func (s *Scratch) normalizeCount2(','func (s *Scratch) allocCtable(','func (s *Scratch) buildCTable('): WCONTRACTS.setdefault(x,'ensures true')
+# compress in pieces, because a proof of the whole is too large: what comes before its loops, and each loop. They get where to begin as a number.
+PARTS='a function of its own, because a proof of the whole is too large'
+def some(cuts,t):
+    """The cuts that change t, in turn."""
+    r=[]
+    for c in cuts:
+        if c[0] in t: r.append(c); t=t.replace(c[0],c[1])
+    return r
+def split(p,x,t,cuts,loops,heads):
+    """The text t of the function x as a function. heads: its contract and first lines, and its last ones."""
+    q=Package(p.name,p.dir,[f for f,_ in p.src],some(cuts,t),[l for l in loops if l[0]+'\n' in t or l[0] in t and l[2:]],{})
+    s=p.find('^'+re.escape(x)+r'(?:.*\n)*?\}\n',x).group(0); q.src=[(f,s) for f,y in p.src if s in y][:1]
+    if s.count(t)!=1: die(p.dir,'has this more than once, or no longer:\n'+t)
+    r=heads[0]+q.piece(t,s[s.index(t)+len(t):].split('\n')[0])+heads[1]; q.done(); return r
+WX='func (s *Scratch) compress('
+W=Package('fencgo','fse',['compress.go','bitwriter.go','bytereader.go','fse.go'],[],[],{})
+w=W.find('^'+re.escape(WX)+r'(?:.*\n)*?\}\n',WX).group(0)
+WLOOP=('		for ; len(src) >= 4; src = src[:len(src)-4] {','invariant bw != nil && clean(*bw) && bw.nBits <= 63 && pre(src, all) && int(len(src))%4 == 0 && held(*s, all, src, c1.state, c2.state, *bw)\ndecreases len(src)',True)
+SAYS='s != nil && bw != nil && ready(*s) && known(*s, {0}) && len({0}) < 1<<30 && len(s.Out) < 1<<30'
+def holds(n,a,b,w='src',most=63): return f'bw != nil && clean(*bw) && bw.nBits <= {most} && halfway(*s, {w}, {n}, {a}.state, {b}.state, *bw)'
+first=w[w.index('	// Our two states'):w.index('	src = src[:ip]\n')]; WPARTS=[split(W,WX,first,WCUTS,[],('// first writes two to five symbols, so that the number of those that are left is divisible by 4.\n//\n'+lean(f"""requires {SAYS.format("src")} && len(src) > 2 && bw.nBits == 0 && bw.bitContainer == 0 && eq(bw.out, s.Out)
+ensures 0 <= left && left < len(src) && int(left)%4 == 0 && {holds("left","r1","r2",most=27)}""")+'func (s *Scratch) first(src []byte, bw *bitWriter) (r1, r2 cState, left int) {\n','	return c1, c2, ip\n}\n'))]
+WCALLS=[(first,'	c1, c2, ip := s.first(src, bw)\n',PARTS),('	src = src[:ip]\n','',PARTS)]
+for x,doc,small in (('fours','is for tables of up to 8 bits without symbols of 0 bits',1),('foursTwice','is for the other tables without symbols of 0 bits',0),('foursZero','is for tables of up to 8 bits',1),('foursZeroTwice','is for all tables',0)):
+    t=re.findall(r'^\t\tfor ; .*\{\n(?:.*\n)*?\t\t\}\n',w,re.M)[len(WPARTS)-1]
+    WPARTS.append(split(W,WX,t,WCUTS,[WLOOP],(f'// {x} {doc}. It writes the first ip symbols, four at a time.\n//\n'+lean(f"""requires {SAYS.format("all")}{" && s.actualTableLog <= 8" if small else ""} && 0 <= ip && ip <= len(all) && int(ip)%4 == 0
+requires {holds("ip","c1","c2","all")}
+ensures {holds(0,"r1","r2","all")}""")+f'func (s *Scratch) {x}(all []byte, ip int, bw *bitWriter, c1, c2 cState) (r1, r2 cState) {{\n	src := all[:ip]\n','	return c1, c2\n}\n')))
+    WCALLS.append((t,f'		c1, c2 = s.{x}(src, ip, bw, c1, c2)\n',PARTS))
+# A cut that only the pieces need is none of W's.
+rest=w
+for a,b,_ in WCALLS: rest=rest.replace(a,b)
+code=''.join(s for _,s in W.src).replace(w,rest)
+WCUTS=WCALLS+some(WCUTS,code); WLOOPS=[l for l in WLOOPS if 'len(src) >= 4' not in l[0]]
 W=Package('fencgo','fse',['compress.go','bitwriter.go','bytereader.go','fse.go'],WCUTS,WLOOPS,WCONTRACTS)
 os.makedirs(os.path.join(HERE,'fencgo'),exist_ok=True)
 W.write('compress.go','import (\n\t"errors"\n\t"math/bits"\n\t"slices"\n)\n','const (\n'+'\n'.join(map(W.const,['minTablelog','maxSymbolValue','maxMemoryUsage','maxTableLog']))+'\n)\n',
  'var (\n\tErrIncompressible = errors.New("input is not compressible")\n\tErrUseRLE = errors.New("input is single value repeated")\n)\n',
  '// Scratch has the fields of fse\'s that Compress uses.\ntype Scratch struct {\n'+W.fields('Scratch',['count','norm','br','ct','maxCount','Out','symbolLen','actualTableLog','zeroBits','clearCount','TableLog'])+'\n}\n',
  *(W.decl(f'type {t} struct') for t in ('byteReader','cTable','symbolTransform','cState')),*map(W.fn,['func (b byteReader) remain() ','func highBits(','func tableStep(','func Compress(','func (c *cState) init(','func (c *cState) encode(','func (c *cState) encodeZero(','func (c *cState) flush(',
- 'func (s *Scratch) compress(','func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(']))
+ 'func (s *Scratch) countSimple(','func (s *Scratch) minTableLog(','func (s *Scratch) optimalTableLog(']),*WPARTS,W.fn(WX))
 W.write('writer.go','import (\n\t"fmt"\n\t"slices"\n)\n',W.decl('type bitWriter struct'),W.find(r'^// bitMask16 is(?:.*\n)*?.*\} /\* up to 16 bits \*/$','bitMask16').group(0)+'\n',
  *map(W.fn,['func (b *bitWriter) '+m+'(' for m in ('addBits16NC','addBits16Clean','addBits16ZeroNC','flush','flush32','flushAlign','close','reset')]))
 W.write('table.go','import (\n\t"errors"\n\t"fmt"\n)\n',W.find(r'^var rtbTable = .*$','rtbTable').group(0)+'\n',*map(W.fn,['func (s *Scratch) writeCount(','func (s *Scratch) normalizeCount(','func (s *Scratch) normalizeCount2(','func (s *Scratch) allocCtable(','func (s *Scratch) buildCTable(']))

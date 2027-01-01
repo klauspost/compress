@@ -361,7 +361,7 @@ MISTAKES={
  'optimalTableLog sets a limit that is too low':('packgo/pack.go','	if minBits > tableLog {\n		tableLog = minBits\n','	if minBits > tableLog {\n		tableLog = minBits - 1\n','packgo.small',r'.'),
  'RestorePrevTable never says that there is a table':('packgo/pack.go','	return s.Reuse != ReusePolicyNone && len(s.prevTable) > 0\n','	return false\n','packgo.call',r'^False$'),
  'RestorePrevTable forgets the table log':('packgo/pack.go','slices.Clone(s.oldTable), s.oldTableLog, nil\n','slices.Clone(s.oldTable), s.prevTableLog, nil\n','packgo.call',r'.'),
- 'fse writes the last two states the wrong way round':('fencgo/compress.go','	c2.flush(bw, s.actualTableLog)\n	c1.flush(bw, s.actualTableLog)\n','	c1.flush(bw, s.actualTableLog)\n	c2.flush(bw, s.actualTableLog)\n','fencgo.compress',r'^(landed|coded) '),
+ 'fse writes the last two states the wrong way round':('fencgo/compress.go','	c2.flush(bw, s.actualTableLog)\n	c1.flush(bw, s.actualTableLog)\n','	c1.flush(bw, s.actualTableLog)\n	c2.flush(bw, s.actualTableLog)\n','fencgo.compress',r'^flushed '),
  'huffSort gives each count to the next symbol':('treego/tree.go','makeNodeElt(c, byte(n))','makeNodeElt(c, byte(n+1))','treego.sort',r'^sorting '),
  'setMaxHeight pays back twice as much as it does':('treego/tree.go','totalCost -= 1 << (nBitsToDecrease - 1)','totalCost -= 1 << nBitsToDecrease','treego.height',r'^paying '),
  'setMaxHeight leaves what it has paid too much':('treego/tree.go','		for totalCost < 0 { /*','		for false && totalCost < 0 { /*','treego.height',r'^(levelled|paying) '),

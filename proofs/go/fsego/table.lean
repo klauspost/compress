@@ -52,7 +52,7 @@ theorem Scratch.buildDtable.correct : Scratch.buildDtable.spec := by
   z_all
     all_goals z_dead
     all_goals z_ptr
-    all_goals (try subst_vars)
+    all_goals (try z_subst)
     all_goals (try dsimp only at *)
     -- Before a store there is nothing yet that `loop_other` speaks of.
     all_goals (first | with_reducible assumption | with_reducible exact next_idx a! a! a! a! a! | skip)

@@ -30,7 +30,7 @@ macro "f_tally" : tactic => `(tactic| (
   have T := H
   obtain ⟨T, Z, P, -⟩ := T
   (try simp only [vals_is P] at *)
-  (try subst_vars)
+  (try z_subst)
   have HA := of_vals P
   z_add (size_of Z)))
 set_option Elab.async false

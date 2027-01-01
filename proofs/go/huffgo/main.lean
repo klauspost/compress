@@ -38,7 +38,7 @@ theorem bitReaderShifted.fill.correct : bitReaderShifted.fill.spec := by
       h_num; right; rw [show (b.bitsRead - 32).toNat = _ from sub8 (k := 32) (by decide) (by omega)]; omega
     · h_num; omega
   case vc48.some v b _ _ _ _ _ _ =>
-    subst_vars; simp only [Option.getD_some]
+    z_subst; simp only [Option.getD_some]
     h_num; rw [show (v.off - 1).toNat = _ from sub64 (k := 1) (by decide) (by omega)]; omega
   all_goals first
     | with_reducible assumption

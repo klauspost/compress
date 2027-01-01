@@ -81,6 +81,8 @@ theorem bitReader.fillFastStart.correct : bitReader.fillFastStart.spec := by
     | (rw [e]; (try simp only [Go2Lean.natCast_eq_cast] at *); omega)
 go_spec bitReader.fillFastStart.correct
 
+theorem before_last {b v : bitReader} (_ : filling b v) (h : 0 < v.cursor.toInt) : (v.cursor - 1).toInt = v.cursor.toInt - 1 :=
+  (cur_sub (x := v.cursor) (k := 1) (by decide) (by omega)).1
 theorem bitReader.fill.correct : bitReader.fill.spec := by
   intro b
   vcgen [bitReader.fill]
@@ -97,8 +99,7 @@ theorem bitReader.fill.correct : bitReader.fill.spec := by
     | (have e : (b.cursor - 4).toInt = _ := (cur_sub (x := b.cursor) (k := 4) (by decide) (by omega)).1; rw [e]; omega)
     | skip
   all_goals try
-    have e := (cur_sub (x := v.cursor) (k := 1) (by decide) (by omega)).1
-    have e : (v.cursor - 1).toInt = _ := e
+    have e := before_last a! a!
     dsimp only [Option.getD_some] at *
     omega
 go_spec bitReader.fill.correct
@@ -162,7 +163,7 @@ theorem sequenceDecs.initialize.correct : sequenceDecs.«initialize».spec := by
   all_goals go_zeta
   all_goals s_ptr b
   all_goals (try simp only [Option.not_isSome_iff_eq_none] at *)
-  all_goals (try subst_vars)
+  all_goals (try z_subst)
   all_goals (try simp only [true_implies, not_true_eq_false, false_implies] at *)
   all_goals z_ands
   all_goals first

@@ -71,7 +71,7 @@ theorem loadDict.correct : loadDict.spec := by
   all_goals (try (exact absurd ‹Io.errUnexpectedEOF = none› (by decide)))
   all_goals (try (exact absurd ‹errorfW _ _ _ = none› (by simp [errorfW])))
   all_goals (try simp only [no_err] at *)
-  all_goals (try subst_vars)
+  all_goals (try z_subst)
   all_goals (try simp only [true_implies, eq_self, inside_iff, ahead_iff, eq_iff] at *)
   all_goals z_ands
   all_goals (try (have TT := tabled_iff.1 a!; obtain ⟨-, tl⟩ := TT))

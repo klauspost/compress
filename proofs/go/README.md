@@ -529,6 +529,7 @@ In fse's `Compress`:
 - `prepare` and `cleanup` are left out here too. They fill in a `Scratch` that has no histogram or `TableLog`, and huff0 gives both.
   So `countSimple` is never called, and nothing is claimed for it.
 - The bit writer is a variable, and the two states get it and the tables as parameters.
+- The part of `compress` before its loops and its four loops over the symbols are functions of their own. They get where to begin as a number.
 - The tables and the output are new memory, where fse can use old memory.
 - Loops over a part of an array go over a copy of that part, and `buildCTable` is changed as zstd's is.
 
