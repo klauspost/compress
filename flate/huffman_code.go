@@ -526,6 +526,34 @@ func histogram(b []byte, h []uint16) {
 	}
 }
 
+// nLog2nStep[n] is how much n*log2(n) grows from n to n+1, in 1/256 bits.
+// The sum of the first n steps is n*log2(n) rounded up.
+var nLog2nStep = func() (t [256]uint16) {
+	prev := 0.0
+	for i := range t {
+		n := float64(i + 1)
+		next := math.Ceil(n * math.Log2(n) * 256)
+		t[i] = uint16(next - prev)
+		prev = next
+	}
+	return t
+}()
+
+// histogramShort is histogram for an empty h and less than 256 bytes.
+// It returns a lower bound, from the Shannon entropy, for the bits needed to
+// Huffman code b and an end of block marker.
+func histogramShort(b []byte, h []uint16) (minBits int) {
+	h = h[:256]
+	sum := 0
+	for _, v := range b {
+		n := h[v]
+		h[v] = n + 1
+		sum += int(nLog2nStep[uint8(n)])
+	}
+	n := float64(len(b) + 1)
+	return int(n*math.Log2(n) - float64(sum)/256)
+}
+
 func histogramSplit(b []byte, h []uint16) {
 	// Walk four quarters in parallel, each into its own table.
 	// Tested to be faster than walking halves. Using separate tables

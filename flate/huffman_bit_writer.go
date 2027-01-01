@@ -1032,8 +1032,23 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 	// Assume header is around 70 bytes:
 	// https://stackoverflow.com/a/25454430
 	const guessHeaderSizeBits = 70 * 8
-	histogram(input, w.literalFreq[:numLiterals])
+	headerBits := w.lastHeader
+	if headerBits == 0 {
+		headerBits = guessHeaderSizeBits
+	}
 	ssize, storable := w.storedSize(input)
+	if len(input) < 256 {
+		// Most inputs this short are stored.
+		// Don't generate codes if the entropy already rules them out.
+		minBits := headerBits + histogramShort(input, w.literalFreq[:numLiterals])
+		if storable && ssize <= minBits+minBits>>w.logNewTablePenalty {
+			w.writeStoredHeader(len(input), eof)
+			w.writeBytes(input)
+			return
+		}
+	} else {
+		histogram(input, w.literalFreq[:numLiterals])
+	}
 	if storable && len(input) > 1024 {
 		// Quick check for incompressible content.
 		abs := float64(0)
@@ -1060,10 +1075,7 @@ func (w *huffmanBitWriter) writeBlockHuff(eof bool, input []byte, sync bool) {
 	w.tmpLitEncoding.generate(w.literalFreq[:numLiterals], 15)
 	estBits := w.tmpLitEncoding.canReuseBits(w.literalFreq[:numLiterals])
 	if estBits < math.MaxInt32 {
-		estBits += w.lastHeader
-		if w.lastHeader == 0 {
-			estBits += guessHeaderSizeBits
-		}
+		estBits += headerBits
 		estBits += estBits >> w.logNewTablePenalty
 	}
 
