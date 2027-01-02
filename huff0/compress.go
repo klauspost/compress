@@ -12,6 +12,7 @@ import (
 // The output can be decoded using Decompress1X.
 // Supply a Scratch object. The scratch object contains state about re-use,
 // So when sharing across independent encodes, be sure to set the re-use policy.
+// The memory of in must not overlap s.Out, up to its capacity.
 func Compress1X(in []byte, s *Scratch) (out []byte, reUsed bool, err error) {
 	if s != nil {
 		// Even a failed call leaves nothing to restore.
@@ -29,6 +30,7 @@ func Compress1X(in []byte, s *Scratch) (out []byte, reUsed bool, err error) {
 // The output can be decoded using Decompress4X.
 // Supply a Scratch object. The scratch object contains state about re-use,
 // So when sharing across independent encodes, be sure to set the re-use policy.
+// The memory of in must not overlap s.Out, up to its capacity.
 func Compress4X(in []byte, s *Scratch) (out []byte, reUsed bool, err error) {
 	if s != nil {
 		// Even a failed call leaves nothing to restore.

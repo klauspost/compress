@@ -212,6 +212,51 @@ jobs:
             go test -exec qemu-arm -tags="$tags" -run '^FuzzDecodeAll$' ./zstd
           done
 
+  # The proofs of zstd's assembly and of some of the Go code around it in
+  # proofs/, and that they are about the code that Go links. See
+  # proofs/README.md. Most of the time is for the Go code, if it is not cached.
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@v7.1.0
+        with:
+          go-version: 1.27.x
+
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      # A copy is 400 MB. Only master saves one, as the repository has 10 GB for
+      # all caches and nothing else can read one that a pull request saved.
+      - name: Restore Lean build
+        id: lean
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            proofs/.lake
+            proofs/go/.lake
+          key: proofs-${{ hashFiles('proofs/**/*.lean', 'proofs/**/*.py', 'proofs/lean-toolchain', 'proofs/go/*/contracts.go', 'proofs/go/*/helpers.go', 'zstd/**/*.s', 'huff0/*.s', 'zstd/fse_*.go', 'zstd/bytereader.go', 'zstd/bitreader.go', 'zstd/seqdec.go', 'zstd/seqdec_asm.go', 'zstd/blockdec.go', 'zstd/blockenc.go', 'zstd/seqenc.go', 'zstd/bitwriter.go', 'zstd/zstd.go', 'zstd/history.go', 'fse/bitreader.go', 'fse/bytereader.go', 'fse/decompress.go', 'fse/fse.go', 'fse/compress.go', 'fse/bitwriter.go', 'huff0/compress.go', 'huff0/huff0.go', 'huff0/bitreader.go', 'huff0/bitwriter.go', 'huff0/decompress*.go', 'internal/le/unsafe_*.go') }}
+          restore-keys: proofs-
+
+      - name: Install Lean
+        run: |
+          curl -sSfL --retry 8 --retry-all-errors -o "$RUNNER_TEMP/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Check the proofs
+        run: proofs/check/check.py
+
+      - name: Save Lean build
+        if: github.event_name == 'push' && steps.lean.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            proofs/.lake
+            proofs/go/.lake
+          key: ${{ steps.lean.outputs.cache-primary-key }}
+
   fuzz:
     env:
       CGO_ENABLED: 0

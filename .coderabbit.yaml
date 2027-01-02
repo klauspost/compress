@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Keep the settings of the web interface for all that is not set here.
+inheritance: true
+reviews:
+  # Lean checks these proofs in CI. Left to review is what a person has to trust:
+  # the folders TCB, the files contracts.go, and the scripts. See proofs/README.md.
+  path_filters:
+    - "!proofs/go/Bridge/**"
+    - "!proofs/go/*go/*.lean"
+    - "!proofs/Zstd/*.lean"
+    - "!proofs/Zstd/{AMD64,ARM64,Copy,Dec,Enc,Exe,Fse,Huff,Huff1,Huff4,Sync,Test,Xxh}/**"

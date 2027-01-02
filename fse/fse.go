@@ -62,6 +62,7 @@ type Scratch struct {
 	// set this field to nil.
 	// Otherwise the output buffer will be re-used for next Compression/Decompression step
 	// and allocation will be avoided.
+	// The input of a step must not overlap its memory, up to its capacity.
 	Out []byte
 
 	// DecompressLimit limits the maximum decoded size acceptable.
