@@ -252,6 +252,127 @@ func TestDecoderWriteToEOF(t *testing.T) {
 	}
 }
 
+func TestDecoderWriteToBufferNoReplay(t *testing.T) {
+	input := bytes.Repeat([]byte("hello zstd buffer shortcut! "), 10)
+	enc, err := NewWriter(nil, WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	compressed := enc.EncodeAll(input, nil)
+	writeErr := errors.New("write failed")
+
+	tests := []struct {
+		name         string
+		preRead      int
+		writer       func() io.Writer
+		wantN        int64
+		wantErr      error
+		wantNonEOFEr bool
+	}{
+		{
+			name:   "eof",
+			writer: func() io.Writer { return &bytes.Buffer{} },
+			wantN:  int64(len(input)),
+		},
+		{
+			name:    "after-partial-read",
+			preRead: 7,
+			writer:  func() io.Writer { return &bytes.Buffer{} },
+			wantN:   int64(len(input) - 7),
+		},
+		{
+			name:    "write-error",
+			writer:  func() io.Writer { return &eofWriter{limit: 5, err: writeErr} },
+			wantN:   5,
+			wantErr: writeErr,
+		},
+		{
+			name:         "write-eof-error",
+			writer:       func() io.Writer { return &eofWriter{limit: 5, err: io.EOF} },
+			wantN:        5,
+			wantNonEOFEr: true,
+		},
+		{
+			name:    "short-write",
+			writer:  func() io.Writer { return &eofWriter{limit: 5, err: nil} },
+			wantN:   5,
+			wantErr: io.ErrShortWrite,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			// Verify both Read and WriteTo after the first WriteTo never replay data.
+			for _, second := range []string{"WriteTo", "Read"} {
+				t.Run(second, func(t *testing.T) {
+					dec, err := NewReader(bytes.NewBuffer(compressed))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer dec.Close()
+
+					if tc.preRead > 0 {
+						head := make([]byte, tc.preRead)
+						if _, err := io.ReadFull(dec, head); err != nil {
+							t.Fatalf("preRead: %v", err)
+						}
+					}
+
+					w := tc.writer()
+					n, err := dec.WriteTo(w)
+					if n != tc.wantN {
+						t.Fatalf("first WriteTo: wrote %d, want %d", n, tc.wantN)
+					}
+					if tc.wantNonEOFEr {
+						if err == nil || errors.Is(err, io.EOF) {
+							t.Fatalf("first WriteTo: got err %v, want non-EOF error", err)
+						}
+					} else if !errors.Is(err, tc.wantErr) {
+						t.Fatalf("first WriteTo: got err %v, want %v", err, tc.wantErr)
+					}
+					if buf, ok := w.(*bytes.Buffer); ok && !bytes.Equal(buf.Bytes(), input[tc.preRead:]) {
+						t.Fatalf("first WriteTo: output mismatch")
+					}
+
+					if second == "WriteTo" {
+						var again bytes.Buffer
+						n2, err2 := dec.WriteTo(&again)
+						if n2 != 0 || again.Len() != 0 {
+							t.Fatalf("second WriteTo: replayed %d bytes (buf=%d), want 0", n2, again.Len())
+						}
+						if tc.wantNonEOFEr {
+							if err2 == nil || errors.Is(err2, io.EOF) {
+								t.Fatalf("second WriteTo: got err %v, want non-EOF error", err2)
+							}
+						} else if !errors.Is(err2, tc.wantErr) {
+							t.Fatalf("second WriteTo: got err %v, want %v", err2, tc.wantErr)
+						}
+						return
+					}
+
+					var buf [64]byte
+					n2, err2 := dec.Read(buf[:])
+					if n2 != 0 {
+						t.Fatalf("Read after WriteTo: replayed %d bytes, want 0", n2)
+					}
+					if tc.wantNonEOFEr {
+						if err2 == nil || errors.Is(err2, io.EOF) {
+							t.Fatalf("Read after WriteTo: got err %v, want non-EOF error", err2)
+						}
+					} else if tc.wantErr != nil {
+						if !errors.Is(err2, tc.wantErr) {
+							t.Fatalf("Read after WriteTo: got err %v, want %v", err2, tc.wantErr)
+						}
+					} else if err2 != io.EOF {
+						t.Fatalf("Read after WriteTo: got err %v, want io.EOF", err2)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestNewDecoder(t *testing.T) {
 	for _, n := range []int{1, 4} {
 		for _, ignoreCRC := range []bool{false, true} {

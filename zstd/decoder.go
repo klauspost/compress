@@ -369,6 +369,7 @@ func (d *Decoder) WriteTo(w io.Writer) (int64, error) {
 			} else if n2 != len(d.current.b) {
 				d.current.err = io.ErrShortWrite
 			}
+			d.current.b = nil
 		}
 		if d.current.err != nil {
 			break
