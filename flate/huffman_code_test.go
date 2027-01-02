@@ -152,6 +152,33 @@ func TestHuffmanGenerateOptimal(t *testing.T) {
 	}
 }
 
+// TestHistogramShort checks that histogramShort counts like histogram, and
+// that its lower bound is never above the size of the generated code.
+func TestHistogramShort(t *testing.T) {
+	rng := rand.New(rand.NewSource(1))
+	h := newHuffmanEncoder(literalCount)
+	for n := range 256 {
+		for symbols := 1; symbols <= 256; symbols *= 2 {
+			in := make([]byte, n)
+			for i := range in {
+				// Skew towards the low symbols.
+				in[i] = byte(rng.Intn(1 + rng.Intn(symbols)))
+			}
+			var freq, want [endBlockMarker + 1]uint16
+			minBits := histogramShort(in, freq[:])
+			histogram(in, want[:])
+			if freq != want {
+				t.Fatalf("%d bytes, %d symbols: histogram differs", n, symbols)
+			}
+			freq[endBlockMarker] = 1
+			h.generate(freq[:], 15)
+			if size := h.canReuseBits(freq[:]); minBits > size {
+				t.Fatalf("%d bytes, %d symbols: lower bound %d is above the coded size %d", n, symbols, minBits, size)
+			}
+		}
+	}
+}
+
 // TestHuffmanGenerateLimit checks that frequency distributions whose
 // unrestricted Huffman tree exceeds the maximum code length still
 // produce a valid length-limited code.
